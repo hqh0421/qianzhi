@@ -220,3 +220,38 @@ export function saveWorkspaceMcpTool(payload: WorkspaceMcpToolInput) {
 export function deleteWorkspaceMcpTool(toolId: string, workspaceId: string) {
   return apiDelete<DeleteResponse>(`/agents/registry/mcp/tools/${encodeURIComponent(toolId)}?workspaceId=${encodeURIComponent(workspaceId)}`)
 }
+
+export interface BuiltinMcpPresetAgent {
+  key: string
+  name: string
+  description: string
+  category: string
+}
+
+export interface BuiltinMcpService {
+  key: string
+  industry: string
+  industryLabel: string
+  provider: string
+  name: string
+  description: string
+  endpoint: string
+  authType: string
+  docsUrl: string
+  presetAgent: BuiltinMcpPresetAgent | null
+}
+
+export interface BuiltinMcpConnectResult {
+  ok: boolean
+  server: { id: string; name: string; endpoint: string }
+  toolsDiscovered: number
+  agent: { status: string; name: string; id?: string } | null
+}
+
+export function fetchBuiltinMcpCatalog() {
+  return apiGet<{ ok: boolean; services: BuiltinMcpService[] }>('/agents/registry/mcp/catalog')
+}
+
+export function connectBuiltinMcpService(key: string, token: string) {
+  return apiPost<BuiltinMcpConnectResult>(`/agents/registry/mcp/catalog/${encodeURIComponent(key)}/connect`, { token })
+}

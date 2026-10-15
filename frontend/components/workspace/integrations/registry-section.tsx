@@ -13,7 +13,7 @@ export function RegistrySection({
   title: string
   description: string
   count: number
-  onCreate: () => void
+  onCreate?: () => void
   onRefresh: () => void
   children: React.ReactNode
 }) {
@@ -30,10 +30,12 @@ export function RegistrySection({
             <RefreshCw size={15} />
             刷新
           </button>
-          <button className="primaryButton" onClick={onCreate} type="button">
-            <Plus size={15} />
-            新建
-          </button>
+          {onCreate ? (
+            <button className="primaryButton" onClick={onCreate} type="button">
+              <Plus size={15} />
+              新建
+            </button>
+          ) : null}
         </div>
       </header>
       {children}

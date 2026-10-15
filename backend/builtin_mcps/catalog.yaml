@@ -1,0 +1,78 @@
+schemaVersion: 1
+# 平台内置 MCP 服务目录：只登记服务定义（端点/鉴权方式/预设智能体），不含任何密钥。
+# 工作区通过 POST /agents/registry/mcp/catalog/{key}/connect 提供 Token 完成接入，
+# 接入时自动发现工具并可选创建预设智能体。密钥仅存于工作区 MCP 配置（与手动接入同路径）。
+services:
+  - key: pkulaw-law-search
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·法条语义检索
+    description: 法条语义检索与按条号取原文（search_article / get_article），支持时效性、制定机关、施行日期过滤。
+    endpoint: https://apim-gateway.pkulaw.com/mcp-law-search-service
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+  - key: pkulaw-law-keyword
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·法规关键词检索
+    description: 法规列表关键词检索（get_law_list），支持标题/全文词/时效性/施行日期过滤。
+    endpoint: https://apim-gateway.pkulaw.com/mcp-law
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+  - key: pkulaw-case-search
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·类案语义检索
+    description: 围绕争议焦点与关键事实检索类案（search_case），可筛案由、文书类型、审级、法院、地域、裁判日期。
+    endpoint: https://apim-gateway.pkulaw.com/mcp-case-search-service
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+  - key: pkulaw-case-keyword
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·案例关键词检索
+    description: 案例列表关键词检索（get_case_list），可筛标题、审级、案由、法院与全文关键词。
+    endpoint: https://apim-gateway.pkulaw.com/mcp-case
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+  - key: pkulaw-fatiao
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·法条直查
+    description: 按法规标题与条号精确取法条原文（get_law_item_content），如「刑法 第2条」。
+    endpoint: https://apim-gateway.pkulaw.com/mcp-fatiao
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+  - key: pkulaw-law-recognition
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·法条识别
+    description: 从事实描述文本中语义识别所涉法条（law_recognition）。
+    endpoint: https://apim-gateway.pkulaw.com/law_recognition
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+  - key: pkulaw-case-number
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·案号识别
+    description: 识别文本中的案号并对照案例库标准化验证（anhao_recognition）。
+    endpoint: https://apim-gateway.pkulaw.com/case_number_recognition
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+  - key: pkulaw-citation-validator
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·法条校验
+    description: 对拟引用的法条做权威校验、防幻觉（adjust_provisions）——法务产出定稿前的核验关口。
+    endpoint: https://apim-gateway.pkulaw.com/pku_citation_validator
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+  - key: pkulaw-doc-link
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·引用加链
+    description: 为文本智能添加法规与法律概念超链接（get_linked_content）。
+    endpoint: https://apim-gateway.pkulaw.com/add-doc-link
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+    preset_agent: legal-research

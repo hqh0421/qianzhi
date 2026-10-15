@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import {
   BookOpenText,
   BriefcaseBusiness,
@@ -19,6 +20,7 @@ import {
   Settings2,
   X,
 } from 'lucide-react'
+import { BuiltinMcpCatalog } from '@/components/workspace/integrations/builtin-mcp-catalog'
 import { McpServerManager } from '@/components/workspace/integrations/mcp-server-manager'
 import { McpToolManager } from '@/components/workspace/integrations/mcp-tool-manager'
 import { SkillManager } from '@/components/workspace/integrations/skill-manager'
@@ -42,6 +44,7 @@ import type {
   NativeIntegrationProvider,
 } from '@/features/integrations/api/integrations'
 export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: string }) {
+  const [mcpReloadKey, setMcpReloadKey] = useState(0)
   const {
     servers,
     setServers,
@@ -337,7 +340,12 @@ export function IntegrationsHub({ workspaceId = 'default' }: { workspaceId?: str
               <p>用于接入内部 API、私有服务或市场之外的 MCP 能力。官方插件的账号连接请在“插件 · 我的”中管理。</p>
             </div>
             <div className="integrationsStack marketplaceCustomStack">
-              <McpServerManager onServersChange={setServers} workspaceId={workspaceId} />
+              <BuiltinMcpCatalog
+                onConnected={() => setMcpReloadKey((key) => key + 1)}
+                servers={servers}
+                workspaceId={workspaceId}
+              />
+              <McpServerManager key={`mcp-servers-${mcpReloadKey}`} onServersChange={setServers} workspaceId={workspaceId} />
               <McpToolManager servers={servers} workspaceId={workspaceId} />
             </div>
           </div>

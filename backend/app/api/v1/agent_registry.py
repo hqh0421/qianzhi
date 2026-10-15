@@ -708,3 +708,124 @@ async def discover_mcp_tools(
             "tools": [],
             "count": 0,
         }
+
+
+@router.get("/mcp/catalog")
+async def list_builtin_mcp_catalog(_context: WorkspaceContext = Depends(current_workspace_context)):
+    """平台内置 MCP 服务目录（按行业分类的只读投影，不含密钥）。
+
+    接入状态由前端拿 /mcp/servers 与目录条目比对（内置服务接入时名称带「[内置]」前缀，
+    id 以目录 key 为前缀），后端不在此接口做逐工作区查询。
+    """
+    from app.services.builtin_mcp_catalog_service import list_builtin_mcp_services
+
+    return {"ok": True, "services": list_builtin_mcp_services()}
+
+
+@router.post("/mcp/catalog/{key}/connect")
+async def connect_builtin_mcp_service(
+    key: str,
+    body: dict,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """接入内置 MCP 服务：Token 只写入工作区 MCP 配置（与手动接入同路径）。
+
+    随后自动发现工具落库；目录条目声明预设智能体时，创建并发布绑定这些工具的智能体。
+    幂等：重复接入更新同一服务行（workspace + 稳定 id），工具按 (server_id, name) upsert，
+    预设智能体已存在时跳过创建。
+    """
+    from app.core.agent.dynamic_tools.executors.mcp_executor import discover_and_register_mcp_tools
+    from app.services.builtin_mcp_catalog_service import (
+        _PRESET_AGENT_META,
+        get_builtin_mcp_service,
+        get_preset_agent_prompt,
+    )
+    from app.services.workspace_mcp_service import _slug as mcp_tool_slug
+
+    token = str(body.get("token") or "").strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="缺少访问 Token")
+    try:
+        definition = get_builtin_mcp_service(key)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"未知内置 MCP 服务: {key}") from None
+
+    headers = {"Authorization": f"Bearer {token}"}
+    server_id = f"{definition.key}-{context.workspace_id[:8]}"
+    actor_id = context.user.id if context.user else None
+    session = session_factory.create_session()
+    try:
+        mcp_service = WorkspaceMcpService(session)
+        server = await mcp_service.save_server({
+            "id": server_id,
+            "workspace_id": context.workspace_id,
+            "name": f"[内置] {definition.name}",
+            "description": definition.description,
+            "endpoint": definition.endpoint,
+            "headers": headers,
+            "enabled": True,
+        })
+        await session.commit()
+
+        tools = await discover_and_register_mcp_tools(endpoint=definition.endpoint, headers=headers)
+        for tool in tools:
+            tool_name = str(tool.get("name") or "").strip()
+            if not tool_name:
+                continue
+            await mcp_service.save_tool({
+                "server_id": server.id,
+                "workspace_id": context.workspace_id,
+                "name": tool_name,
+                "title": str(tool.get("title") or tool_name),
+                "description": str(tool.get("description") or ""),
+                "tool_name": tool_name,
+                "input_schema": tool.get("inputSchema") or {"type": "object", "properties": {}},
+            })
+        await session.commit()
+
+        agent_info = None
+        if definition.preset_agent:
+            meta = _PRESET_AGENT_META[definition.preset_agent]
+            catalog_service = WorkspaceAgentCatalogService(session)
+            existing = {item.name for item in await catalog_service.list_agents(context.workspace_id)}
+            if meta["name"] in existing:
+                agent_info = {"status": "exists", "name": meta["name"]}
+            else:
+                dynamic_names = [f"mcp-{server.id}-{mcp_tool_slug(t['name'])}" for t in tools if t.get("name")]
+                mapping = "\n".join(
+                    f"- {t.get('name')} → mcp-{server.id}-{mcp_tool_slug(t['name'])}"
+                    for t in tools if t.get("name")
+                )
+                instructions = (
+                    get_preset_agent_prompt(definition.preset_agent)
+                    + f"\n\n# 本工作区工具名对照（以右侧实际挂载名调用）\n{mapping}\n"
+                )
+                draft = await catalog_service.save_draft(
+                    context.workspace_id,
+                    {
+                        "name": meta["name"],
+                        "description": meta["description"],
+                        "category": meta["category"],
+                        "instructions": instructions,
+                        "toolNames": dynamic_names,
+                        "maxSteps": 20,
+                    },
+                    actor_id,
+                )
+                published = await catalog_service.publish(context.workspace_id, draft.id, actor_id)
+                agent_info = {"status": "created", "id": published.id, "name": published.name}
+            await session.commit()
+
+        return {
+            "ok": True,
+            "server": {"id": server.id, "name": server.name, "endpoint": server.endpoint},
+            "toolsDiscovered": len(tools),
+            "agent": agent_info,
+        }
+    except Exception:
+        await session.rollback()
+        logger.exception("Connect builtin MCP service failed: %s", key)
+        raise
+    finally:
+        await session.close()
