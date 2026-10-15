@@ -814,7 +814,16 @@ async def connect_builtin_mcp_service(
                     actor_id,
                 )
                 published = await catalog_service.publish(context.workspace_id, draft.id, actor_id)
-                agent_info = {"status": "created", "id": published.id, "name": published.name}
+                # 加入超级智能体：绑定后首页主链按描述自动路由委派（runtime._attach_bound_workspace_agents）
+                binding = await catalog_service.set_binding(
+                    context.workspace_id, published.id, enabled=True, actor_id=actor_id,
+                )
+                agent_info = {
+                    "status": "created",
+                    "id": published.id,
+                    "name": published.name,
+                    "bindingEnabled": bool(binding.enabled),
+                }
             await session.commit()
 
         return {
