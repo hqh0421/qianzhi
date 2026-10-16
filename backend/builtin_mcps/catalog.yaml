@@ -3,6 +3,47 @@ schemaVersion: 1
 # 工作区通过 POST /agents/registry/mcp/catalog/{key}/connect 提供 Token 完成接入，
 # 接入时自动发现工具并可选创建预设智能体。密钥仅存于工作区 MCP 配置（与手动接入同路径）。
 services:
+  - key: pkulaw-law-agg
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·聚合网关
+    description: 一站式聚合端点：打包法宝几乎全部工具（法条/案例检索、法条校验、案号识别、法规沿革、执法与检察文书、引用加链、积分查询，共 18 个）。只想接一个端点时选它。
+    endpoint: https://apim-gateway.pkulaw.com/mcp-law-agg/mcp
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+    preset_agent: legal-research
+  - key: pkulaw-account
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·积分账户
+    description: 查询 Token 积分余额与临期积分（get_points_balance），按服务列出开关状态与单次调用积分（list_entitlements）——用量与成本观测入口。
+    endpoint: https://apim-gateway.pkulaw.com/pkulaw-account/mcp
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+  - key: pkulaw-statute-history
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·法规沿革图谱
+    description: 法规修订史与条文谱系：同名版本链（list_law_versions）、关联法规（废止/修改/司法解释/上下位，list_related_statutes）、条文历次快照逐版核对（get_article_history）、条文跨版本差异对比（diff_article_versions）。
+    endpoint: https://apim-gateway.pkulaw.com/pkulaw-statute-history/mcp
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+  - key: pkulaw-enforcement-doc
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·行政执法文书检索
+    description: 按标题、发文案号或案情检索行政执法库（search_enforcement），可筛处罚类型/对象/机关/地域/日期。
+    endpoint: https://apim-gateway.pkulaw.com/pkulaw-enforcement-doc/mcp
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
+  - key: pkulaw-procuratorate-doc
+    industry: legal
+    provider: 北大法宝
+    name: 法宝·检察文书检索
+    description: 按标题、案号或案情检索正式检察文书库（search_procuratorate，不含典案库），语义与关键词可切换。
+    endpoint: https://apim-gateway.pkulaw.com/pkulaw-procuratorate-doc/mcp
+    auth_type: bearer
+    docs_url: https://mcp.pkulaw.com
   - key: pkulaw-law-search
     industry: legal
     provider: 北大法宝

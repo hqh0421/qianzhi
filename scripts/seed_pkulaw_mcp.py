@@ -32,11 +32,16 @@ GATEWAY = "https://apim-gateway.pkulaw.com"
 
 # (server_id, 显示名, 描述, 网关路径)——server_id 决定动态工具名前缀 mcp-<id>-<tool>
 SERVERS = [
+    ("pkulaw-law-agg", "法宝·聚合网关", "一站式聚合端点：打包法宝几乎全部工具（18 个），只想接一个端点时选它", "mcp-law-agg/mcp"),
+    ("pkulaw-account", "法宝·积分账户", "积分余额与临期查询（get_points_balance）、各服务开关与单价（list_entitlements）", "pkulaw-account/mcp"),
+    ("pkulaw-statute-history", "法宝·法规沿革图谱", "修订史版本链、关联法规、条文历次快照与跨版本 diff（4 工具）", "pkulaw-statute-history/mcp"),
+    ("pkulaw-enforcement-doc", "法宝·行政执法文书检索", "按标题/文号/案情检索行政执法库（search_enforcement）", "pkulaw-enforcement-doc/mcp"),
+    ("pkulaw-procuratorate-doc", "法宝·检察文书检索", "按标题/案号/案情检索正式检察文书库（search_procuratorate）", "pkulaw-procuratorate-doc/mcp"),
     ("pkulaw-law-search", "法宝·法条语义检索", "法条语义检索与按条号取原文（search_article / get_article）", "mcp-law-search-service"),
     ("pkulaw-law-keyword", "法宝·法规关键词检索", "法规列表关键词检索，支持时效性与施行日期过滤（get_law_list）", "mcp-law"),
     ("pkulaw-case-search", "法宝·类案语义检索", "按争议焦点/关键事实检索类案，可筛案由、审级、法院、地域、日期（search_case）", "mcp-case-search-service"),
     ("pkulaw-case-keyword", "法宝·案例关键词检索", "案例列表关键词检索，可筛案由、审级、法院、全文（get_case_list）", "mcp-case"),
-    ("pkulaw-fatiao", "法宝·法条直查", "按法规标题+条号精确取法条，如「刑法 第2条」（get_law_item_content）", "mcp-fatiao"),
+    ("pkulaw-fatiao", "法宝·法条直查", "按法规标题+条号精确取法条（get_law_item_content）", "mcp-fatiao"),
     ("pkulaw-law-recognition", "法宝·法条识别", "从文本中语义识别所涉法条（law_recognition）", "law_recognition"),
     ("pkulaw-case-number", "法宝·案号识别", "识别文本中的案号并对照案例库标准化（anhao_recognition）", "case_number_recognition"),
     ("pkulaw-citation-validator", "法宝·法条校验", "对拟引用法条做权威校验防幻觉（adjust_provisions）", "pku_citation_validator"),
