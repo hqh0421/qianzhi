@@ -1,7 +1,7 @@
 'use client'
 
 import { FormEvent, useEffect, useState } from 'react'
-import { Download, Pencil, RefreshCw, Trash2 } from 'lucide-react'
+import { Download, Pencil, Plus, Puzzle, RefreshCw, Trash2 } from 'lucide-react'
 import type { WorkspaceSkill, WorkspaceSkillImportInput, WorkspaceSkillInput, WorkspaceSkillPreview, WorkspaceSkillRegistryResult } from '@/lib/agent-registry'
 import {
   deleteWorkspaceSkill,
@@ -16,7 +16,6 @@ import {
   uploadWorkspaceSkillPackage,
 } from '@/lib/agent-registry'
 import { useToastStore } from '@/stores/toast'
-import { RegistrySection } from '@/components/workspace/integrations/registry-section'
 
 const EMPTY_FORM: WorkspaceSkillInput = {
   workspaceId: 'default',
@@ -53,6 +52,7 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
   const [togglingId, setTogglingId] = useState<string | null>(null)
   const [trustingId, setTrustingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [formOpen, setFormOpen] = useState(false)
   const [editorMode, setEditorMode] = useState<'manual' | 'upload' | 'skillhub' | 'github' | 'url'>('manual')
   const [packageFile, setPackageFile] = useState<File | null>(null)
   const [form, setForm] = useState<WorkspaceSkillInput>({ ...EMPTY_FORM, workspaceId })
@@ -79,10 +79,16 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
   function resetForm() {
     setEditingId(null)
     setEditorMode('manual')
+    setFormOpen(false)
     setForm({ ...EMPTY_FORM, workspaceId })
     setImportForm({ ...EMPTY_IMPORT_FORM, workspaceId })
     setPackageFile(null)
     setPreview(null)
+  }
+
+  function startCreate() {
+    resetForm()
+    setFormOpen(true)
   }
 
   function startEdit(skill: WorkspaceSkill) {
@@ -214,41 +220,61 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
   }
 
   return (
-    <RegistrySection
-      count={skills.length}
-      description="维护可供 Agent 动态装载的技能文本与行为说明。"
-      onCreate={resetForm}
-      onRefresh={() => { void loadSkills() }}
-      title="Skills"
-    >
-      <div className="registrySectionBody">
-        <div className="registryList">
-          {loading && skills.length === 0 ? <div className="registryEmpty">加载中...</div> : null}
-          {!loading && skills.length === 0 ? <div className="registryEmpty">暂无 Skill，先创建一个。</div> : null}
-          {skills.map((skill) => (
-            <article className={`registryListItem ${editingId === skill.id ? 'active' : ''}`} key={skill.id}>
-              <div className="registryListItemHeader">
-                <strong>{skill.name}</strong>
-                <span className={`registryStatus ${skill.enabled ? 'enabled' : 'disabled'}`}>
-                  {skill.enabled ? '启用' : '停用'}
+    <section>
+      <div className="mcpSectionHead">
+        <div>
+          <p>能力管理</p>
+          <h2>助手技能</h2>
+          <small>{skills.length} 个技能 · 声明了执行入口的可经审核后由沙箱运行</small>
+        </div>
+        <div className="mcpSectionActions">
+          <button className="ghostButton" onClick={() => { void loadSkills() }} type="button">
+            <RefreshCw size={14} />
+            刷新
+          </button>
+          <button className="primaryButton" onClick={startCreate} type="button">
+            <Plus size={14} />
+            新建 / 接入
+          </button>
+        </div>
+      </div>
+
+      {loading && skills.length === 0 ? <div className="marketplaceLoading">正在加载技能</div> : null}
+      {!loading && skills.length === 0 && !formOpen && !editingId ? (
+        <div className="marketplaceEmpty"><Puzzle size={22} /><p>暂无技能；点「新建 / 接入」手工创建或从远程安装。</p></div>
+      ) : null}
+
+      <div className="mcpCompactGrid">
+        {skills.map((skill) => (
+          <article className="marketplaceCard mcpCollapsible" key={skill.id} style={{ minHeight: 0 }}>
+            <div className="marketplaceCardTop">
+              <span className="marketplacePluginIcon"><Puzzle size={24} /></span>
+              <div className="marketplaceCardTitle">
+                <h2>{skill.name}</h2>
+                <span>
+                  {skill.sourceType === 'builtin'
+                    ? `系统内置 · ${skill.version || skill.sourceRef}`
+                    : skill.sourceType === 'manual'
+                      ? '手工创建'
+                      : skill.sourceType === 'upload'
+                        ? '本地包上传'
+                        : skill.sourceType}
                 </span>
               </div>
-              <p>{skill.description || '暂无描述'}</p>
-              <small>
-                {skill.sourceType === 'builtin'
-                  ? `系统内置 · ${skill.version || skill.sourceRef}`
-                  : skill.sourceType === 'manual'
-                    ? '手工创建'
-                    : skill.sourceType === 'upload'
-                      ? '本地包上传'
-                      : `${skill.sourceType} · ${skill.version || skill.sourceRef || '未固定版本'}`}
-                {skill.executable
-                  ? skill.trustStatus === 'verified' ? ' · 可执行' : ' · 待审核执行'
-                  : ' · 仅指令（无 Runner 入口）'}
-                {skill.contentHash ? ` · ${skill.contentHash.slice(0, 12)}` : ''}
-                {skill.packageSize ? ` · ${(skill.packageSize / 1024).toFixed(1)} KB` : ''}
-              </small>
-              <div className="registryListItemActions">
+            </div>
+            <p className="marketplaceCardDescription">{skill.description || '暂无描述'}</p>
+            <div className="marketplaceCardFooter">
+              <div className="marketplaceCardMeta">
+                <span className={`marketplaceStatus ${skill.enabled ? 'available' : 'disabled'}`}>
+                  {skill.enabled ? '启用' : '停用'}
+                </span>
+                {skill.executable ? (
+                  <span className={`marketplaceStatus ${skill.trustStatus === 'verified' ? 'available' : 'configuration_required'}`}>
+                    {skill.trustStatus === 'verified' ? '可执行' : '待审核执行'}
+                  </span>
+                ) : null}
+              </div>
+              <div className="mcpToolRowActions">
                 <button className="ghostButton" disabled={togglingId === skill.id} onClick={() => { void handleToggle(skill) }} type="button">
                   {skill.enabled ? '停用' : '启用'}
                 </button>
@@ -256,36 +282,36 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
                   <button className="ghostButton" disabled={trustingId === skill.id} onClick={() => { void handleTrust(skill) }} type="button">
                     {trustingId === skill.id
                       ? '处理中…'
-                      : skill.trustStatus === 'verified' ? '撤销执行' : '审核并允许执行'}
+                      : skill.trustStatus === 'verified' ? '撤销执行' : '审核执行'}
                   </button>
                 ) : null}
                 {!['manual', 'upload'].includes(skill.sourceType) ? (
                   <button className="ghostButton" disabled={syncingId === skill.id} onClick={() => { void handleSync(skill) }} type="button">
-                    <RefreshCw size={14} />
-                    {syncingId === skill.id ? '同步中' : skill.sourceType === 'builtin' ? '更新内置包' : '同步'}
+                    <RefreshCw size={13} />
+                    同步
                   </button>
                 ) : null}
                 {skill.sourceType !== 'builtin' ? (
                   <>
                     <button className="ghostButton" onClick={() => startEdit(skill)} type="button">
-                      <Pencil size={14} />
-                      编辑
+                      <Pencil size={13} />
                     </button>
                     <button className="ghostButton danger" disabled={deletingId === skill.id} onClick={() => { void handleDelete(skill) }} type="button">
-                      <Trash2 size={14} />
-                      删除
+                      <Trash2 size={13} />
                     </button>
                   </>
                 ) : null}
               </div>
-            </article>
-          ))}
-        </div>
+            </div>
+          </article>
+        ))}
+      </div>
 
-        <form className="registryForm" onSubmit={handleSubmit}>
+      {formOpen || editingId ? (
+        <form className="registryForm" onSubmit={handleSubmit} style={{ marginTop: 14 }}>
           <div className="registryFormHeader">
             <strong>{editingId ? '编辑 Skill' : editorMode === 'manual' ? '新建 Skill' : '安装远程 Skill'}</strong>
-            {editingId ? <button className="ghostButton" onClick={resetForm} type="button">取消编辑</button> : null}
+            <button className="ghostButton" onClick={resetForm} type="button">收起</button>
           </div>
 
           {!editingId ? (
@@ -476,7 +502,7 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
             {saving ? '处理中...' : editingId ? '保存修改' : editorMode === 'manual' ? '创建 Skill' : editorMode === 'upload' ? '上传并安装' : '安装 Skill'}
           </button>
         </form>
-      </div>
-    </RegistrySection>
+      ) : null}
+    </section>
   )
 }

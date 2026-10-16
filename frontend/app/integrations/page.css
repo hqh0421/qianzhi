@@ -3847,3 +3847,193 @@
     flex-direction: column;
   }
 }
+
+/* ===== 内置 MCP 目录：行业分类 + 卡片收缩（对齐插件市场风格） ===== */
+.mcpIndustryChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.mcpIndustryChip {
+  appearance: none;
+  border: 1px solid #eaecf0;
+  border-radius: 999px;
+  background: #f9fafb;
+  color: #475467;
+  padding: 6px 14px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
+}
+
+.mcpIndustryChip:hover {
+  border-color: #d0d5dd;
+  color: #101828;
+}
+
+.mcpIndustryChip.active {
+  border-color: #101828;
+  background: #101828;
+  color: #fff;
+}
+
+.mcpIndustryChip small {
+  margin-left: 6px;
+  font-weight: 500;
+  opacity: 0.72;
+}
+
+.mcpCompactGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.mcpCollapsible {
+  min-height: 0;
+}
+
+.mcpCardExpand {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed #eaecf0;
+}
+
+.mcpCardExpand label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #344054;
+}
+
+.mcpCardExpand input {
+  border: 1px solid #d0d5dd;
+  border-radius: 6px;
+  padding: 8px 10px;
+  font: inherit;
+  background: #fff;
+}
+
+.mcpSectionHead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 26px 0 12px;
+}
+
+.mcpSectionHead:first-child {
+  margin-top: 0;
+}
+
+.mcpSectionHead p {
+  margin: 0 0 4px;
+  color: #667085;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.mcpSectionHead h2 {
+  margin: 0;
+  color: #101828;
+  font-size: 17px;
+  line-height: 1.25;
+}
+
+.mcpSectionHead small {
+  color: #98a2b3;
+  font-size: 12px;
+}
+
+.mcpSectionActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.mcpToolGroup {
+  border: 1px solid #eaecf0;
+  border-radius: 8px;
+  background: #f9fafb;
+  margin-bottom: 10px;
+}
+
+.mcpToolGroup > summary {
+  cursor: pointer;
+  padding: 12px 16px;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: #344054;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mcpToolGroup > summary::-webkit-details-marker {
+  display: none;
+}
+
+.mcpToolGroup > summary::after {
+  content: '展开';
+  color: #98a2b3;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mcpToolGroup[open] > summary::after {
+  content: '收起';
+}
+
+.mcpToolGroupBody {
+  padding: 0 16px 14px;
+  display: grid;
+  gap: 8px;
+}
+
+.mcpToolRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid #eaecf0;
+  border-radius: 6px;
+  background: #fff;
+  padding: 10px 12px;
+}
+
+.mcpToolRowMain {
+  min-width: 0;
+}
+
+.mcpToolRowMain strong {
+  display: block;
+  color: #101828;
+  font-size: 13px;
+}
+
+.mcpToolRowMain small {
+  color: #98a2b3;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.mcpToolRowActions {
+  display: inline-flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+  .mcpCompactGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -736,6 +736,7 @@ async def connect_builtin_mcp_service(
     预设智能体已存在时跳过创建。
     """
     from app.core.agent.dynamic_tools.executors.mcp_executor import discover_and_register_mcp_tools
+    from app.libs.outbound_url import OutboundUrlError
     from app.services.builtin_mcp_catalog_service import (
         _PRESET_AGENT_META,
         get_builtin_mcp_service,
@@ -832,6 +833,12 @@ async def connect_builtin_mcp_service(
             "toolsDiscovered": len(tools),
             "agent": agent_info,
         }
+    except OutboundUrlError as exc:
+        await session.rollback()
+        raise HTTPException(
+            status_code=502,
+            detail=f"无法解析服务商域名（{exc}），多为瞬时 DNS 故障，请稍后重试；已保存的接入不受影响",
+        ) from None
     except Exception:
         await session.rollback()
         logger.exception("Connect builtin MCP service failed: %s", key)

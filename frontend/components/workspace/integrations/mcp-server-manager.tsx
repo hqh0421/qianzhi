@@ -1,10 +1,9 @@
 'use client'
 
 import { FormEvent, useEffect, useState } from 'react'
-import { Pencil, Trash2 } from 'lucide-react'
+import { Pencil, Plug, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import type { WorkspaceMcpServer, WorkspaceMcpServerInput } from '@/lib/agent-registry'
 import { deleteWorkspaceMcpServer, listWorkspaceMcpServers, saveWorkspaceMcpServer } from '@/lib/agent-registry'
-import { RegistrySection } from '@/components/workspace/integrations/registry-section'
 import { formatJson, safeJsonParse } from '@/components/workspace/integrations/registry-utils'
 import { useToastStore } from '@/stores/toast'
 
@@ -31,6 +30,7 @@ export function McpServerManager({
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [headersText, setHeadersText] = useState('{}')
+  const [formOpen, setFormOpen] = useState(false)
   const [form, setForm] = useState<WorkspaceMcpServerInput>({ ...EMPTY_FORM, workspaceId })
 
   useEffect(() => {
@@ -54,12 +54,19 @@ export function McpServerManager({
 
   function resetForm() {
     setEditingId(null)
+    setFormOpen(false)
     setForm({ ...EMPTY_FORM, workspaceId })
     setHeadersText('{}')
   }
 
+  function startCreate() {
+    resetForm()
+    setFormOpen(true)
+  }
+
   function startEdit(server: WorkspaceMcpServer) {
     setEditingId(server.id)
+    setFormOpen(true)
     setForm({
       id: server.id,
       workspaceId: server.workspaceId,
@@ -104,45 +111,68 @@ export function McpServerManager({
   }
 
   return (
-    <RegistrySection
-      count={servers.length}
-      description="维护可被平台工具节点和 Agent 动态执行器共享的 MCP 服务端配置。"
-      onCreate={resetForm}
-      onRefresh={() => { void loadServers() }}
-      title="MCP Servers"
-    >
-      <div className="registrySectionBody">
-        <div className="registryList">
-          {loading && servers.length === 0 ? <div className="registryEmpty">加载中...</div> : null}
-          {!loading && servers.length === 0 ? <div className="registryEmpty">暂无 MCP Server，先配置一个连接端点。</div> : null}
+    <section>
+      <div className="mcpSectionHead">
+        <div>
+          <p>本工作区</p>
+          <h2>我的 MCP 接入</h2>
+          <small>{servers.length} 个连接 · 端点与密钥仅本工作区可见</small>
+        </div>
+        <div className="mcpSectionActions">
+          <button className="ghostButton" onClick={() => { void loadServers() }} type="button">
+            <RefreshCw size={14} />
+            刷新
+          </button>
+          <button className="primaryButton" onClick={startCreate} type="button">
+            <Plus size={14} />
+            手动接入
+          </button>
+        </div>
+      </div>
+
+      {loading && servers.length === 0 ? <div className="marketplaceLoading">正在加载接入列表</div> : null}
+      {!loading && servers.length === 0 && !formOpen ? (
+        <div className="marketplaceEmpty"><Plug size={22} /><p>还没有接入；从上方「内置 MCP 服务」一键接入，或手动新建。</p></div>
+      ) : null}
+
+      {servers.length ? (
+        <div className="mcpCompactGrid">
           {servers.map((server) => (
-            <article className={`registryListItem ${editingId === server.id ? 'active' : ''}`} key={server.id}>
-              <div className="registryListItemHeader">
-                <strong>{server.name}</strong>
-                <span className={`registryStatus ${server.enabled ? 'enabled' : 'disabled'}`}>
-                  {server.enabled ? '启用' : '停用'}
-                </span>
+            <article className={`marketplaceCard mcpCollapsible ${editingId === server.id ? 'active' : ''}`} key={server.id}>
+              <div className="marketplaceCardTop">
+                <span className="marketplacePluginIcon"><Plug size={24} /></span>
+                <div className="marketplaceCardTitle">
+                  <h2>{server.name}</h2>
+                  <span>{server.endpoint.replace(/^https?:\/\//, '').split('/')[0]}</span>
+                </div>
               </div>
-              <p>{server.description || server.endpoint}</p>
-              <small>{server.endpoint}</small>
-              <div className="registryListItemActions">
-                <button className="ghostButton" onClick={() => startEdit(server)} type="button">
-                  <Pencil size={14} />
-                  编辑
-                </button>
-                <button className="ghostButton danger" disabled={deletingId === server.id} onClick={() => { void handleDelete(server) }} type="button">
-                  <Trash2 size={14} />
-                  删除
-                </button>
+              <div className="marketplaceCardFooter">
+                <div className="marketplaceCardMeta">
+                  <span className={`marketplaceStatus ${server.enabled ? 'available' : 'disabled'}`}>
+                    {server.enabled ? '启用' : '停用'}
+                  </span>
+                </div>
+                <div className="mcpToolRowActions">
+                  <button className="ghostButton" onClick={() => startEdit(server)} type="button">
+                    <Pencil size={14} />
+                    编辑
+                  </button>
+                  <button className="ghostButton danger" disabled={deletingId === server.id} onClick={() => { void handleDelete(server) }} type="button">
+                    <Trash2 size={14} />
+                    删除
+                  </button>
+                </div>
               </div>
             </article>
           ))}
         </div>
+      ) : null}
 
-        <form className="registryForm" onSubmit={handleSubmit}>
+      {formOpen || editingId ? (
+        <form className="registryForm" onSubmit={handleSubmit} style={{ marginTop: 14 }}>
           <div className="registryFormHeader">
-            <strong>{editingId ? '编辑 MCP Server' : '新建 MCP Server'}</strong>
-            {editingId ? <button className="ghostButton" onClick={resetForm} type="button">取消编辑</button> : null}
+            <strong>{editingId ? '编辑 MCP Server' : '手动新建 MCP Server'}</strong>
+            <button className="ghostButton" onClick={resetForm} type="button">收起</button>
           </div>
 
           <label>
@@ -182,7 +212,7 @@ export function McpServerManager({
             <textarea
               onChange={(event) => setHeadersText(event.target.value)}
               placeholder='{"Authorization":"Bearer ..."}'
-              rows={8}
+              rows={6}
               value={headersText}
             />
           </label>
@@ -200,7 +230,7 @@ export function McpServerManager({
             {saving ? '保存中...' : editingId ? '保存修改' : '创建 MCP Server'}
           </button>
         </form>
-      </div>
-    </RegistrySection>
+      ) : null}
+    </section>
   )
 }

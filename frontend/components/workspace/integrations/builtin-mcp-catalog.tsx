@@ -4,73 +4,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { BookOpen, Plug, Sparkles } from 'lucide-react'
 import type { BuiltinMcpService, WorkspaceMcpServer } from '@/lib/agent-registry'
 import { connectBuiltinMcpService, fetchBuiltinMcpCatalog } from '@/lib/agent-registry'
-import { RegistrySection } from '@/components/workspace/integrations/registry-section'
 import { useToastStore } from '@/stores/toast'
 
 function isConnected(servers: WorkspaceMcpServer[], service: BuiltinMcpService) {
   return servers.some((server) => server.id.startsWith(`${service.key}-`) || server.name === `[内置] ${service.name}`)
-}
-
-function CatalogCard({
-  service,
-  connected,
-  connecting,
-  token,
-  onTokenChange,
-  onConnect,
-}: {
-  service: BuiltinMcpService
-  connected: boolean
-  connecting: boolean
-  token: string
-  onTokenChange: (value: string) => void
-  onConnect: () => void
-}) {
-  return (
-    <article className="registryListItem">
-      <div className="registryListItemHeader">
-        <strong>{service.name}</strong>
-        <span className={`registryStatus ${connected ? 'enabled' : 'disabled'}`}>
-          {connected ? '已接入' : '未接入'}
-        </span>
-      </div>
-      <p>{service.description}</p>
-      <small>
-        {service.provider} · {service.endpoint.replace(/^https:\/\//, '')}
-        {service.presetAgent ? ` · 预设智能体：${service.presetAgent.name}` : ''}
-      </small>
-      <div className="registryListItemActions">
-        {service.docsUrl ? (
-          <a className="ghostButton" href={service.docsUrl} rel="noreferrer" target="_blank" type="button">
-            <BookOpen size={14} />
-            文档
-          </a>
-        ) : null}
-        {connected ? null : (
-          <button className="ghostButton" disabled={connecting} onClick={onConnect} type="button">
-            <Plug size={14} />
-            {connecting ? '接入中...' : '接入'}
-          </button>
-        )}
-      </div>
-      {!connected && token !== null ? (
-        <div className="registryForm" style={{ marginTop: 8 }}>
-          <label>
-            Access Token
-            <input
-              onChange={(event) => onTokenChange(event.target.value)}
-              placeholder="在服务商控制台获取，仅保存到本工作区的 MCP 配置"
-              type="password"
-              value={token}
-            />
-          </label>
-          <button className="primaryButton wide" disabled={connecting || !token.trim()} onClick={onConnect} type="button">
-            {connecting ? '接入中...' : `接入 ${service.provider}`}
-          </button>
-        </div>
-      ) : null}
-    </article>
-  )
 }
 
 export function BuiltinMcpCatalog({
@@ -113,11 +50,6 @@ export function BuiltinMcpCatalog({
     [services, industryFilter],
   )
 
-  function startConnect(service: BuiltinMcpService) {
-    setExpandedKey(service.key)
-    setTokenDraft('')
-  }
-
   async function handleConnect(service: BuiltinMcpService) {
     setConnectingKey(service.key)
     try {
@@ -139,64 +71,122 @@ export function BuiltinMcpCatalog({
     }
   }
 
+  function toggleExpand(service: BuiltinMcpService) {
+    if (isConnected(servers, service)) return
+    setExpandedKey((current) => (current === service.key ? null : service.key))
+    setTokenDraft('')
+  }
+
   return (
-    <RegistrySection
-      count={services.length}
-      description="平台内置的 MCP 服务目录，按行业分类。接入只需提供本工作区的访问 Token（只写入本工作区的 MCP 配置），工具自动发现；声明了预设智能体的服务会同时创建绑定工具的智能体。"
-      onRefresh={() => { setExpandedKey(null) }}
-      title="内置 MCP 服务"
-    >
-      <div className="registrySectionBody">
-        {loading && services.length === 0 ? <div className="registryEmpty">加载中...</div> : null}
-        {!loading && services.length === 0 ? <div className="registryEmpty">暂无内置 MCP 服务。</div> : null}
-        {industries.length > 1 ? (
-          <div aria-label="按行业筛选" className="modelTypeFilters" role="group" style={{ marginBottom: 12 }}>
-            {(['all', ...industries.map(([industry]) => industry)] as string[]).map((industry) => (
-              <button
-                aria-pressed={industryFilter === industry}
-                className={industryFilter === industry ? 'active' : ''}
-                key={industry}
-                onClick={() => setIndustryFilter(industry)}
-                type="button"
-              >
-                {industry === 'all'
-                  ? '全部'
-                  : (industries.find(([key]) => key === industry)?.[1] ?? industry)}
-                <span>{industry === 'all' ? services.length : services.filter((service) => service.industry === industry).length}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {industries
-          .filter(([industry]) => industryFilter === 'all' || industryFilter === industry)
-          .map(([industry, label]) => (
-            <div key={industry} style={{ marginBottom: 16 }}>
-              <div className="registryFormHeader">
-                <strong>
-                  <Sparkles size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-                  {label}行业
-                </strong>
-              </div>
-              <div className="registryList">
-                {visible
-                  .filter((service) => service.industry === industry)
-                  .map((service) => (
-                    <CatalogCard
-                      connected={isConnected(servers, service)}
-                      connecting={connectingKey === service.key}
-                      key={service.key}
-                      onConnect={() => {
-                        if (expandedKey === service.key) { void handleConnect(service) } else { startConnect(service) }
-                      }}
-                      onTokenChange={setTokenDraft}
-                      service={service}
-                      token={expandedKey === service.key ? tokenDraft : ''}
-                    />
-                  ))}
-              </div>
-            </div>
+    <section>
+      <div className="mcpSectionHead">
+        <div>
+          <p>行业精选</p>
+          <h2>内置 MCP 服务</h2>
+          <small>{services.length ? `${services.length} 个服务 · 接入只需本工作区 Token，工具自动发现` : '按行业分类的平台内置目录'}</small>
+        </div>
+        <div className="mcpSectionActions">
+          {industries.map(([industry, label]) => (
+            <button
+              aria-pressed={industryFilter === industry}
+              className={`mcpIndustryChip ${industryFilter === industry ? 'active' : ''}`}
+              key={industry}
+              onClick={() => setIndustryFilter(industry)}
+              type="button"
+            >
+              {label}
+              <small>{services.filter((service) => service.industry === industry).length}</small>
+            </button>
           ))}
+          {industries.length > 1 ? (
+            <button
+              aria-pressed={industryFilter === 'all'}
+              className={`mcpIndustryChip ${industryFilter === 'all' ? 'active' : ''}`}
+              onClick={() => setIndustryFilter('all')}
+              type="button"
+            >
+              全部
+              <small>{services.length}</small>
+            </button>
+          ) : null}
+        </div>
       </div>
-    </RegistrySection>
+
+      {loading && services.length === 0 ? <div className="marketplaceLoading">正在加载内置目录</div> : null}
+      {!loading && services.length === 0 ? (
+        <div className="marketplaceEmpty"><Sparkles size={22} /><p>暂无内置 MCP 服务</p></div>
+      ) : null}
+
+      <div className="marketplaceGrid">
+        {visible.map((service) => {
+          const connected = isConnected(servers, service)
+          const expanded = expandedKey === service.key
+          return (
+            <article
+              className={`marketplaceCard mcpCollapsible ${expanded ? '' : 'collapsed'}`}
+              key={service.key}
+              onClick={() => toggleExpand(service)}
+              role="button"
+              style={expanded ? { gridRow: 'span 1', cursor: 'default' } : undefined}
+              tabIndex={0}
+            >
+              <div className="marketplaceCardTop">
+                <span className="marketplacePluginIcon"><Sparkles size={26} /></span>
+                <div className="marketplaceCardTitle">
+                  <h2>{service.name}</h2>
+                  <span>{service.provider}</span>
+                </div>
+              </div>
+              <p className="marketplaceCardDescription">{service.description}</p>
+              <div className="marketplaceCardFooter">
+                <div className="marketplaceCardMeta">
+                  {service.presetAgent ? <span>预设智能体 · {service.presetAgent.name}</span> : <span>{service.endpoint.replace(/^https:\/\//, '').split('/')[0]}</span>}
+                </div>
+                <span className={`marketplaceStatus marketplaceCardState ${connected ? 'available' : 'planned'}`}>
+                  {connected ? '已接入' : <><Plug size={13} />接入</>}
+                </span>
+              </div>
+
+              {expanded && !connected ? (
+                <div className="mcpCardExpand" onClick={(event) => event.stopPropagation()}>
+                  <label>
+                    Access Token
+                    <input
+                      onChange={(event) => setTokenDraft(event.target.value)}
+                      placeholder="在服务商控制台获取；仅保存到本工作区的 MCP 配置"
+                      type="password"
+                      value={tokenDraft}
+                    />
+                  </label>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <button
+                      className="primaryButton"
+                      disabled={connectingKey === service.key || !tokenDraft.trim()}
+                      onClick={() => { void handleConnect(service) }}
+                      type="button"
+                    >
+                      <Plug size={14} />
+                      {connectingKey === service.key ? '接入中...' : '确认接入'}
+                    </button>
+                    {service.docsUrl ? (
+                      <a className="ghostButton" href={service.docsUrl} rel="noreferrer" target="_blank" type="button">
+                        <BookOpen size={14} />
+                        接入文档
+                      </a>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
+              {expanded && connected ? (
+                <div className="mcpCardExpand" onClick={(event) => event.stopPropagation()}>
+                  <small style={{ color: '#475467' }}>{service.endpoint}</small>
+                  <small style={{ color: '#98a2b3' }}>已接入本工作区；工具与密钥在下方「我的 MCP 接入」中管理。</small>
+                </div>
+              ) : null}
+            </article>
+          )
+        })}
+      </div>
+    </section>
   )
 }
