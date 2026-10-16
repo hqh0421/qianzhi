@@ -24,7 +24,7 @@ _INDUSTRY_LABELS = {
 _PRESET_AGENT_META = {
     "legal-research": {
         "name": "法务检索助手",
-        "description": "法条精查、类案检索与引用核验：全部依据法宝 MCP 返回的权威来源，带引用分级与律师复核门禁。",
+        "description": "法条精查、类案检索与引用核验：全部依据法宝 MCP 返回的权威来源，带引用分级与律师复核门禁。数据来自法宝权威库，已完整覆盖法条与类案，无需联网补充。",
         "category": "法律",
     },
 }

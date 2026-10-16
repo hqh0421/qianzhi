@@ -870,26 +870,60 @@ async def connect_builtin_mcp_service(
         if definition.preset_agent:
             meta = _PRESET_AGENT_META[definition.preset_agent]
             catalog_service = WorkspaceAgentCatalogService(session)
-            existing = {item.name for item in await catalog_service.list_agents(context.workspace_id)}
-            if meta["name"] in existing:
-                agent_info = {"status": "exists", "name": meta["name"]}
+            dynamic_names = [f"mcp-{server.id}-{mcp_tool_slug(t['name'])}" for t in tools if t.get("name")]
+            mapping = "\n".join(
+                f"- {t.get('name')} → mcp-{server.id}-{mcp_tool_slug(t['name'])}"
+                for t in tools if t.get("name")
+            )
+            preset_instructions = (
+                get_preset_agent_prompt(definition.preset_agent)
+                + f"\n\n# 本工作区工具名对照（以右侧实际挂载名调用）\n{mapping}\n"
+            )
+            agents_list = await catalog_service.list_agents(context.workspace_id)
+            agent = next((item for item in agents_list if item.name == meta["name"]), None)
+            if agent is not None:
+                # 已存在：把本次服务的工具合并进既有绑定并发布新修订（不覆盖用户对
+                # 指令的编辑）；工具集无变化时仅刷新绑定修订。
+                revision = await catalog_service.get_revision(context.workspace_id, agent.id, agent.revision)
+                snapshot_tools = set((revision.snapshot or {}).get("toolNames") or [])
+                merged = sorted(snapshot_tools | set(dynamic_names))
+                if merged == sorted(snapshot_tools):
+                    await catalog_service.set_binding(
+                        context.workspace_id, agent.id, enabled=True, actor_id=actor_id,
+                    )
+                    agent_info = {"status": "exists", "name": agent.name, "id": agent.id}
+                else:
+                    draft = await catalog_service.save_draft(
+                        context.workspace_id,
+                        {
+                            "id": agent.id,
+                            "name": meta["name"],
+                            "description": meta["description"],
+                            "category": meta["category"],
+                            "instructions": revision.snapshot.get("instructions") or preset_instructions,
+                            "toolNames": merged,
+                            "maxSteps": 20,
+                        },
+                        actor_id,
+                    )
+                    published = await catalog_service.publish(context.workspace_id, draft.id, actor_id)
+                    await catalog_service.set_binding(
+                        context.workspace_id, published.id, enabled=True, actor_id=actor_id,
+                    )
+                    agent_info = {
+                        "status": "updated",
+                        "id": published.id,
+                        "name": published.name,
+                        "toolsAdded": len(merged) - len(snapshot_tools),
+                    }
             else:
-                dynamic_names = [f"mcp-{server.id}-{mcp_tool_slug(t['name'])}" for t in tools if t.get("name")]
-                mapping = "\n".join(
-                    f"- {t.get('name')} → mcp-{server.id}-{mcp_tool_slug(t['name'])}"
-                    for t in tools if t.get("name")
-                )
-                instructions = (
-                    get_preset_agent_prompt(definition.preset_agent)
-                    + f"\n\n# 本工作区工具名对照（以右侧实际挂载名调用）\n{mapping}\n"
-                )
                 draft = await catalog_service.save_draft(
                     context.workspace_id,
                     {
                         "name": meta["name"],
                         "description": meta["description"],
                         "category": meta["category"],
-                        "instructions": instructions,
+                        "instructions": preset_instructions,
                         "toolNames": dynamic_names,
                         "maxSteps": 20,
                     },
