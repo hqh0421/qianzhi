@@ -178,6 +178,13 @@ class LangGraphRuntime:
         status = "waiting_approval" if interruptions else ("failed" if snapshot.next else "succeeded")
         return GraphRunResult(status, snapshot.values, interruptions, thread_id=config["configurable"]["thread_id"])
 
+    async def _clear_dead_execution(self, thread_id: str) -> None:
+        """清空中途死亡运行遗留的半程图状态（checkpoint/writes/blobs）。
+
+        信任值注入与防伪造护栏不受影响；等待审批的线程不得调用本方法。
+        """
+        await self.persistence.checkpointer.adelete_thread(thread_id)
+
     async def _invoke(self, messages, *, context, decisions, retry=False):
         config = self._config(context)
         if self.persistence is not None and context.session is not None:
@@ -204,8 +211,15 @@ class LangGraphRuntime:
                     raise ValueError("Retry requires a failed task without pending approvals")
                 value = None
             elif decisions is None:
+                if snapshot.next and not pending:
+                    # 上一次运行中途死亡（异常/取消/断连）会留下半程执行状态；对新消息
+                    # 自动清理陈旧图状态并按新消息全新开始，而不是让会话永久卡死。等待
+                    # 审批的线程（有 pending interrupt）不在此列，仍要求先走审批恢复。
+                    # 能走到这里说明没有其他活跃运行（租约已在本方法入口排队获取）。
+                    await self._clear_dead_execution(thread_id)
+                    snapshot = await self._graph.aget_state(config)
                 if snapshot.next:
-                    raise ValueError("Thread has unfinished execution; use resume instead of submitting new messages")
+                    raise ValueError("该会话存在等待审批的未完成执行：请先处理上方审批卡片，或新建会话")
                 value = {"messages": messages, "qianzhi_binding": self.binding}
                 if self.definition.execution_mode == "plan_and_execute":
                     value.update(
