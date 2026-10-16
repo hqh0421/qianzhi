@@ -82,6 +82,10 @@ class Settings(BaseSettings):
     agent_event_retention_interval_seconds: int = 6 * 60 * 60
     agent_event_retention_batch_size: int = 5000
     agent_langgraph_schema: str = "qianzhi_agent_runtime"
+    agent_native_approval_modes: str = Field(
+        default="risk_only",
+        description="Native 链路支持的审批模式（逗号分隔，首个为降级兜底）。当前仅实现 risk_only；扩展新模式后在此登记，前端选项即可同步放开。",
+    )
     agent_native_max_concurrent_runs: int = Field(default=32, gt=0, le=1024)
     agent_native_capacity_wait_seconds: float = Field(default=1, ge=0, le=30)
     # Native is the V2 default; deployments can explicitly select Legacy for rollback.

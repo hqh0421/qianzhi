@@ -55,14 +55,17 @@ async def run_native_workspace_agent(
         raise PermissionError("Native workspace Agent requires workspace, conversation and actor")
     if model_config is None:
         raise ValueError("Native workspace Agent requires an explicit model configuration")
-    if approval_mode != "risk_only":
-        # Native 链路只实现了 risk_only 审批；其他模式一律降级（只会收紧权限，不会放大），
+    supported_modes = [
+        mode.strip() for mode in settings.agent_native_approval_modes.split(",") if mode.strip()
+    ] or ["risk_only"]
+    if approval_mode not in supported_modes:
+        # 未实现的审批模式一律降级到配置声明的兜底模式（只会收紧权限，不会放大），
         # 避免首页切到「请求批准/完全权限」时整轮对话直接失败。
         logger.warning(
-            "Native workspace Agent received approval_mode=%s; only risk_only is supported - downgrading to risk_only",
-            approval_mode,
+            "Native workspace Agent received approval_mode=%s; supported modes are %s - downgrading to %s",
+            approval_mode, supported_modes, supported_modes[0],
         )
-        approval_mode = "risk_only"
+        approval_mode = supported_modes[0]
     if execution_strategy not in {"react", "plan_and_execute"}:
         raise ValueError("Native workspace Agent received an unsupported execution strategy")
 
