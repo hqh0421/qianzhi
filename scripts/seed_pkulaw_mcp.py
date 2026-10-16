@@ -100,6 +100,8 @@ async def main() -> int:
     token = os.environ.get("PKULAW_MCP_TOKEN", "").strip()
     if not token:
         raise SystemExit("缺少 PKULAW_MCP_TOKEN 环境变量（在 mcp.pkulaw.com 控制台获取；不要写进任何文件）")
+    import re as _re
+    token = _re.sub(r"^(bearer[\s]+)+", "", token, flags=_re.IGNORECASE)
     if not args.workspace_id and not args.email:
         raise SystemExit("请用 --workspace-id 或 --email 指定目标工作区")
 

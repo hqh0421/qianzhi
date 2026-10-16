@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 
 from app.api.v1.identity import (
@@ -824,6 +826,8 @@ async def connect_builtin_mcp_service(
     token = str(body.get("token") or "").strip()
     if not token:
         raise HTTPException(status_code=400, detail="缺少访问 Token")
+    # 兼容粘贴完整请求头：剥掉自带的 Bearer 前缀（可能重复多次），由后端统一包裹一层
+    token = re.sub(r"^(bearer[\s]+)+", "", token, flags=re.IGNORECASE).strip()
     try:
         definition = get_builtin_mcp_service(key)
     except KeyError:
