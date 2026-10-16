@@ -1,7 +1,7 @@
 'use client'
 
 import { FormEvent, useEffect, useMemo, useState } from 'react'
-import { Pencil, Plus, Puzzle, RefreshCw, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Puzzle, RefreshCw, Trash2, X } from 'lucide-react'
 import type { WorkspaceMcpServer, WorkspaceMcpTool, WorkspaceMcpToolInput } from '@/lib/agent-registry'
 import { deleteWorkspaceMcpTool, listWorkspaceMcpTools, saveWorkspaceMcpTool } from '@/lib/agent-registry'
 import { formatJson, safeJsonParse } from '@/components/workspace/integrations/registry-utils'
@@ -195,11 +195,12 @@ export function McpToolManager({
       ))}
 
       {editingId ? (
-        <form className="registryForm" onSubmit={handleSubmit} style={{ marginTop: 14 }}>
-          <div className="registryFormHeader">
-            <strong>编辑 MCP Tool</strong>
-            <button className="ghostButton" onClick={resetForm} type="button">收起</button>
-          </div>
+        <div className="marketplaceModalBackdrop" onMouseDown={resetForm} role="presentation">
+        <form className="marketplaceProviderModal" onMouseDown={(event) => event.stopPropagation()} onSubmit={handleSubmit}>
+          <header className="marketplaceProviderFormHeader">
+            <div><p>MCP</p><h2>编辑 MCP Tool</h2></div>
+            <button aria-label="关闭" className="marketplaceCardAction" onClick={resetForm} type="button"><X size={19} /></button>
+          </header>
 
           <label>
             所属 Server
@@ -282,10 +283,14 @@ export function McpToolManager({
             </label>
           </div>
 
-          <button className="primaryButton wide" disabled={saving} type="submit">
-            {saving ? '保存中...' : '保存修改'}
-          </button>
+          <div className="marketplaceProviderFormActions">
+            <button className="ghostButton" onClick={resetForm} type="button">取消</button>
+            <button className="marketplaceInstallButton" disabled={saving} type="submit">
+              {saving ? '保存中...' : '保存修改'}
+            </button>
+          </div>
         </form>
+        </div>
       ) : null}
     </section>
   )

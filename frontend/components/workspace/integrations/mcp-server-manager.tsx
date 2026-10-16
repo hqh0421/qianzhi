@@ -1,7 +1,7 @@
 'use client'
 
 import { FormEvent, useEffect, useState } from 'react'
-import { Pencil, Plug, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Pencil, Plug, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import type { WorkspaceMcpServer, WorkspaceMcpServerInput } from '@/lib/agent-registry'
 import { deleteWorkspaceMcpServer, listWorkspaceMcpServers, saveWorkspaceMcpServer } from '@/lib/agent-registry'
 import { formatJson, safeJsonParse } from '@/components/workspace/integrations/registry-utils'
@@ -169,11 +169,12 @@ export function McpServerManager({
       ) : null}
 
       {formOpen || editingId ? (
-        <form className="registryForm" onSubmit={handleSubmit} style={{ marginTop: 14 }}>
-          <div className="registryFormHeader">
-            <strong>{editingId ? '编辑 MCP Server' : '手动新建 MCP Server'}</strong>
-            <button className="ghostButton" onClick={resetForm} type="button">收起</button>
-          </div>
+        <div className="marketplaceModalBackdrop" onMouseDown={resetForm} role="presentation">
+        <form className="marketplaceProviderModal" onMouseDown={(event) => event.stopPropagation()} onSubmit={handleSubmit}>
+          <header className="marketplaceProviderFormHeader">
+            <div><p>MCP</p><h2>{editingId ? '编辑 MCP Server' : '手动接入 MCP Server'}</h2></div>
+            <button aria-label="关闭" className="marketplaceCardAction" onClick={resetForm} type="button"><X size={19} /></button>
+          </header>
 
           <label>
             名称
@@ -226,10 +227,14 @@ export function McpServerManager({
             启用后允许加载其下属 MCP tools
           </label>
 
-          <button className="primaryButton wide" disabled={saving} type="submit">
-            {saving ? '保存中...' : editingId ? '保存修改' : '创建 MCP Server'}
-          </button>
+          <div className="marketplaceProviderFormActions">
+            <button className="ghostButton" onClick={resetForm} type="button">取消</button>
+            <button className="marketplaceInstallButton" disabled={saving} type="submit">
+              {saving ? '保存中...' : editingId ? '保存修改' : '创建 MCP Server'}
+            </button>
+          </div>
         </form>
+        </div>
       ) : null}
     </section>
   )

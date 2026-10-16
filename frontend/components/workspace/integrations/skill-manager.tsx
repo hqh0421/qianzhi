@@ -1,7 +1,7 @@
 'use client'
 
 import { FormEvent, useEffect, useState } from 'react'
-import { Download, Pencil, Plus, Puzzle, RefreshCw, Trash2 } from 'lucide-react'
+import { Download, Pencil, Plus, Puzzle, RefreshCw, Trash2, X } from 'lucide-react'
 import type { WorkspaceSkill, WorkspaceSkillImportInput, WorkspaceSkillInput, WorkspaceSkillPreview, WorkspaceSkillRegistryResult } from '@/lib/agent-registry'
 import {
   deleteWorkspaceSkill,
@@ -308,11 +308,12 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
       </div>
 
       {formOpen || editingId ? (
-        <form className="registryForm" onSubmit={handleSubmit} style={{ marginTop: 14 }}>
-          <div className="registryFormHeader">
-            <strong>{editingId ? '编辑 Skill' : editorMode === 'manual' ? '新建 Skill' : '安装远程 Skill'}</strong>
-            <button className="ghostButton" onClick={resetForm} type="button">收起</button>
-          </div>
+        <div className="marketplaceModalBackdrop" onMouseDown={resetForm} role="presentation">
+        <form className="marketplaceProviderModal" onMouseDown={(event) => event.stopPropagation()} onSubmit={handleSubmit}>
+          <header className="marketplaceProviderFormHeader">
+            <div><p>Skills</p><h2>{editingId ? '编辑 Skill' : editorMode === 'manual' ? '新建 Skill' : '安装远程 Skill'}</h2></div>
+            <button aria-label="关闭" className="marketplaceCardAction" onClick={resetForm} type="button"><X size={19} /></button>
+          </header>
 
           {!editingId ? (
             <label>
@@ -497,11 +498,14 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
             启用后可被 Agent 按需发现和加载
           </label>
 
-          <button className="primaryButton wide" disabled={saving} type="submit">
-            <Download size={15} />
-            {saving ? '处理中...' : editingId ? '保存修改' : editorMode === 'manual' ? '创建 Skill' : editorMode === 'upload' ? '上传并安装' : '安装 Skill'}
-          </button>
+          <div className="marketplaceProviderFormActions">
+            <button className="ghostButton" onClick={resetForm} type="button">取消</button>
+            <button className="marketplaceInstallButton" disabled={saving} type="submit">
+              {saving ? '处理中...' : editingId ? '保存修改' : editorMode === 'manual' ? '创建 Skill' : editorMode === 'upload' ? '上传并安装' : '安装 Skill'}
+            </button>
+          </div>
         </form>
+        </div>
       ) : null}
     </section>
   )
