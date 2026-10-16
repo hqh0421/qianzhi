@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.libs.logging import get_logger
 
 from app.core.agent.abort import AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
@@ -28,6 +29,8 @@ from app.db.session_factory import session_factory
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunResponse
 from app.services.agent_event_store import PostgresAgentEventStore
 from app.services.agent_native_runtime_resources import agent_native_runtime_resources
+
+logger = get_logger("service.workspace_agent.native")
 
 _DIRECT_SUPERVISOR_TOOLS = ("search_tools", "load_tool_detail")
 
