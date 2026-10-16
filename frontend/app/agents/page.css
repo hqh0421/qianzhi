@@ -431,3 +431,93 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== 智能体草稿表单：分区块 + MCP 工具选择 ===== */
+.agentDraftSectionHead {
+  margin: 14px 0 8px;
+  color: #667085;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.agentDraftForm .agentDraftRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.agentToolPicker {
+  display: grid;
+  gap: 10px;
+}
+
+.agentToolPicker > select {
+  min-height: 40px;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #fff;
+  color: #101828;
+  font: inherit;
+}
+
+.agentToolChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.agentToolChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #dbe4f0;
+  border-radius: 999px;
+  background: #eef2ff;
+  color: #3730a3;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 6px 5px 12px;
+  word-break: break-all;
+}
+
+.agentToolChip button {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: #c7d2fe;
+  color: #3730a3;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+}
+
+.agentToolChip button:hover {
+  background: #a5b4fc;
+}
+
+.agentToolHint {
+  color: #98a2b3;
+  font-size: 12.5px;
+}
+
+details.agentToolAdvanced > summary {
+  cursor: pointer;
+  color: #475467;
+  font-size: 12.5px;
+  font-weight: 600;
+  list-style: none;
+}
+
+details.agentToolAdvanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.agentToolAdvanced[open] > summary {
+  margin-bottom: 8px;
+}
