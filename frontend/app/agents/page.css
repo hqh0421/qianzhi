@@ -145,28 +145,67 @@
   font-size: 12px;
 }
 
+/* 与 integrations/page.css 的 primaryButton/ghostButton 同一套按钮规范 */
+.primaryButton,
+.ghostButton,
 .agentPrimaryButton,
 .agentDraftActions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid #dbe4f0;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid #e5e7eb;
   border-radius: 8px;
   background: #fff;
-  color: #334155;
+  color: #475569;
   font: inherit;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
 }
 
+.ghostButton:hover {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #1f2937;
+}
+
+.agentDraftActions button:hover:not(:disabled):not(:last-child) {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #1f2937;
+}
+
+.ghostButton.danger {
+  color: #b91c1c;
+}
+
+.ghostButton.danger:hover {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.primaryButton,
 .agentPrimaryButton,
 .agentDraftActions button:last-child {
   border-color: #4f46e5;
   background: #4f46e5;
   color: #fff;
+}
+
+.primaryButton:hover:not(:disabled),
+.agentPrimaryButton:hover:not(:disabled),
+.agentDraftActions button:last-child:hover:not(:disabled) {
+  border-color: #4338ca;
+  background: #4338ca;
+}
+
+.primaryButton:disabled,
+.agentPrimaryButton:disabled {
+  cursor: not-allowed;
+  opacity: .55;
 }
 
 .agentDraftForm {
@@ -192,6 +231,13 @@
   font-size: 13px;
 }
 
+.agentDraftForm input:focus,
+.agentDraftForm select:focus,
+.agentDraftForm textarea:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12);
+}
+
 .agentDraftForm textarea { min-height: 110px; resize: vertical; }
 .agentDraftForm .wide { grid-column: 1 / -1; }
 .agentDraftNumber { display: flex; align-items: center; gap: 8px; color: #64748b; font-size: 12px; }
@@ -201,6 +247,7 @@
 .agentGenerateBar { display: grid; grid-template-columns: 1fr auto; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid #edf1f6; }
 .agentGenerateBar textarea { min-height: 74px; }
 .agentGenerateBar button { padding: 0 14px; border: 0; border-radius: 8px; background: #eef2ff; color: #4338ca; font-weight: 700; cursor: pointer; }
+.agentGenerateBar button:hover:not(:disabled) { background: #e0e7ff; }
 .agentGenerateBar button:disabled { cursor: not-allowed; opacity: .55; }
 .agentDraftActions button:disabled { cursor: not-allowed; opacity: .55; }
 
@@ -217,6 +264,7 @@
 .workspaceAgentActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 15px; }
 
 .workspaceAgentActions .ghostButton {
+  padding: 0 11px;
   white-space: nowrap;
   font-size: 12.5px;
 }
@@ -226,6 +274,11 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
+}
+
+/* 用户智能体卡片更宽，保证四个操作按钮排在一行 */
+.workspaceAgentsGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .builtinAgentCard,
@@ -404,10 +457,43 @@
 .workspaceAgentTranscript b { font-size: 11px; color: #4f46e5; }
 .workspaceAgentTranscript p { margin: 4px 0 0; white-space: pre-wrap; font-size: 13px; line-height: 1.55; }
 .workspaceAgentTranscript .empty { color: #94a3b8; text-align: center; }
-.workspaceAgentComposer textarea { flex: 1; min-height: 70px; resize: vertical; }
+.workspaceAgentComposer textarea {
+  flex: 1;
+  min-height: 70px;
+  padding: 10px 11px;
+  border: 1px solid #dbe4f0;
+  border-radius: 8px;
+  outline: none;
+  background: #fff;
+  color: #171717;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+.workspaceAgentComposer textarea:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 2px rgba(79, 70, 229, 0.12);
+}
 .workspaceAgentApproval { margin-bottom: 12px; padding: 10px; border-radius: 8px; background: #fff7ed; color: #9a3412; font-size: 12px; }
 .agentGenerationTrace { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border-radius: 8px; background: #eef2ff; color: #4338ca; font-size: 11px; }
-.agentGenerationTrace button { margin-left: auto; }
+.agentGenerationTrace button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid #c7d2fe;
+  border-radius: 8px;
+  background: #fff;
+  color: #4338ca;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.agentGenerationTrace button:hover { background: #eef2ff; }
 
 @media (max-width: 900px) {
   .builtinAgentsGrid,
@@ -434,8 +520,9 @@
 
 /* ===== 智能体草稿表单：分区块 + MCP 工具选择 ===== */
 .agentDraftSectionHead {
-  margin: 14px 0 8px;
-  color: #667085;
+  grid-column: 1 / -1;
+  margin: 14px 0 0;
+  color: #475467;
   font-size: 12.5px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -445,21 +532,24 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+  grid-column: 1 / -1;
 }
 
 .agentToolPicker {
   display: grid;
   gap: 10px;
+  grid-column: 1 / -1;
 }
 
 .agentToolPicker > select {
   min-height: 40px;
-  border: 1px solid #d0d5dd;
+  border: 1px solid #dbe4f0;
   border-radius: 8px;
-  padding: 8px 10px;
+  padding: 10px 11px;
   background: #fff;
   color: #101828;
   font: inherit;
+  font-size: 13px;
 }
 
 .agentToolChips {

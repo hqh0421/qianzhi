@@ -15,7 +15,7 @@ export function WorkspaceAgentGrid({ agents, bindings, error, onEdit, onOpenRun,
   return <>
     {error ? <div className="agentsState error">{error}</div> : null}
     {agents.length ? (
-      <div className="builtinAgentsGrid">
+      <div className="builtinAgentsGrid workspaceAgentsGrid">
         {agents.map((agent) => (
           <article className="builtinAgentCard" key={agent.id}>
             <div className="builtinAgentCardTop">
@@ -34,7 +34,7 @@ export function WorkspaceAgentGrid({ agents, bindings, error, onEdit, onOpenRun,
               {agent.status === 'published' ? <>
                 <button className="ghostButton" onClick={() => onOpenRun(agent)} type="button"><Send size={13} /> 对话测试</button>
                 <button className="ghostButton" onClick={() => onToggleBinding(agent)} type="button">{bindings.find((item) => item.agentId === agent.id)?.enabled ? '移出超级智能体' : '加入超级智能体'}</button>
-                <button className="ghostButton" onClick={() => onTransition(agent, 'disable')} type="button"><Ban size={13} /> 停用</button>
+                <button className="ghostButton danger" onClick={() => onTransition(agent, 'disable')} type="button"><Ban size={13} /> 停用</button>
               </> : null}
               {agent.status === 'disabled' ? <button className="ghostButton" onClick={() => onTransition(agent, 'restore')} type="button"><RotateCcw size={13} /> 恢复草稿</button> : null}
             </div>
