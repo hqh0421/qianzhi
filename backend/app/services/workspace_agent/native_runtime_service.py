@@ -6,6 +6,8 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
+
 from app.core.agent.abort import AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.db_transaction import release_transaction_before_external_wait
