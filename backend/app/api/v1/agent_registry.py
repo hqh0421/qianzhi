@@ -34,6 +34,7 @@ from app.schemas.agent_registry import (
     WorkspaceSkillSchema,
     WorkspaceSkillTrustRequest,
     WorkspaceSkillUpsertRequest,
+    WorkspaceMcpEnabledRequest,
 )
 from app.services import identity_service
 from app.services.builtin_agent_catalog_service import list_builtin_subagents
@@ -641,6 +642,82 @@ async def delete_workspace_mcp_tool(
     except Exception:
         await session.rollback()
         logger.exception("Delete workspace MCP tool failed: %s", tool_id)
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/mcp/servers/{server_id}/enabled", response_model=WorkspaceMcpServerSchema)
+async def set_workspace_mcp_server_enabled(
+    server_id: str,
+    body: WorkspaceMcpEnabledRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """启停 MCP Server；仅翻转 enabled，不触碰端点与密钥。"""
+    from app.repositories.workspace_mcp_repository import WorkspaceMcpRepository
+
+    session = session_factory.create_session()
+    try:
+        record = await WorkspaceMcpRepository(session).get_server(context.workspace_id, server_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="MCP Server 不存在")
+        record.enabled = body.enabled
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="workspace_mcp.server_enabled" if body.enabled else "workspace_mcp.server_disabled",
+            resource_type="workspace_mcp_server",
+            resource_id=server_id,
+            metadata={"serverName": record.name},
+        )
+        await session.commit()
+        return WorkspaceMcpServerSchema.model_validate(record)
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception:
+        await session.rollback()
+        logger.exception("Update workspace MCP server enabled state failed: %s", server_id)
+        raise
+    finally:
+        await session.close()
+
+
+@router.post("/mcp/tools/{tool_id}/enabled", response_model=WorkspaceMcpToolSchema)
+async def set_workspace_mcp_tool_enabled(
+    tool_id: str,
+    body: WorkspaceMcpEnabledRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("integration.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """启停 MCP Tool；仅翻转 enabled，不触碰 schema 与执行配置。"""
+    from app.repositories.workspace_mcp_repository import WorkspaceMcpRepository
+
+    session = session_factory.create_session()
+    try:
+        record = await WorkspaceMcpRepository(session).get_tool(context.workspace_id, tool_id)
+        if record is None:
+            raise HTTPException(status_code=404, detail="MCP Tool 不存在")
+        record.enabled = body.enabled
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=context.workspace_id,
+            actor_id=context.user.id if context.user else None,
+            action="workspace_mcp.tool_enabled" if body.enabled else "workspace_mcp.tool_disabled",
+            resource_type="workspace_mcp_tool",
+            resource_id=tool_id,
+            metadata={"toolName": record.name, "serverId": record.server_id},
+        )
+        await session.commit()
+        return WorkspaceMcpToolSchema.model_validate(record)
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception:
+        await session.rollback()
+        logger.exception("Update workspace MCP tool enabled state failed: %s", tool_id)
         raise
     finally:
         await session.close()

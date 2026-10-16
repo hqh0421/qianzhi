@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from 'react'
 import { Pencil, Plug, Plus, RefreshCw, Trash2, X } from 'lucide-react'
 import type { WorkspaceMcpServer, WorkspaceMcpServerInput } from '@/lib/agent-registry'
-import { deleteWorkspaceMcpServer, listWorkspaceMcpServers, saveWorkspaceMcpServer } from '@/lib/agent-registry'
+import { deleteWorkspaceMcpServer, listWorkspaceMcpServers, saveWorkspaceMcpServer, setWorkspaceMcpServerEnabled } from '@/lib/agent-registry'
 import { formatJson, safeJsonParse } from '@/components/workspace/integrations/registry-utils'
 import { useToastStore } from '@/stores/toast'
 
@@ -28,6 +28,7 @@ export function McpServerManager({
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [headersText, setHeadersText] = useState('{}')
   const [formOpen, setFormOpen] = useState(false)
@@ -95,6 +96,20 @@ export function McpServerManager({
     }
   }
 
+  async function handleToggle(server: WorkspaceMcpServer) {
+    setTogglingId(server.id)
+    try {
+      await setWorkspaceMcpServerEnabled(server.id, workspaceId, !server.enabled)
+      addToast('success', `${server.name} 已${server.enabled ? '停用' : '启用'}`)
+      await loadServers()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '切换启停状态失败'
+      addToast('error', message)
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
   async function handleDelete(server: WorkspaceMcpServer) {
     setDeletingId(server.id)
     try {
@@ -153,6 +168,9 @@ export function McpServerManager({
                   </span>
                 </div>
                 <div className="mcpToolRowActions">
+                  <button className="ghostButton" disabled={togglingId === server.id} onClick={() => { void handleToggle(server) }} type="button">
+                    {server.enabled ? '停用' : '启用'}
+                  </button>
                   <button className="ghostButton" onClick={() => startEdit(server)} type="button">
                     <Pencil size={14} />
                     编辑

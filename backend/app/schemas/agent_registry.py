@@ -92,6 +92,10 @@ class WorkspaceSkillEnabledRequest(BaseSchema):
     enabled: bool
 
 
+class WorkspaceMcpEnabledRequest(BaseSchema):
+    enabled: bool
+
+
 class WorkspaceMcpServerSchema(BaseSchema):
     id: str
     workspace_id: str = Field(alias="workspaceId")

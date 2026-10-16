@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react'
 import { Pencil, Plus, Puzzle, RefreshCw, Trash2, X } from 'lucide-react'
 import type { WorkspaceMcpServer, WorkspaceMcpTool, WorkspaceMcpToolInput } from '@/lib/agent-registry'
-import { deleteWorkspaceMcpTool, listWorkspaceMcpTools, saveWorkspaceMcpTool } from '@/lib/agent-registry'
+import { deleteWorkspaceMcpTool, listWorkspaceMcpTools, saveWorkspaceMcpTool, setWorkspaceMcpToolEnabled } from '@/lib/agent-registry'
 import { formatJson, safeJsonParse } from '@/components/workspace/integrations/registry-utils'
 import { useToastStore } from '@/stores/toast'
 
@@ -32,6 +32,7 @@ export function McpToolManager({
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [schemaText, setSchemaText] = useState('{}')
   const [configText, setConfigText] = useState('{}')
@@ -114,6 +115,20 @@ export function McpToolManager({
     }
   }
 
+  async function handleToggle(tool: WorkspaceMcpTool) {
+    setTogglingId(tool.id)
+    try {
+      await setWorkspaceMcpToolEnabled(tool.id, workspaceId, !tool.enabled)
+      addToast('success', `${tool.title || tool.name} 已${tool.enabled ? '停用' : '启用'}`)
+      await loadTools()
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '切换启停状态失败'
+      addToast('error', message)
+    } finally {
+      setTogglingId(null)
+    }
+  }
+
   async function handleDelete(tool: WorkspaceMcpTool) {
     setDeletingId(tool.id)
     try {
@@ -181,6 +196,9 @@ export function McpToolManager({
                   <span className={`registryStatus ${tool.enabled ? 'enabled' : 'disabled'}`}>
                     {tool.enabled ? '启用' : '停用'}
                   </span>
+                  <button className="ghostButton" disabled={togglingId === tool.id} onClick={() => { void handleToggle(tool) }} type="button">
+                    {tool.enabled ? '停用' : '启用'}
+                  </button>
                   <button className="ghostButton" onClick={() => startEdit(tool)} type="button">
                     <Pencil size={13} />
                   </button>

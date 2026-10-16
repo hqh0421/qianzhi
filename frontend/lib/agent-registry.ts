@@ -248,6 +248,14 @@ export interface BuiltinMcpConnectResult {
   agent: { status: string; name: string; id?: string } | null
 }
 
+export function setWorkspaceMcpServerEnabled(serverId: string, workspaceId: string, enabled: boolean) {
+  return apiPost<WorkspaceMcpServer>(`/agents/registry/mcp/servers/${encodeURIComponent(serverId)}/enabled?workspaceId=${encodeURIComponent(workspaceId)}`, { enabled })
+}
+
+export function setWorkspaceMcpToolEnabled(toolId: string, workspaceId: string, enabled: boolean) {
+  return apiPost<WorkspaceMcpTool>(`/agents/registry/mcp/tools/${encodeURIComponent(toolId)}/enabled?workspaceId=${encodeURIComponent(workspaceId)}`, { enabled })
+}
+
 export function fetchBuiltinMcpCatalog() {
   return apiGet<{ ok: boolean; services: BuiltinMcpService[] }>('/agents/registry/mcp/catalog')
 }
