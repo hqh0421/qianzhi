@@ -146,7 +146,6 @@
 }
 
 .agentPrimaryButton,
-.workspaceAgentActions button,
 .agentDraftActions button {
   display: inline-flex;
   align-items: center;
@@ -215,7 +214,12 @@
 .workspaceAgentStatus.draft { background: #fff7ed; color: #c2410c; }
 .workspaceAgentStatus.published { background: #ecfdf3; color: #15803d; }
 .workspaceAgentStatus.disabled { background: #f1f5f9; color: #64748b; }
-.workspaceAgentActions { display: flex; margin-top: auto; padding-top: 15px; }
+.workspaceAgentActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 15px; }
+
+.workspaceAgentActions .ghostButton {
+  white-space: nowrap;
+  font-size: 12.5px;
+}
 
 .builtinAgentsGrid,
 .scenarioGrid {
