@@ -14,7 +14,7 @@ from typing import Annotated, Any
 from langchain_core.tools import InjectedToolCallId, StructuredTool
 from langgraph.runtime import get_runtime
 from langgraph.types import interrupt
-from pydantic import Field, create_model
+from pydantic import BaseModel, Field, create_model
 
 from app.core.agent.abort import AbortError
 from app.core.agent.framework.contracts import AgentDefinition, AgentExecutionContext, NativeAgentEvent
@@ -121,11 +121,29 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
             (definition.input_model,),
             {"model_config": {**definition.input_model.model_config, "extra": "forbid"}},
         )
-    for name, info in definition.input_model.model_fields.items():
-        names = {item for item in (name, info.alias, info.validation_alias) if isinstance(item, str)}
-        if names & RESERVED:
-            raise ValueError(f"Tool schema exposes host-reserved field: {name}")
-    if definition.input_schema_override is None and definition.input_model.model_config.get("extra") == "allow":
+    reserved_in_model = {
+        name
+        for name, info in definition.input_model.model_fields.items()
+        if {item for item in (name, info.alias, info.validation_alias) if isinstance(item, str)} & RESERVED
+    }
+    input_model = definition.input_model
+    if reserved_in_model:
+        # 宿主保留字段（workspace_id 等）由 registry.execute 在 Pydantic 校验之后以可信
+        # runtime_context 注入并覆盖（见其 docstring：敏感内部字段不得暴露进模型 schema），
+        # 且模型伪造值会在执行入口被 PermissionError 拒绝。遗留的内置工具入参模型仍把
+        # workspace_id（含必填形态）声明在入参里；Native 链上注入是无条件的，把保留字段
+        # 从模型可见入参中剥离即可，而不是让整轮对话失败。注意：create_model 重建不携带
+        # 类级校验器——受影响工具的执行器自身保留了入参校验。
+        input_model = create_model(
+            f"{definition.input_model.__name__}NativeStripped",
+            __base__=BaseModel,
+            **{
+                name: (info.annotation, info)
+                for name, info in definition.input_model.model_fields.items()
+                if name not in reserved_in_model
+            },
+        )
+    if definition.input_schema_override is None and input_model.model_config.get("extra") == "allow":
         raise ValueError("LangGraph tool inputs must not allow arbitrary extra fields")
     args_schema = create_model(
         f"{definition.input_model.__name__}WithCallId",
