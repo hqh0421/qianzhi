@@ -244,7 +244,7 @@ export function SkillManager({ workspaceId }: { workspaceId: string }) {
         <div className="marketplaceEmpty"><Puzzle size={22} /><p>暂无技能；点「新建 / 接入」手工创建或从远程安装。</p></div>
       ) : null}
 
-      <div className="mcpCompactGrid">
+      <div className="marketplaceGrid">
         {skills.map((skill) => (
           <article className="marketplaceCard mcpCollapsible" key={skill.id} style={{ minHeight: 0 }}>
             <div className="marketplaceCardTop">
