@@ -355,8 +355,12 @@ services:
     # 安全加固:移除 18765 宿主机端口发布,仅内部网络可达
     expose:
       - "8000"
+    # PaddlePaddle 推理堆在单进程内只涨不降(实测单进程峰值 3.3G 不归还 OS),
+    # 多 worker 分摊请求使内存可随 worker 存活期管理;配合下方 mem_limit,超限时
+    # 内核只 OOM 杀本容器并由 restart 策略自动拉起
+    command: uvicorn main:app --host 0.0.0.0 --workers 4
     restart: unless-stopped
-    mem_limit: 4g
+    mem_limit: 2.5g
     mem_reservation: 2g
 
   searxng:
