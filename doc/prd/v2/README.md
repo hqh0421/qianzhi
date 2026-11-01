@@ -1,6 +1,6 @@
 # 千智 V2 产品规划
 
-> 文档版本 2.0｜适用版本：V2｜状态：规范性版本入口｜更新时间：2026-09-07｜上级入口：[产品文档入口](../README.md)
+> 文档版本 2.0｜适用版本：V2｜状态：规范性版本入口｜更新时间：2026-11-01｜上级入口：[产品文档入口](../README.md)
 
 ## 1. 版本目标
 
@@ -57,6 +57,7 @@ V2 PRD 固定使用连续编号。没有独立增量的模块完整继承 V1 基
 | 13 | [会话附件体验](13-conversation-attachment-experience.md) | 多轮资源上下文、上传体验和恢复一致性 | [会话系统](../../tech/agent/CONVERSATION_SYSTEM.md) |
 | 14 | [Agent 模型职责与验收](14-agent-model-policy-and-acceptance.md) | main/planner/executor/reviewer 和漏斗式验收 | [Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md) |
 | 15 | [AI 影视生产（媒体生成）](15-ai-video-production.md) | 媒体生成模型类型、生成节点、媒体资产、用量配额与媒体质检 | [配置与密钥](../../tech/platform/CONFIGURATION_STRATEGY.md)、[工作流执行引擎](../../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) |
+| 16 | [Agent Harness 自我改进](16-agent-harness-self-improvement.md) | 变体实验、明鉴评测闭环、半自动采纳与回滚、经验沉淀；内置子代理先行 | [提示词工程架构](../../tech/agent/SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md)、[Agent Harness](../../tech/agent/AGENT_HARNESS_ARCHITECTURE.md) |
 
 ## 5. 版本验收原则
 
