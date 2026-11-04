@@ -1,4 +1,0 @@
-interface:
-  display_name: "IP Character 形象与分镜工程"
-  short_description: "角色锁定块/资产卡、R1~R8 提示词配方、12 列分镜工程脚手架"
-  default_prompt: "用 $ip-character 建角色卡和分镜工程表，并保持角色一致性。"
