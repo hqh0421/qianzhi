@@ -1,0 +1,15 @@
+id: research-golden
+name: research 子代理评测任务集（golden set）
+version: 0.1.0
+description: >
+  期一 Agent Harness 自我改进（RSI）试点的评测任务集载体，目标被测对象为内置
+  research 子代理（联网调研）。本包不是可运行的智能体场景：evals/ 下的任务与
+  rubric 由 scripts/seed_mingjian_dataset.py 固化为明鉴（MingJian）Dataset，
+  供基线/候选评测 job 与成对盲评 Judge 使用。契约见
+  D:/AI/MingJian/docs/qianzhi-evaluation/QIANZHI_HARNESS_RSI_DESIGN_V1.md §5。
+model: default-llm
+execution_mode: react
+max_steps: 20
+skills: []
+memory: []
+permissions: []
