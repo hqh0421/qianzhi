@@ -93,6 +93,31 @@ pnpm accept:v1
 
 交付包的启动、日志、停止和数据卷说明见 [docker/README.md](../docker/README.md)。
 
+## 远程更新部署（v2）
+
+在**已按 docker/README.md「生产部署」启动**的服务器上运行（bash）：
+
+```bash
+bash scripts/deploy-v2-remote.sh
+```
+
+可选指定镜像 tag（默认按 docker-compose.bundle.yaml 声明拉取；web/backend 由
+build.ps1 锁步发布、同 tag，worker 共用 backend 镜像）：
+
+```bash
+bash scripts/deploy-v2-remote.sh v1.2
+```
+
+tag 覆盖经 compose 变量 `${APP_IMAGE_TAG:-...}` 实现，只对本次部署生效；compose
+文件仍是长期事实源，正式换版时应同步更新 bundle compose（或在服务器 `docker/.env`
+设 `APP_IMAGE_TAG`）。
+
+流程：拉取 web、backend 最新镜像（worker 与 backend 共用镜像）→ 重建 web、backend、worker
+三个容器（`--no-deps`，不动 db/redis 等基础服务）→ 在 `qianzhi-backend` 容器内执行
+`uv run python -m alembic upgrade head` 升级数据库。任一步失败立即中止；仅用于增量更新，
+首次部署仍按 docker/README.md 全量启动。注意 rpa-worker、steel-browser 不在本脚本
+更新范围内，需要时参照脚本内注释追加。
+
 ## 内部脚本
 
 `dev-celery-worker.ps1` 由 `dev.ps1` 调用，不作为独立用户入口。

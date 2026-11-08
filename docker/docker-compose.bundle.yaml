@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
 
   web:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-web:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-web:${APP_IMAGE_TAG:-v1}
     container_name: qianzhi-web
     environment:
       - NODE_ENV=production
@@ -38,7 +38,7 @@ services:
     restart: unless-stopped
 
   backend:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:${APP_IMAGE_TAG:-v1}
     container_name: qianzhi-backend
     working_dir: /app
     command: ["gunicorn", "app.main:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000"]
@@ -115,7 +115,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:${APP_IMAGE_TAG:-v1}
     container_name: qianzhi-worker
     working_dir: /app
     command: ["uv", "run", "celery", "-A", "app.tasks", "worker", "--loglevel=info"]
