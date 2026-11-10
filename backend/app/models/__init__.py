@@ -6,6 +6,7 @@ from app.models.dynamic_tool import DynamicTool
 from app.models.embedding_cache import EmbeddingCache
 from app.models.harness_candidate_binding import HarnessCandidateBinding
 from app.models.harness_experiment import HarnessExperiment, HarnessExperimentRun
+from app.models.harness_judgement import HarnessExperimentVerdict, HarnessJudgement
 from app.models.graph import (
     GraphBuildRun,
     GraphDocumentVersion,
@@ -47,6 +48,8 @@ from app.models.workspace_skill import WorkspaceSkill
 
 __all__ = [
     "HarnessCandidateBinding",
+    "HarnessExperimentVerdict",
+    "HarnessJudgement",
     "HarnessExperiment",
     "HarnessExperimentRun",
     "AgentRunEvent",

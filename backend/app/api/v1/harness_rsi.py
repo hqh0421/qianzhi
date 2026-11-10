@@ -35,6 +35,12 @@ from app.schemas.harness_rsi_proposal import (
     ProposalRejectionSchema,
     ProposedCandidateSchema,
 )
+from app.schemas.harness_verdict import (
+    CandidateVerdictSchema,
+    ExperimentReportResponse,
+    JudgementSchema,
+    JudgeRequest,
+)
 from app.services.harness_candidate_binding_service import (
     CandidateBindingConflictError,
     CandidateSpecRejectedError,
@@ -391,3 +397,112 @@ async def cancel_harness_experiment(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     finally:
         await session.close()
+
+
+@router.post("/rsi/experiments/{experiment_id}/judge", response_model=ExperimentReportResponse)
+async def judge_harness_experiment(
+    experiment_id: str,
+    body: JudgeRequest,
+    context: WorkspaceContext = Depends(require_platform_operator),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """对已结束的实验跑成对盲评 + 回归门禁（FR-9/FR-10）。
+
+    同步执行：期一任务集规模（≤200 case）下判定耗时可控，异步化会引入"判定任务
+    自身失败"的第二类状态，收益不抵复杂度。全部失败时返回 503，不静默降级。
+    """
+    from app.services import harness_judge_service as judge_service
+
+    session = session_factory.create_session()
+    try:
+        model = await judge_service.resolve_judge_model(
+            session, workspace_id=context.workspace_id, model_config_id=body.model_config_id
+        )
+        report = await judge_service.judge_experiment(
+            session,
+            workspace_id=context.workspace_id,
+            experiment_id=experiment_id,
+            judge_model=model,
+            max_cost_ratio=body.max_cost_ratio,
+            actor_id=context.user.id if context.user else None,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except judge_service.JudgeNotReadyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except judge_service.JudgeUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+    verdicts, judgements = await _load_persisted_report(context.workspace_id, experiment_id)
+    return ExperimentReportResponse(
+        experiment_id=report.experiment_id,
+        recommendation=report.recommendation,
+        verdicts=[CandidateVerdictSchema.model_validate(item) for item in verdicts],
+        judgements=[JudgementSchema.model_validate(item) for item in judgements],
+        judged_pairs=report.judged_pairs,
+        failed_pairs=report.failed_pairs,
+        judge_tokens=report.judge_tokens,
+        skipped={key: list(value) for key, value in report.skipped.items()},
+    )
+
+
+@router.get("/rsi/experiments/{experiment_id}/report", response_model=ExperimentReportResponse)
+async def get_harness_experiment_report(
+    experiment_id: str,
+    context: WorkspaceContext = Depends(require_platform_operator),
+):
+    """读回已落库的判定结果。未判定时 recommendation 为 `pending`，不报错。"""
+    from app.services import harness_experiment_service as experiment_service
+
+    session = session_factory.create_session()
+    try:
+        await experiment_service.get_experiment(session, context.workspace_id, experiment_id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+    verdicts, judgements = await _load_persisted_report(context.workspace_id, experiment_id)
+    recommendation = "pending"
+    if verdicts:
+        from app.core.agent.rsi.regression import overall_recommendation
+
+        recommendation = overall_recommendation(_gates_from_rows(verdicts))
+    return ExperimentReportResponse(
+        experiment_id=experiment_id,
+        recommendation=recommendation,
+        verdicts=[CandidateVerdictSchema.model_validate(item) for item in verdicts],
+        judgements=[JudgementSchema.model_validate(item) for item in judgements],
+        judge_tokens=sum(int(item.judge_tokens or 0) for item in verdicts),
+    )
+
+
+async def _load_persisted_report(workspace_id: str, experiment_id: str):
+    from app.services import harness_judge_service as judge_service
+
+    session = session_factory.create_session()
+    try:
+        return await judge_service.load_report(
+            session, workspace_id=workspace_id, experiment_id=experiment_id
+        )
+    finally:
+        await session.close()
+
+
+def _gates_from_rows(rows):
+    """把落库行还原成门禁结论，只用于重算整体建议，不重新判定。"""
+    from app.core.agent.rsi.regression import GateVerdict
+
+    return [
+        GateVerdict(
+            candidate_id=row.candidate_id,
+            eligible=bool(row.gate_eligible),
+            blockers=tuple(row.blockers or ()),
+            warnings=tuple(row.warnings or ()),
+            details=dict(row.details or {}),
+            judge_outcome=row.judge_outcome,
+        )
+        for row in rows
+    ]

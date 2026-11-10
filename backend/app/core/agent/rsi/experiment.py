@@ -79,11 +79,17 @@ class ExperimentPlanError(ValueError):
 
 @dataclass(frozen=True)
 class CaseSpec:
-    """一条实验任务。user_message 供执行器使用，空表示由执行器按 case_id 自取。"""
+    """一条实验任务。user_message 供执行器使用，空表示由执行器按 case_id 自取。
+
+    `risk_level`/`tags` 随快照存下来，是因为门禁（FR-10）要判断"关键场景是否劣化"，
+    而这个判断必须在实验结束后仍可复现——事后回查当前任务集文件会得到不同答案。
+    """
 
     case_id: str
     split: str = "train"
     user_message: str = ""
+    risk_level: str = "low"
+    tags: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -178,7 +184,15 @@ def build_plan(
         if case.split == HOLDOUT_SPLIT and not include_holdout:
             dropped.append(case_id)
             continue
-        kept.append(CaseSpec(case_id=case_id, split=case.split, user_message=case.user_message))
+        kept.append(
+            CaseSpec(
+                case_id=case_id,
+                split=case.split,
+                user_message=case.user_message,
+                risk_level=case.risk_level,
+                tags=tuple(case.tags),
+            )
+        )
     if not kept:
         raise ExperimentPlanError("任务集为空：至少需要 1 条可执行 case")
     if len(kept) > MAX_CASES_PER_EXPERIMENT:

@@ -80,7 +80,13 @@ async def create_experiment(
         subagent_id=subagent_id,
         status="pending",
         task_set=[
-            {"caseId": case.case_id, "split": case.split, "userMessage": case.user_message}
+            {
+                "caseId": case.case_id,
+                "split": case.split,
+                "userMessage": case.user_message,
+                "riskLevel": case.risk_level,
+                "tags": list(case.tags),
+            }
             for case in plan.cases
         ],
         baseline_spec=baseline_spec,
