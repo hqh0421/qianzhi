@@ -58,6 +58,11 @@ ENV BROWSER_USE_EXECUTABLE_PATH=/usr/bin/chromium
 ENV BROWSER_USE_DISABLE_EXTENSIONS=1
 ENV HOME=/tmp
 
+# 发布版本随镜像固化，/health 直接返回，线上即可回答"跑的是哪一版"。
+# 由 scripts/build.ps1 -Version v2.4 注入；本地直接 docker build 时为 dev。
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION}
+
 EXPOSE 8000
 
 USER 10000:10000

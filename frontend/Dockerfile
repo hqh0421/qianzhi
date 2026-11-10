@@ -29,6 +29,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV PORT=8080
 
+# 发布版本随镜像固化（由 scripts/build.ps1 -Version 注入），便于核对前端版本。
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION}
+
 
 # Next.js 15.5 在 pnpm monorepo 中的 standalone 产物是嵌套结构:
 # server.js 位于 standalone/frontend/ 下,static/public 必须放入同一子目录,

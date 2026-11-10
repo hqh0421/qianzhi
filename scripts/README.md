@@ -50,7 +50,7 @@ docker compose -f .\docker\docker-compose.yaml up -d --build web
 docker compose -f .\docker\docker-compose.yaml up -d --build qianzhi-skill-runner rpa-worker
 ```
 
-开发镜像不要由生产 `v1` 镜像重新打标签代替：开发目标包含热重载和开发依赖，而生产目标只包含运行依赖。
+开发镜像不要由生产镜像重新打标签代替：开发目标包含热重载和开发依赖，而生产目标只包含运行依赖。
 
 ## 停止
 
@@ -79,17 +79,33 @@ pnpm accept:v1
 ## 构建与交付
 
 ```powershell
-.\scripts\build.ps1
-.\scripts\build.ps1 -Version 1.0.0 -Save
-.\scripts\build.ps1 -Version 1.0.0 -Push
+.\scripts\build.ps1 -Version v2.4              # 构建发布镜像
+.\scripts\build.ps1 -Version v2.4 -Save        # 另存离线 Bundle + ZIP
+.\scripts\build.ps1 -Version v2.4 -Push        # 另推镜像仓库
+.\scripts\build.ps1                            # 本地构建，tag 为 dev-<sha>
+.\scripts\build.ps1 -Version v2.4 -DryRun      # 只打印解析结果，不碰 docker
 ```
 
 | 参数 | 含义 |
 | :--- | :--- |
-| `-Version` | 发布版本标签，默认 `v1` |
-| `-Save` | 在 `dist/` 导出离线多容器 Bundle 和 ZIP |
-| `-Push` | 推送自研镜像；执行前需自行完成 registry 登录 |
+| `-Version` | 发布版本 `v2.4`（也接受 `2.4`）；缺省时依次取 `APP_IMAGE_TAG`、HEAD 上的精确 git tag，都没有则 `dev-<sha>` |
+| `-Save` | 在 `dist/qianzhi-stack-<tag>/` 导出离线 Bundle 和 ZIP |
+| `-Push` | 推送自研镜像；**必须**是已登记在版本映射表的发布版本 |
+| `-Only` | 只构建/推送指定镜像：`backend,web,skill-runner,rpa-worker` |
 | `-NoCache` | 禁用 Docker 构建缓存 |
+| `-AllowDowngrade` | 允许构建低于已有最高 tag 的版本（重出旧版用） |
+| `-DryRun` | 打印 tag 解析、镜像清单与推送开关后退出 |
+
+**镜像 tag 规则（唯一来源：发布版本）**：
+
+- 自研四个镜像只用发布版本作为 tag，例如 `qianzhi-backend:v2.4`。**没有 `v1` / `latest` 浮动别名**——
+  分支名、版本号、镜像 tag 三者共用 `v1` 时，线上无法回答"跑的是哪版"。
+- 第三方镜像保留上游 tag（`qianzhi-postgres:pg16`、`qianzhi-redis:7-alpine`…），与产品版本解耦，
+  换版本不重推基础镜像。
+- 构建时通过 `--build-arg APP_VERSION=<tag>` 固化版本，后端 `/health` 直接返回，部署后可核对。
+- Bundle 内的 `docker-compose.yaml` 已把 tag 写成具体版本，并附 `VERSION` 文件（版本/提交/构建时间）。
+- `-Push` 前置校验：非发布版本拒绝、未在 `doc/product/00-版本与需求映射.md` 登记拒绝、
+  低于已有最高 tag 拒绝（除非 `-AllowDowngrade`）、工作区有未提交改动时告警。
 
 交付包的启动、日志、停止和数据卷说明见 [docker/README.md](../docker/README.md)。
 
@@ -101,22 +117,42 @@ pnpm accept:v1
 bash scripts/deploy-v2-remote.sh
 ```
 
-可选指定镜像 tag（默认按 docker-compose.bundle.yaml 声明拉取；web/backend 由
-build.ps1 锁步发布、同 tag，worker 共用 backend 镜像）：
+可选指定镜像 tag（web/backend 由 build.ps1 锁步发布、同 tag，worker 共用 backend 镜像）：
 
 ```bash
-bash scripts/deploy-v2-remote.sh v1.2
+bash scripts/deploy-v2-remote.sh v2.4
 ```
 
-tag 覆盖经 compose 变量 `${APP_IMAGE_TAG:-...}` 实现，只对本次部署生效；compose
-文件仍是长期事实源，正式换版时应同步更新 bundle compose（或在服务器 `docker/.env`
-设 `APP_IMAGE_TAG`）。
+**tag 解析优先级**：位置参数 > `APP_IMAGE_TAG` 环境变量 > 按当前分支可达 tag 自动推导 >
+拒绝执行。既无 git 又无显式 tag 时脚本会直接失败，不再静默按 compose 默认 tag 部署——
+那是"线上跑 v0.4.2 而 compose 默认 v1"这类无声降级的根源。
 
-流程：拉取 web、backend 最新镜像（worker 与 backend 共用镜像）→ 重建 web、backend、worker
-三个容器（`--no-deps`，不动 db/redis 等基础服务）→ 在 `qianzhi-backend` 容器内执行
-`uv run python -m alembic upgrade head` 升级数据库。任一步失败立即中止；仅用于增量更新，
-首次部署仍按 docker/README.md 全量启动。注意 rpa-worker、steel-browser 不在本脚本
-更新范围内，需要时参照脚本内注释追加。
+**内置防呆（对应 omc release-versioning §6）**：
+
+| 防呆 | 行为 |
+| :--- | :--- |
+| tag 必须存在于 git | 传入 git 里没有的版本号直接拒绝 |
+| 禁止版本倒退 | 目标版本低于当前 `qianzhi-web` 容器镜像 tag 时失败，回滚须显式 `ALLOW_DOWNGRADE=1` |
+| 同版本重复部署 | 放行，便于重跑 |
+| 无法比较的 tag | 如 `v1`、`latest` 给出警告但不阻塞，需人工确认（生产 compose 已不接受此类 tag） |
+
+自测（不触 docker，任意机器可跑）：
+
+```bash
+bash scripts/deploy-v2-remote.sh --selftest   # 当前 7/7 通过
+```
+
+部署成功后脚本会打印收尾清单：登记 `doc/product/00-版本与需求映射.md`、补 annotated tag、
+记录回滚点。**这三步不自动执行**，由发版人确认。
+
+生产 compose 的自研镜像写作 `${APP_IMAGE_TAG:?...}`，**没有默认值**：未指定 tag 时
+compose 直接报错，不再静默回落到 `v1`。部署脚本会把目标 tag 导出给 compose 使用。
+
+流程：版本防呆校验 → 拉取 web、backend 最新镜像（worker 与 backend 共用镜像）→ 重建
+web、backend、worker 三个容器（`--no-deps`，不动 db/redis 等基础服务）→ 在
+`qianzhi-backend` 容器内执行 `uv run python -m alembic upgrade head` 升级数据库。
+任一步失败立即中止；仅用于增量更新，首次部署仍按 docker/README.md 全量启动。
+注意 rpa-worker、steel-browser 不在本脚本更新范围内，需要时参照脚本内注释追加。
 
 ## 内部脚本
 

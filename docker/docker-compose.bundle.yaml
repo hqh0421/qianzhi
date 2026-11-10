@@ -8,7 +8,7 @@
 # =============================================================================
 services:
   nginx:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-nginx:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-nginx:alpine
     container_name: qianzhi-nginx
     environment:
       - TZ=Asia/Shanghai
@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
 
   web:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-web:${APP_IMAGE_TAG:-v1}
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-web:${APP_IMAGE_TAG:?APP_IMAGE_TAG not set. Pass the release tag, e.g. v2.4}
     container_name: qianzhi-web
     environment:
       - NODE_ENV=production
@@ -38,7 +38,7 @@ services:
     restart: unless-stopped
 
   backend:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:${APP_IMAGE_TAG:-v1}
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:${APP_IMAGE_TAG:?APP_IMAGE_TAG not set. Pass the release tag, e.g. v2.4}
     container_name: qianzhi-backend
     working_dir: /app
     command: ["gunicorn", "app.main:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000"]
@@ -115,7 +115,7 @@ services:
     restart: unless-stopped
 
   worker:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:${APP_IMAGE_TAG:-v1}
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:${APP_IMAGE_TAG:?APP_IMAGE_TAG not set. Pass the release tag, e.g. v2.4}
     container_name: qianzhi-worker
     working_dir: /app
     command: ["uv", "run", "celery", "-A", "app.tasks", "worker", "--loglevel=info"]
@@ -189,7 +189,7 @@ services:
     restart: unless-stopped
 
   qianzhi-sandbox:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-sandbox:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-sandbox:0.2.12
     container_name: qianzhi-sandbox
     environment:
       - API_KEY=${CODE_EXECUTION_API_KEY:?请在 .env 配置 CODE_EXECUTION_API_KEY}
@@ -219,7 +219,7 @@ services:
     restart: unless-stopped
 
   db:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-postgres:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-postgres:pg16
     container_name: qianzhi-db
     command: ["postgres", "-c", "timezone=Asia/Shanghai"]
     environment:
@@ -241,7 +241,7 @@ services:
     restart: unless-stopped
 
   qianzhi-skill-runner:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-skill-runner:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-skill-runner:${APP_IMAGE_TAG:?APP_IMAGE_TAG not set. Pass the release tag, e.g. v2.4}
     container_name: qianzhi-skill-runner
     environment:
       - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
@@ -271,7 +271,7 @@ services:
 
   # RPA动作执行层：只接受后端内网请求，只连接白名单中的Steel CDP。
   rpa-worker:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-rpa-worker:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-rpa-worker:${APP_IMAGE_TAG:?APP_IMAGE_TAG not set. Pass the release tag, e.g. v2.4}
     container_name: qianzhi-rpa-worker
     environment:
       - RPA_WORKER_INTERNAL_TOKEN=${RPA_WORKER_INTERNAL_TOKEN:?请配置 RPA_WORKER_INTERNAL_TOKEN}
@@ -304,7 +304,7 @@ services:
 
   # 自托管浏览器Runner；API/CDP仅通过Docker内网访问，Live View由nginx另行受控暴露。
   steel-browser:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-steel-browser:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-steel-browser:latest
     container_name: qianzhi-steel-browser
     environment:
       - DOMAIN=${RPA_BROWSER_PUBLIC_DOMAIN:?请配置 RPA_BROWSER_PUBLIC_DOMAIN（用户可访问的HTTPS域名）}
@@ -323,7 +323,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-redis:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-redis:7-alpine
     container_name: qianzhi-redis
     # 安全加固:启用 requirepass;移除 16379 宿主机端口发布
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?请在 .env 配置 REDIS_PASSWORD}"]
@@ -335,7 +335,7 @@ services:
     restart: unless-stopped
 
   minio:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-minio:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-minio:latest
     container_name: qianzhi-minio
     command: server /data --console-address ":9001"
     environment:
@@ -348,7 +348,7 @@ services:
     restart: unless-stopped
 
   paddleocr:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-paddleocr:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-paddleocr:latest
     container_name: qianzhi-paddleocr
     environment:
       - TZ=Asia/Shanghai
@@ -364,7 +364,7 @@ services:
     mem_reservation: 2g
 
   searxng:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-searxng:v1
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-searxng:latest
     container_name: qianzhi-searxng
     environment:
       - SEARXNG_BASE_URL=http://searxng:8080/

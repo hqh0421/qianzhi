@@ -103,11 +103,16 @@ docker login --username=<用户名> crpi-li5klpxia1drjg7b.cn-hangzhou.personal.c
 
 # 2. 配置环境变量
 cp .env.example .env
-# 编辑 .env，设置 SKILL_RUNNER_INTERNAL_TOKEN 为随机值
+# 编辑 .env，设置发布版本与密钥：
+#   APP_IMAGE_TAG=v2.4        <- 必填，compose 不再有默认 tag（不会静默回落到 v1）
+#   SKILL_RUNNER_INTERNAL_TOKEN=<随机值>
 
 # 3. 启动
 docker compose -f docker-compose.bundle.yaml up -d
 ```
+
+`APP_IMAGE_TAG` 未设置时 compose 会直接报错，而不是拉一个旧的浮动 tag——这是有意的：
+线上必须能回答"跑的是哪一版"。可用版本见 [doc/product/00-版本与需求映射.md](../doc/product/00-版本与需求映射.md)。
 
 ### 方式二：使用离线 bundle 包
 
@@ -115,7 +120,10 @@ docker compose -f docker-compose.bundle.yaml up -d
 # 1. 加载镜像
 docker load -i images.tar
 
-# 2. 启动
+# 2. 核对版本（由 scripts/build.ps1 -Save 生成，含 release/commit/built_at）
+cat VERSION
+
+# 3. 启动（包内 compose 已写死本次发布 tag，无需再设 APP_IMAGE_TAG）
 docker compose -f docker-compose.yaml up -d
 ```
 
@@ -125,6 +133,7 @@ docker compose -f docker-compose.yaml up -d
 
 | 变量 | 说明 |
 |------|------|
+| `APP_IMAGE_TAG` | 发布版本 tag（如 `v2.4`），用于 compose 自研镜像插值；未设置时 compose 拒绝启动 |
 | `APP_ENV` | 运行环境，生产设为 `production` |
 | `SECRET_KEY` | 会话密钥，生产必须修改 |
 | `DATABASE_URL` | 数据库连接串 |
@@ -138,14 +147,14 @@ docker compose -f docker-compose.yaml up -d
 ### 构建镜像
 
 ```bash
-# 全量构建 + 推送
-.\scripts\build.ps1 -Version 1.0 -Push
+# 全量构建 + 推送（-Push 必须是已登记在版本映射表的发布版本）
+.\scripts\build.ps1 -Version v2.4 -Push
 
 # 只构建并推送 backend
-.\scripts\build.ps1 -Only backend -Push
+.\scripts\build.ps1 -Only backend -Version v2.4 -Push
 
 # 仅推送（不重新构建）
-.\scripts\build.ps1 -SkipBuild -Push
+.\scripts\build.ps1 -SkipBuild -Only backend -Version v2.4 -Push
 ```
 
 更多构建参数参见 `scripts/build.ps1` 顶部注释。
