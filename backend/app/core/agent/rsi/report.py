@@ -206,14 +206,6 @@ def build_report(
     for row in verdict_rows:
         candidate_id = str(row.candidate_id)
         candidates_metrics = metrics.get(candidate_id, VariantMetrics(variant=candidate_id))
-        gate = GateVerdict(
-            candidate_id=candidate_id,
-            eligible=bool(row.gate_eligible),
-            blockers=tuple(row.blockers or ()),
-            warnings=tuple(row.warnings or ()),
-            details=dict(row.details or {}),
-            judge_outcome=str(row.judge_outcome),
-        )
         ratio = (
             candidates_metrics.tokens / baseline.tokens
             if baseline.tokens and candidates_metrics.tokens
