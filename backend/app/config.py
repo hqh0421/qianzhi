@@ -149,6 +149,18 @@ class Settings(BaseSettings):
     # MinerU 在线 PDF 解析器
     mineru_api_key: str = ""
 
+    # 明鉴评测平台（MingJian / Opik 2.2.42）。RSI 期一用它固化任务集、下发评测任务；
+    # 关闭时 RSI 走离线自测，实验照常执行，只是不归档到明鉴（fail-open）。
+    mingjian_eval_enabled: bool = False
+    # Java 后端地址（前缀含 /api）：dev.ps1 起的是 localhost:8080，nginx 代理路径为 /api。
+    mingjian_api_base_url: str = "http://localhost:8080/api"
+    mingjian_api_key: str = ""
+    mingjian_workspace: str = "default"
+    mingjian_project_name: str = "qianzhi-rsi"
+    mingjian_timeout_seconds: float = 20.0
+    # 明鉴通常部署在内网/本机，地址由部署方配置而非租户输入，故默认允许私有网段。
+    mingjian_allow_private_network: bool = True
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
     @model_validator(mode="after")
