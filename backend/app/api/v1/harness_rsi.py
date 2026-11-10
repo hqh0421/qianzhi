@@ -21,6 +21,12 @@ from app.schemas.harness_candidate_binding import (
     CandidateBindingInvalidateResponse,
     CandidateBindingSchema,
 )
+from app.schemas.harness_experiment import (
+    ExperimentCreateRequest,
+    ExperimentDetailResponse,
+    ExperimentRunSchema,
+    ExperimentSchema,
+)
 from app.schemas.harness_rsi_proposal import (
     HarnessProposalRequest,
     HarnessProposalResponse,
@@ -255,3 +261,133 @@ async def propose_harness_candidates(
     finally:
         await session.close()
     return _to_proposal_response(result)
+
+
+async def _experiment_detail(session, experiment, *, dispatched: bool = True) -> ExperimentDetailResponse:
+    from app.services import harness_experiment_service as experiment_service
+
+    progress = await experiment_service.experiment_progress(session, experiment)
+    runs = await experiment_service.list_runs(session, experiment.id, limit=2000)
+    return ExperimentDetailResponse(
+        experiment=ExperimentSchema.model_validate(experiment),
+        progress=progress,
+        runs=[ExperimentRunSchema.model_validate(run) for run in runs],
+        dispatched=dispatched,
+    )
+
+
+def _dispatch_experiment(experiment_id: str) -> bool:
+    """派发到 Celery。失败不吞掉：返回 False，让调用方知道实验并未真正开始。"""
+    try:
+        from app.tasks.harness_rsi_tasks import run_harness_experiment_task
+
+        run_harness_experiment_task.delay(experiment_id)
+        return True
+    except Exception as exc:  # noqa: BLE001 - broker 不可用属于可恢复运维问题
+        logger.warning("harness_rsi.experiment_dispatch_failed", experiment_id=experiment_id, error=str(exc)[:200])
+        return False
+
+
+@router.post("/rsi/experiments", response_model=ExperimentDetailResponse, status_code=201)
+async def create_harness_experiment(
+    body: ExperimentCreateRequest,
+    context: WorkspaceContext = Depends(require_platform_operator),
+    _csrf: None = Depends(require_csrf_token),
+):
+    from app.core.agent.rsi.experiment import CaseSpec, ExperimentPlanError
+    from app.services import harness_experiment_service as experiment_service
+    from app.services.harness_rsi_proposer_service import UnknownSubagentError, load_baseline_spec
+
+    session = session_factory.create_session()
+    try:
+        try:
+            baseline_spec = load_baseline_spec(body.subagent_id)
+        except UnknownSubagentError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        try:
+            experiment, _plan = await experiment_service.create_experiment(
+                session,
+                workspace_id=context.workspace_id,
+                subagent_id=body.subagent_id,
+                cases=[
+                    CaseSpec(case_id=item.case_id, split=item.split, user_message=item.user_message)
+                    for item in body.cases
+                ],
+                baseline_spec=baseline_spec,
+                candidates=[
+                    {"candidateId": item.candidate_id, "specOverride": item.spec_override}
+                    for item in body.candidates
+                ],
+                budget_tokens=body.budget_tokens,
+                actor_id=context.user.id if context.user else None,
+                include_holdout=body.include_holdout,
+            )
+        except ExperimentPlanError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+        dispatched = _dispatch_experiment(experiment.id)
+        return await _experiment_detail(session, experiment, dispatched=dispatched)
+    finally:
+        await session.close()
+
+
+@router.get("/rsi/experiments", response_model=list[ExperimentSchema])
+async def list_harness_experiments(
+    limit: int = Query(default=50, ge=1, le=200),
+    context: WorkspaceContext = Depends(require_platform_operator),
+):
+    from app.services import harness_experiment_service as experiment_service
+
+    session = session_factory.create_session()
+    try:
+        rows = await experiment_service.list_experiments(session, context.workspace_id, limit=limit)
+        return [ExperimentSchema.model_validate(row) for row in rows]
+    finally:
+        await session.close()
+
+
+@router.get("/rsi/experiments/{experiment_id}", response_model=ExperimentDetailResponse)
+async def get_harness_experiment(
+    experiment_id: str,
+    context: WorkspaceContext = Depends(require_platform_operator),
+):
+    from app.services import harness_experiment_service as experiment_service
+
+    session = session_factory.create_session()
+    try:
+        experiment = await experiment_service.get_experiment(
+            session, context.workspace_id, experiment_id
+        )
+        return await _experiment_detail(session, experiment, dispatched=True)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.post("/rsi/experiments/{experiment_id}/cancel", response_model=ExperimentDetailResponse)
+async def cancel_harness_experiment(
+    experiment_id: str,
+    reason: str = Query(default="", max_length=200),
+    context: WorkspaceContext = Depends(require_platform_operator),
+    _csrf: None = Depends(require_csrf_token),
+):
+    from app.core.agent.rsi.experiment import ExperimentStateError
+    from app.services import harness_experiment_service as experiment_service
+
+    session = session_factory.create_session()
+    try:
+        experiment = await experiment_service.request_cancel(
+            session,
+            workspace_id=context.workspace_id,
+            experiment_id=experiment_id,
+            reason=reason,
+            actor_id=context.user.id if context.user else None,
+        )
+        return await _experiment_detail(session, experiment, dispatched=True)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ExperimentStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    finally:
+        await session.close()

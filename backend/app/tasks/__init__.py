@@ -22,4 +22,4 @@ celery_app.conf.update(
 )
 
 # 显式导入任务模块，确保任务被注册
-from app.tasks import knowledge_tasks  # noqa: F401, E402
+from app.tasks import harness_rsi_tasks, knowledge_tasks  # noqa: F401, E402
