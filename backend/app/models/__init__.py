@@ -4,9 +4,6 @@ from app.models.conversation import Conversation, ConversationMessage
 from app.models.data_table import DataTable, DataTableRow
 from app.models.dynamic_tool import DynamicTool
 from app.models.embedding_cache import EmbeddingCache
-from app.models.harness_candidate_binding import HarnessCandidateBinding
-from app.models.harness_experiment import HarnessExperiment, HarnessExperimentRun
-from app.models.harness_judgement import HarnessExperimentVerdict, HarnessJudgement
 from app.models.graph import (
     GraphBuildRun,
     GraphDocumentVersion,
@@ -15,6 +12,10 @@ from app.models.graph import (
     GraphFact,
     GraphRelation,
 )
+from app.models.harness_candidate_binding import HarnessCandidateBinding
+from app.models.harness_experiment import HarnessExperiment, HarnessExperimentRun
+from app.models.harness_judgement import HarnessExperimentVerdict, HarnessJudgement
+from app.models.harness_release import HarnessRelease
 from app.models.identity import (
     AuditLog,
     AuthSession,
@@ -48,6 +49,7 @@ from app.models.workspace_skill import WorkspaceSkill
 
 __all__ = [
     "HarnessCandidateBinding",
+    "HarnessRelease",
     "HarnessExperimentVerdict",
     "HarnessJudgement",
     "HarnessExperiment",

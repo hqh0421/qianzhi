@@ -36,10 +36,14 @@ from app.schemas.harness_rsi_proposal import (
     ProposedCandidateSchema,
 )
 from app.schemas.harness_verdict import (
+    AdoptRequest,
     CandidateVerdictSchema,
     ExperimentReportResponse,
     JudgementSchema,
     JudgeRequest,
+    OptimizationReportResponse,
+    ReleaseSchema,
+    RollbackRequest,
 )
 from app.services.harness_candidate_binding_service import (
     CandidateBindingConflictError,
@@ -477,6 +481,109 @@ async def get_harness_experiment_report(
         judgements=[JudgementSchema.model_validate(item) for item in judgements],
         judge_tokens=sum(int(item.judge_tokens or 0) for item in verdicts),
     )
+
+
+@router.get(
+    "/rsi/experiments/{experiment_id}/optimization-report",
+    response_model=OptimizationReportResponse,
+)
+async def get_optimization_report(
+    experiment_id: str,
+    context: WorkspaceContext = Depends(require_platform_operator),
+):
+    """优化对比报告（FR-12）。未判定时返回"证据不足"而不是 404——
+    面板要能展示"还没判定"，这与"实验不存在"是两件事。"""
+    from app.services import harness_judge_service as judge_service
+
+    session = session_factory.create_session()
+    try:
+        report = await judge_service.build_optimization_report(
+            session, workspace_id=context.workspace_id, experiment_id=experiment_id
+        )
+        return OptimizationReportResponse.model_validate(report)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.post("/rsi/experiments/{experiment_id}/adopt", response_model=ReleaseSchema, status_code=201)
+async def adopt_harness_candidate(
+    experiment_id: str,
+    body: AdoptRequest,
+    context: WorkspaceContext = Depends(require_platform_operator),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """人工采纳（FR-13）。服务端回表校验门禁结论，不信任请求里的任何"已通过"标记。"""
+    from app.core.agent.rsi.release import ReleaseRejectedError
+    from app.services import harness_release_service as release_service
+
+    session = session_factory.create_session()
+    try:
+        release = await release_service.adopt_candidate(
+            session,
+            workspace_id=context.workspace_id,
+            experiment_id=experiment_id,
+            candidate_id=body.candidate_id,
+            note=body.note,
+            actor_id=context.user.id if context.user else None,
+        )
+        return ReleaseSchema.model_validate(release)
+    except release_service.ReleaseNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ReleaseRejectedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.post("/rsi/subagents/{subagent_id}/rollback", response_model=ReleaseSchema)
+async def rollback_harness_release(
+    subagent_id: str,
+    body: RollbackRequest,
+    context: WorkspaceContext = Depends(require_platform_operator),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """一键回滚（FR-13）。不产生新 revision，只切换 active 指针。"""
+    from app.core.agent.rsi.release import ReleaseRejectedError
+    from app.services import harness_release_service as release_service
+
+    session = session_factory.create_session()
+    try:
+        return ReleaseSchema.model_validate(
+            await release_service.rollback(
+                session,
+                workspace_id=context.workspace_id,
+                subagent_id=subagent_id,
+                target_release_id=body.target_release_id or None,
+                reason=body.reason,
+                actor_id=context.user.id if context.user else None,
+            )
+        )
+    except release_service.ReleaseNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ReleaseRejectedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    finally:
+        await session.close()
+
+
+@router.get("/rsi/subagents/{subagent_id}/releases", response_model=list[ReleaseSchema])
+async def list_harness_releases(
+    subagent_id: str,
+    context: WorkspaceContext = Depends(require_platform_operator),
+):
+    """发布历史（FR-18 面板的数据源）。按 revision 倒序，最新在前。"""
+    from app.services import harness_release_service as release_service
+
+    session = session_factory.create_session()
+    try:
+        rows = await release_service.list_releases(
+            session, workspace_id=context.workspace_id, subagent_id=subagent_id
+        )
+        return [ReleaseSchema.model_validate(row) for row in rows]
+    finally:
+        await session.close()
 
 
 async def _load_persisted_report(workspace_id: str, experiment_id: str):

@@ -658,6 +658,41 @@ def _resolve_subagent_scope(
     return visible_registry, subagent_internal_tools
 
 
+async def _attach_harness_releases(
+    session: AsyncSession | None,
+    workspace_id: str | None,
+    subagent_registry: SubAgentRegistry,
+) -> None:
+    """把平台运营采纳的 harness 发布版本叠加到内置子代理上（FR-13）。
+
+    读取失败必须吞掉并只记日志：发布记录是"锦上添花"的优化，不能因为一次查询
+    抖动让所有对话起不来。工具收窄与字段白名单在 `apply_spec_override` 里完成，
+    这里不重复校验。
+    """
+    if session is None or not workspace_id:
+        return
+    from app.services.harness_experiment_executor import apply_spec_override
+    from app.services.harness_release_service import active_specs
+
+    try:
+        specs = await active_specs(session, workspace_id=workspace_id)
+    except Exception as exc:  # noqa: BLE001 - 发布层故障不得影响主链
+        logger.warning("AgentRuntime harness release load failed: %s", str(exc)[:300])
+        return
+    for subagent_id, spec in specs.items():
+        definition = subagent_registry.get(subagent_id)
+        if definition is None or not isinstance(spec, dict):
+            continue
+        try:
+            subagent_registry.register(apply_spec_override(definition, spec))
+        except Exception as exc:  # noqa: BLE001 - 单个 release 异常不影响其他
+            logger.warning(
+                "AgentRuntime harness release apply failed: subagent=%s error=%s",
+                subagent_id,
+                str(exc)[:300],
+            )
+
+
 async def _attach_bound_workspace_agents(
     session: AsyncSession | None,
     workspace_id: str | None,
@@ -921,6 +956,9 @@ class AgentRuntime:
                 raise ValueError(f"Injected subagent conflicts with registered name: {extra_subagent.name}")
             default_subagent_registry.register(extra_subagent)
         if isinstance(session, AsyncSession):
+            # 顺序有意：先叠加平台采纳的 harness 发布版本，再挂用户自建 agent。
+            # 同名时用户显式配置优先——平台的自动优化不该盖掉用户手写的 agent。
+            await _attach_harness_releases(session, request.workspace_id, default_subagent_registry)
             await _attach_bound_workspace_agents(
                 session, request.workspace_id, default_subagent_registry, full_registry
             )

@@ -48,6 +48,7 @@ from app.core.agent.rsi.regression import (
     evaluate_all,
     overall_recommendation,
 )
+from app.core.agent.rsi.report import OptimizationReport
 from app.libs.logging import get_logger
 from app.models.harness_experiment import HarnessExperiment, HarnessExperimentRun
 from app.models.harness_judgement import HarnessExperimentVerdict, HarnessJudgement
@@ -319,6 +320,41 @@ async def judge_experiment(
     return report
 
 
+async def build_optimization_report(
+    session: AsyncSession, *, workspace_id: str, experiment_id: str
+) -> OptimizationReport:
+    """组装优化对比报告（FR-12）。只复述已落库的判定，不重新判定。"""
+    from app.core.agent.rsi.report import build_report
+
+    experiment = (
+        await session.execute(
+            select(HarnessExperiment).where(
+                HarnessExperiment.id == experiment_id,
+                HarnessExperiment.workspace_id == workspace_id,
+            )
+        )
+    ).scalars().first()
+    if experiment is None:
+        raise LookupError("实验不存在")
+
+    runs = (
+        await session.execute(
+            select(HarnessExperimentRun).where(
+                HarnessExperimentRun.experiment_id == experiment.id
+            )
+        )
+    ).scalars().all()
+    verdict_rows, judgement_rows = await load_report(
+        session, workspace_id=workspace_id, experiment_id=experiment_id
+    )
+    return build_report(
+        experiment=experiment,
+        runs=list(runs),
+        verdict_rows=verdict_rows,
+        judgement_rows=judgement_rows,
+    )
+
+
 async def load_report(
     session: AsyncSession, *, workspace_id: str, experiment_id: str
 ) -> tuple[list[HarnessExperimentVerdict], list[HarnessJudgement]]:
@@ -522,6 +558,7 @@ __all__ = [
     "JudgeNotReadyError",
     "JudgeReport",
     "JudgeUnavailableError",
+    "build_optimization_report",
     "default_judge_caller",
     "judge_experiment",
     "load_report",

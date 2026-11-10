@@ -70,8 +70,8 @@ async def main() -> int:
                     risk_level="high",
                 ),
             ],
-            baseline_spec={"systemPrompt": "baseline"},
-            candidates=[{"candidateId": "cand-a", "specOverride": {"systemPrompt": "candidate"}}],
+            baseline_spec={"instructions": "基线提示词正文"},
+            candidates=[{"candidateId": "cand-a", "specOverride": {"instructions": "候选提示词正文"}}],
             budget_tokens=100_000,
             actor_id=USER,
         )
@@ -176,6 +176,84 @@ async def main() -> int:
         _check(worse.gate_eligible is False, "劣化候选不得放行", failures)
         _check("judge_regressed" in (worse.blockers or []), "应记录 judge_regressed", failures)
         print(f"[5] 劣化候选被挡：blockers={worse.blockers}")
+
+        # 劣化候选不得被采纳
+        from app.core.agent.rsi.release import ReleaseRejectedError
+        from app.services import harness_release_service
+
+        try:
+            await harness_release_service.adopt_candidate(
+                session,
+                workspace_id=WS,
+                experiment_id=experiment.id,
+                candidate_id="cand-a",
+                actor_id=USER,
+            )
+            failures.append("劣化候选竟然被采纳了")
+        except ReleaseRejectedError as exc:
+            print(f"[6] 劣化候选采纳被拒：{str(exc)[:60]}")
+
+        # 恢复成"更优"再采纳
+        await harness_judge_service.judge_experiment(
+            session,
+            workspace_id=WS,
+            experiment_id=experiment.id,
+            judge_model=model,
+            judge_caller=_prefer_candidate,
+            actor_id=USER,
+        )
+        release = await harness_release_service.adopt_candidate(
+            session,
+            workspace_id=WS,
+            experiment_id=experiment.id,
+            candidate_id="cand-a",
+            note="冒烟采纳",
+            actor_id=USER,
+        )
+        _check(release.revision == 1, f"首个版本应为 1，实际 {release.revision}", failures)
+        _check(release.status == "active", "采纳后应为 active", failures)
+        specs = await harness_release_service.active_specs(session, workspace_id=WS)
+        _check(
+            specs.get("research", {}).get("instructions") == "候选提示词正文",
+            f"运行时应读到发布 spec，实际 {specs}",
+            failures,
+        )
+        print(f"[7] 采纳成功：v{release.revision}，active_specs={specs}")
+
+        # 第二个版本 + 回滚
+        await harness_release_service.adopt_candidate(
+            session,
+            workspace_id=WS,
+            experiment_id=experiment.id,
+            candidate_id="cand-a",
+            actor_id=USER,
+        )
+        older = await harness_release_service.rollback(
+            session, workspace_id=WS, subagent_id="research", reason="冒烟回滚", actor_id=USER
+        )
+        _check(older.revision == 1, f"回滚目标应为 v1，实际 v{older.revision}", failures)
+        specs_after = await harness_release_service.active_specs(session, workspace_id=WS)
+        _check(bool(specs_after.get("research")), "回滚后运行时仍应有生效版本", failures)
+        print("[8] 回滚成功，指针回到 v1")
+
+        # 被回滚的记录必须留痕
+        releases = await harness_release_service.list_releases(
+            session, workspace_id=WS, subagent_id="research"
+        )
+        statuses = {item.revision: item.status for item in releases}
+        _check(statuses.get(2) == "rolled_back", f"v2 应标记 rolled_back，实际 {statuses}", failures)
+        _check(statuses.get(1) == "active", f"v1 应回到 active，实际 {statuses}", failures)
+
+        adopt_audit = (
+            await session.execute(
+                select(AuditLog).where(
+                    AuditLog.workspace_id == WS,
+                    AuditLog.action.in_(("harness_rsi.adopt", "harness_rsi.rollback")),
+                )
+            )
+        ).scalars().all()
+        _check(len(adopt_audit) >= 3, f"采纳/回滚审计应 ≥3 条，实际 {len(adopt_audit)}", failures)
+        print(f"[9] 审计留痕 {len(adopt_audit)} 条（含 2 次采纳 1 次回滚）")
     finally:
         await session.rollback()
         await session.close()
