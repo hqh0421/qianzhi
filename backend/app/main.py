@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
 
@@ -18,6 +19,7 @@ from app.api.v1 import (
     conversation,
     data_table,
     file,
+    harness_rsi,
     identity,
     integrations,
     knowledge,
@@ -222,6 +224,7 @@ app.include_router(model.router, prefix="/api/v1/model", tags=["Model Config"])
 app.include_router(identity.router, prefix="/api/v1/auth", tags=["Identity"])
 app.include_router(agent.router, prefix="/api/v1/agents", tags=["Agents"])
 app.include_router(agent_registry.router, prefix="/api/v1/agents/registry", tags=["Agent Registry"])
+app.include_router(harness_rsi.router, prefix="/api/v1/agents/registry", tags=["Harness RSI"])
 app.include_router(integrations.router, prefix="/api/v1/integrations", tags=["Integrations"])
 app.include_router(integrations.oauth_callback_router, prefix="/api/v1/integrations", tags=["Integrations"])
 app.include_router(agent_session.router, prefix="/api/v1/agents/sessions", tags=["Agent Sessions"])
@@ -242,4 +245,6 @@ app.include_router(data_table.router, prefix="/api/v1/tables", tags=["Data Table
 
 @app.get("/health")
 async def health_check():
-    return {"status": "ok", "service": "qianzhi-api"}
+    # version 由镜像构建时注入（scripts/build.ps1 -Version），线上可直接核对发布版本，
+    # 避免"分支名=版本号=镜像 tag"导致无法回答当前跑的是哪一版。
+    return {"status": "ok", "service": "qianzhi-api", "version": os.getenv("APP_VERSION", "dev")}

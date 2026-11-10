@@ -4,6 +4,7 @@ from app.models.conversation import Conversation, ConversationMessage
 from app.models.data_table import DataTable, DataTableRow
 from app.models.dynamic_tool import DynamicTool
 from app.models.embedding_cache import EmbeddingCache
+from app.models.harness_candidate_binding import HarnessCandidateBinding
 from app.models.graph import (
     GraphBuildRun,
     GraphDocumentVersion,
@@ -44,6 +45,7 @@ from app.models.workspace_mcp import WorkspaceMcpServer, WorkspaceMcpTool
 from app.models.workspace_skill import WorkspaceSkill
 
 __all__ = [
+    "HarnessCandidateBinding",
     "AgentRunEvent",
     "AgentRuntimeState",
     "AuthSession",
