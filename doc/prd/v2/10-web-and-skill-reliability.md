@@ -1,6 +1,6 @@
 # V2 首批专项：联网获取与 Skill 执行可靠性
 
-> 文档元数据：文档版本 2.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+> 文档元数据：文档版本 v2.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
 
 > 文档职责：只维护联网与 Skill 的产品问题、范围、优先级和验收。抓取链路见[动态页面技术架构](../../tech/integrations/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)，Skill 执行见[Skill Runner](../../tech/skills/SKILL_RUNNER_ARCHITECTURE.md)，当前状态见[动态页面进度](../../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md)。
 
