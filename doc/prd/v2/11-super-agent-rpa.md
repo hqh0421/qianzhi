@@ -1,6 +1,6 @@
 # V2 超级智能体 RPA 产品规划
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+> 文档元数据：文档版本 2.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
 
 > 文档职责：只维护 Browser RPA 的产品范围、用户流程和验收。Runner、Steel、Browser Task、网络隔离和数据模型统一由[RPA 技术架构](../../tech/agent/SUPER_AGENT_RPA_ARCHITECTURE.md)负责。通用 Computer Runtime、Managed VM 和 Desktop Edge Runtime 不属于 V2。
 
