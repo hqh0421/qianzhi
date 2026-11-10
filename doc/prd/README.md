@@ -32,6 +32,10 @@
 | RPA | [RPA 产品规划](v2/11-super-agent-rpa.md) | [RPA 技术架构](../tech/agent/SUPER_AGENT_RPA_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 平台安全 | [平台安全](v2/12-platform-security.md) | [安全技术架构](../tech/platform/PLATFORM_SECURITY_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 生产治理 | [生产治理](v2/08-production-governance.md) | [后端架构](../tech/platform/backend-architecture.md) | [项目总览](../progress/PROJECT_STATUS.md) |
+| Agent Harness 自我改进（RSI） | [Harness 自我改进](v2/16-agent-harness-self-improvement.md) | [提示词工程](../tech/agent/SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
+| 常驻任务与事件触发 | [常驻与事件触发](v2/17-agent-continuous-operation.md) | [Agent 总体架构](../tech/agent/AGENT_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
+
+版本与小版本映射：[版本与需求映射](../product/00-版本与需求映射.md)（唯一事实源，每个发布版本登记覆盖需求号）。
 
 完整一一对应关系见[全量对应矩阵](../TECH_PROGRESS_MAP.md)。
 

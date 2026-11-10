@@ -27,6 +27,9 @@
 | 前端 | [V2 总规划](prd/v2/README.md) | [前端架构](tech/frontend/FRONTEND_ARCHITECTURE.md) | [项目总览](progress/PROJECT_STATUS.md) | [Frontend 索引](tech/frontend/README.md) |
 | Mock 与演示 | [Mock 演示中心](prd/MOCK_DEMO_CENTER.md) | [后端架构](tech/platform/backend-architecture.md) | [项目总览](progress/PROJECT_STATUS.md) | `mock-server/README.md` |
 | AI 影视生产（媒体生成） | [AI 影视生产](prd/v2/15-ai-video-production.md) | [配置与密钥](tech/platform/CONFIGURATION_STRATEGY.md)、[工作流执行引擎](tech/workflow/WORKFLOW_EXECUTION_ENGINE.md)（期二开工前立增量技术主文件） | [AI 影视进度](progress/AI_VIDEO_PRODUCTION_PROGRESS.md) | 无（技术主文件待建） |
+| Agent Harness 自我改进（RSI） | [Harness 自我改进](prd/v2/16-agent-harness-self-improvement.md) | [提示词工程架构](tech/agent/SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md)、[Agent Harness](tech/agent/AGENT_HARNESS_ARCHITECTURE.md) | [项目总览](progress/PROJECT_STATUS.md) | 明鉴 `QIANZHI_HARNESS_RSI_DESIGN_V1` |
+| 常驻任务与事件触发 | [常驻与事件触发](prd/v2/17-agent-continuous-operation.md) | [Agent 总体架构](tech/agent/AGENT_ARCHITECTURE.md)、[生产治理](prd/v2/08-production-governance.md)（技术主文件待建） | [项目总览](progress/PROJECT_STATUS.md) | 无（技术主文件待建） |
+| 版本与需求映射 | 无（工程治理文件） | 无 | [版本映射](product/00-版本与需求映射.md) | `omc/references/release-versioning.md` |
 
 ## 收口规则
 

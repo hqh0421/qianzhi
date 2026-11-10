@@ -58,6 +58,7 @@ V2 PRD 固定使用连续编号。没有独立增量的模块完整继承 V1 基
 | 14 | [Agent 模型职责与验收](14-agent-model-policy-and-acceptance.md) | main/planner/executor/reviewer 和漏斗式验收 | [Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md) |
 | 15 | [AI 影视生产（媒体生成）](15-ai-video-production.md) | 媒体生成模型类型、生成节点、媒体资产、用量配额与媒体质检 | [配置与密钥](../../tech/platform/CONFIGURATION_STRATEGY.md)、[工作流执行引擎](../../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) |
 | 16 | [Agent Harness 自我改进](16-agent-harness-self-improvement.md) | 变体实验、明鉴评测闭环、半自动采纳与回滚、经验沉淀；内置子代理先行 | [提示词工程架构](../../tech/agent/SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md)、[Agent Harness](../../tech/agent/AGENT_HARNESS_ARCHITECTURE.md) |
+| 17 | [常驻任务与事件触发](17-agent-continuous-operation.md) | 定时/Webhook/站内事件触发、有界执行（预算·幂等·熔断）、成本聚合与接管；不引入云电脑 | [Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md)、[生产运行与治理](08-production-governance.md)（技术主文件待建） |
 
 ## 5. 版本验收原则
 
@@ -68,3 +69,17 @@ V2 PRD 固定使用连续编号。没有独立增量的模块完整继承 V1 基
 - 远期 AI OS 能力不得计入 V2 完成度。
 
 完整对应关系和进度入口见[全量对应矩阵](../../TECH_PROGRESS_MAP.md)。
+
+## 6. 版本节奏与小版本同步
+
+规则唯一定义处为 `omc/references/release-versioning.md`，本文件不复述，只声明千智的执行口径：
+
+1. **双版本不可合并**：需求版本（`v1.0`、`v1.1`…，按需求新增/变更递增）与发布版本（`v2.4`、`v2.5`…，按可部署产物递增）各自独立，靠映射表关联。
+2. **一个小版本 = 一个 tag = 一组已定级的 P0 需求**：小版本内不允许夹带未登记的 P1/P2 需求；临时插入的需求必须先升需求版本、登记映射表，再进代码。
+3. **唯一映射表**：[版本与需求映射](../../product/00-版本与需求映射.md)，只追加不改历史行，回滚改状态列。
+4. **tag 必须 annotated 且指向实际构建提交**，不允许为了让 tag 包含文档改动而挪到后续提交；不允许手写 git 中不存在的版本号构建。
+5. **同分支唯一**：`v2.1`–`v2.3` 已在 v2 分支使用，后续顺延 `v2.4` 起；不得与 `mvp`、`v1` 等分支的 tag 号混用。
+6. **PRD 状态行随版本走**：某模块需求进入开发时把状态改为"期 N 开发中（版本 vX.Y）"，该版本 tag 打完改为"期 N 已交付（vX.Y）"。
+7. **镜像 tag 与发布版本一致**：自研镜像只用发布版本作 tag（`qianzhi-backend:v2.4`），不允许 `v1`/`latest` 浮动别名与分支名混用；生产 compose 无默认 tag，缺 tag 直接报错；`/health` 返回镜像内固化的版本号，部署后必须核对。
+
+每一期的需求都必须在本文件与模块文件中同时可见：模块文件定义"做什么与验收"，映射表定义"哪个版本交付、覆盖哪些需求号"。
