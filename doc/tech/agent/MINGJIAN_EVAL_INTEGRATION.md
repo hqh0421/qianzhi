@@ -129,8 +129,29 @@ backend/.venv/Scripts/python.exe scripts/seed_mingjian_dataset.py --project qian
 
 第 5 步是真正的验收：脚本自称成功不算成功，能在明鉴界面看到 18 条自包含条目、且 holdout 标记可筛，才算任务集固化成。
 
+### 8.1 2026-11-10 构建受阻记录（明天从这里接着做）
+
+明鉴栈 `scripts/dev.ps1 -Build` 从源码构建，卡在基础镜像拉取：
+
+| 基础镜像 | 用途 | 状态 |
+| :--- | :--- | :--- |
+| `maven:3.9.16-amazoncorretto-25-al2023` | Java 后端构建 | 可从 `docker.1ms.run` 拉取 |
+| `amazoncorretto:25.0.3-al2023` | Java 运行时 | 可从 `docker.1ms.run` 拉取 |
+| `nginx:1.30.1-alpine-otel` | 前端运行时 | 可从 `docker.1ms.run` 拉取 |
+| `docker:29.5.1` | Runner 执行器 | 可从 `docker.1ms.run` 拉取 |
+| `node:20.19.6-alpine3.23` | 前端构建 | **各镜像源均无此 tag**（`docker.1ms.run` / `registry.dockermirror.com` / `docker.m.daocloud.io` / 阿里云均 MISS） |
+
+环境事实：Docker daemon（29.6.2）不走 shell 的代理，无法直连 `registry-1.docker.io`（`docker pull hello-world` 超时）；镜像是通过带前缀的镜像源中转的。
+
+明天两条路（择一）：
+1. **给 daemon 配代理**（`~/.docker/config.json` 的 `proxies` 或 Docker Desktop 设置），一次解决所有上游 tag；
+2. **只改前端 Dockerfile 的 node tag** 到镜像源里确实存在的版本（如 `node:20-alpine`），并用 `docker build --build-arg` 覆盖——但这会改动明鉴仓库，需你确认后再动。
+
+若暂时不动明鉴栈，FR-18/FR-19 的前端工作与后端联调可以解耦：面板按已落库的 `harness_judgements` / `harness_experiment_verdicts` / `harness_releases` 渲染，不依赖明鉴在线。
+
 ## 9. 变更记录
 
 | 日期 | 变更 |
 | :--- | :--- |
 | 2026-11-10 | 建立本文；D-5 端口口径结案（明鉴 API = `:8080/api`，8888 为 OTel 指标）；完成 FR-8 对接层 |
+| 2026-11-10 | 补 §8.1：明鉴栈构建受阻于 `node` 基础镜像不可得，附环境事实与明日两条解法 |
