@@ -10,17 +10,19 @@ Native 链路（``graph_runtime`` + ``framework/*``）目前把执行内核外�
 目标不是「换一个框架」，而是把内核收回来自己实现。所以这里的每个模块都按
 **未来要重写的那一块**切分，而不是按上游的包结构切分：
 
-===================  ==========================================  ==============
-模块                 今天由谁实现                                  计划替换阶段
-===================  ==========================================  ==============
-``messages``          langchain_core.messages / function_calling   Phase 1
-``model``             langchain_core.language_models               Phase 1
-``tools``             langchain_core.tools                         Phase 1
-``checkpoint``        langgraph.checkpoint.postgres                Phase 2
-``loop``              langchain.agents.create_agent                Phase 3
-``hooks``             langchain.agents.middleware                  Phase 3
-``suspend``           langgraph.types.interrupt / runtime          Phase 4
-===================  ==========================================  ==============
+* ``wire`` —— 报文序列化。**已自研**，由金标准测试锁定字节。
+* ``model`` —— 模型基类与流式结果类型。仍用上游，Phase 1b。
+* ``messages`` —— 消息类型（不含序列化）。仍用上游，Phase 3。
+* ``tools`` —— 宿主工具基类。仍用上游，Phase 3。
+* ``checkpoint`` —— 快照存储。仍用上游，Phase 2。
+* ``loop`` —— 执行循环与图状态。仍用上游，Phase 3。
+* ``hooks`` —— 图内钩子协议。仍用上游，Phase 3。
+* ``suspend`` —— 挂起与恢复。仍用上游，Phase 4。
+
+替换顺序上有一条实测结论与最初设想不同：**消息类型不能先于执行循环换掉**。
+``create_agent`` 与中间件的接口就是这些类型，先换类型等于同时改接口与实现，
+出问题无法定位。所以消息类型与 ``tools`` 一起挪到 Phase 3，Phase 1 只做
+「报文格式归我们」——那是真正决定字节、也真正脆弱的部分。
 
 纪律
 ----
@@ -55,6 +57,7 @@ from app.core.agent.engine.messages import (
     AIMessage,
     AIMessageChunk,
     BaseMessage,
+    HumanMessage,
     SystemMessage,
     ToolMessage,
     to_openai_messages,
@@ -77,6 +80,7 @@ __all__ = [
     "GraphCommand",
     "GraphMiddleware",
     "HostTool",
+    "HumanMessage",
     "LoopState",
     "ModelRequest",
     "ModelResponse",

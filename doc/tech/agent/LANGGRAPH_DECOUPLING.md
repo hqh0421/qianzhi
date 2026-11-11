@@ -1,6 +1,6 @@
 # Agent 内核去 LangGraph 依赖：分阶段迁移
 
-> 文档版本 v2.0｜适用版本：V2｜状态：Phase 0 已完成，Phase 1-5 待启动｜更新时间：2026-11-11｜上级入口：[Agent 模块文档索引](README.md)
+> 文档版本 v2.0｜适用版本：V2｜状态：Phase 0、Phase 1a 已完成，Phase 1b-5 待启动｜更新时间：2026-11-11｜上级入口：[Agent 模块文档索引](README.md)
 
 ## 1. 结论先说
 
@@ -27,15 +27,16 @@
 
 新增 `app/core/agent/engine/` 作为唯一边界层，按**未来要重写的那一块**切分，而不是按上游包结构切分：
 
-| 模块 | 收口的上游能力 | 计划替换 |
+| 模块 | 收口的上游能力 | 状态 |
 | :--- | :--- | :--- |
-| `engine/messages.py` | 消息类型、`convert_to_openai_messages/tool` | Phase 1 |
-| `engine/model.py` | `BaseChatModel`、`ChatResult` 系列 | Phase 1 |
-| `engine/tools.py` | `StructuredTool`、`InjectedToolCallId` | Phase 1 |
-| `engine/checkpoint.py` | `AsyncPostgresSaver` | Phase 2 |
-| `engine/loop.py` | `create_agent`、`AgentState`、`Command` | Phase 3 |
-| `engine/hooks.py` | `AgentMiddleware`、`TodoListMiddleware`、`ModelRequest` | Phase 3 |
-| `engine/suspend.py` | `interrupt`、`get_runtime` | Phase 4 |
+| `engine/wire.py` | `convert_to_openai_messages/tool` | **已自研**，零上游依赖（Phase 1a） |
+| `engine/messages.py` | 消息类型（不含序列化） | 待 Phase 3 |
+| `engine/model.py` | `BaseChatModel`、`ChatResult` 系列 | 待 Phase 1b/3 |
+| `engine/tools.py` | `StructuredTool`、`InjectedToolCallId` | 待 Phase 3 |
+| `engine/checkpoint.py` | `AsyncPostgresSaver` | 待 Phase 2 |
+| `engine/loop.py` | `create_agent`、`AgentState`、`Command` | 待 Phase 3 |
+| `engine/hooks.py` | `AgentMiddleware`、`TodoListMiddleware`、`ModelRequest` | 待 Phase 3 |
+| `engine/suspend.py` | `interrupt`、`get_runtime` | 待 Phase 4 |
 
 对外暴露的是我们自己的词汇，Phase 3/4 换实现时调用方零改动：
 
@@ -52,19 +53,36 @@
 
 守卫是真的会失败的：`tests/test_agent_engine_boundary.py` 用 AST 扫描而非 grep（注释和文档字符串里的 "langgraph" 不算违规），并反向断言"边界层必须仍在承载上游"——如果哪天上游真被摘干净，这条会失败，提醒同步更新本文章节，而不是让文档烂掉。
 
-## 3. Phase 1：消息与模型层脱离 `langchain_core`
+## 3. Phase 1a（已完成）：报文格式归自己
 
-**做法**：自研 `AgentMessage`（`role` / `content` / `tool_calls` / `tool_call_id` / `usage`），`to_openai_*` 直接按 provider 协议序列化；`model_adapter` 不再继承 `BaseChatModel`，`ModelProvider` 直接就是内核模型接口。
+**做法**：`engine/wire.py` 自己实现 `to_openai_messages` / `to_openai_tool`，不再调用上游的 `convert_to_openai_*`。这个模块**零上游依赖**（纯标准库），由守卫测试保证它不会再长回去。
 
-**唯一真正的风险**：**序列化必须逐字节一致**。前缀缓存按 (tools, system, messages) 的连续字节匹配，字段顺序、`arguments` 是 JSON 字符串还是对象、空字段是否省略、多模态块的结构，任何一处措辞变化都会让**存量会话的缓存全部失效**，成本是每个会话首轮全量计费。
+**为什么先做这一块**：这段代码决定请求体的字节。前缀缓存按 (tools, system, messages) 的连续字节匹配，任何字段增删、键序调整、分隔符变化都会让存量会话缓存整体失效。把它交给上游，等于一次 patch 升级就可能静默换掉格式。
 
-**验收**：`tests/test_agent_wire_golden.py` + `tests/fixtures/agent_openai_wire_golden.json` 全绿，diff 为空。这份基线**已提前建好**（不等 Phase 1 动手），锁的是线上报文的**文本**而不是解析后的结构：assistant 消息里 `tool_calls` 排在 `content` 之前的真实键序、`arguments` 是带默认分隔符的 JSON 字符串、工具的 `properties → required → type` 顺序。另有三条硬不变量不受快照保护、单独断言：`usage_metadata` 不得进入线上报文（否则缓存每轮失效）、`arguments` 必须是字符串、空 `content` 必须保留。
+**规则来自实测，不是照抄文档**。三条看一眼代码根本发现不了的：
 
-改这份基线等于宣布"存量会话缓存全部作废"，必须是显式决定。重建方式：`UPDATE_AGENT_WIRE_GOLDEN=1 pytest tests/test_agent_wire_golden.py`，然后逐条 review `git diff`。
+1. assistant 消息里 `tool_calls` 排在 `content` **之前**（真实键序）；
+2. `arguments` 是 JSON **字符串**，用 `", "` / `": "` 带空格的默认分隔符；
+3. 纯文本块列表会被拼成一个字符串（`\n` 连接），只要有一个非文本块就整体保留成列表。
 
-**顺带的收益**：`_call_subagent_model`（RSI judge / acceptance 用）本来就只需要"调一次模型拿文本"，可以用新接口直接替换，不必挂在 `subagent` 模块下——这与 [Legacy 退役计划](../progress/AGENT_RUNTIME_LEGACY_RETIREMENT.md) 的 B 类解耦是同一件事，应合并推进。
+**验收**：`tests/test_agent_wire_golden.py` + `tests/fixtures/agent_openai_wire_golden.json`。基线锁的是线上报文的**文本**而非解析后的结构，覆盖 3 段会话形状 + 6 条转换规则 + 4 种工具 schema（嵌套/扁平/dict 透传/schema 覆盖）。另有 5 条硬不变量不受快照保护、单独断言：`usage_metadata` 不得进入报文、`ToolMessage.status` 与 `message.id` 属记账信息、`arguments` 必须是字符串、空 `content` 必须保留、name 只在有值时出现。
 
-## 4. Phase 2：Checkpoint 换自有表
+**我们与上游的两处不同，都在测试里显式列出**：
+
+| 差异 | 选择 | 理由 |
+| :--- | :--- | :--- |
+| `Optional[Nested]` 展开成 `anyOf` 后内联的分支里，上游会残留 `title` | **统一剥干净** | 上游那是实现路径的副产品。照抄它的不一致，下次有人"顺手修一下"就会静默换字节。实测当前没有任何工具入参是这个形状，所以今天零成本 |
+| dict 形式的 `content` 被上游消息类在构造时转成 Python repr（`{'ok': True}`） | **不在 wire 修** | 它到不了这一层，是消息类型的毛病，Phase 3 随自研消息类一并解决。跑到 wire 里做兼容转换既看不到问题也没意义 |
+
+**Phase 1a 结果**：`app/` 下调用上游转换器的位置 = **0**，`wire.py` 零上游依赖（守卫测试断言它是纯标准库）；全量后端 **1207 passed / 14 skipped**，其中 14 条专门守线上格式。两处与上游的差异都写进了测试，不是靠注释约定。
+
+## 4. Phase 1b（并入 Phase 3）：消息类型与模型基类
+
+原计划在 Phase 1 就把消息类型换成自研 `AgentMessage`。**实测后修正**：`create_agent` 与中间件的接口就是这些类型，先换类型等于同时改接口与实现，出问题无法定位。所以拆开——`model`（`BaseChatModel`）与 `messages`（消息类）都挪到 Phase 3，跟执行循环一起换。
+
+合并推进的收益不变：`_call_subagent_model`（RSI judge / acceptance 用）本来就只需要"调一次模型拿文本"，等模型接口反转后可以直接用它，不必挂在 `subagent` 模块下——这与 [Legacy 退役计划](../progress/AGENT_RUNTIME_LEGACY_RETIREMENT.md) 的 B 类解耦是同一件事。
+
+## 5. Phase 2：Checkpoint 换自有表
 
 **做法**：新表 `agent_graph_snapshots`（`thread_id` / `checkpoint_id` / `parent_id` / `step` / `values_json` / `pending_writes_json` / `schema_version` / `created_at`），序列化走显式 Pydantic schema，不用 msgpack 类型白名单。
 
@@ -74,7 +92,7 @@
 
 **风险**：历史会话读不回来。缓解：双写期的旧表是退路；`schema_version` 进表头，迁移脚本可回放。
 
-## 5. Phase 3：自研执行循环与钩子
+## 6. Phase 3：自研执行循环与钩子
 
 **做法**：`run_loop` 只做三件事——调模型、若有 `tool_calls` 并发执行、结果作为 `ToolMessage` 追加后回到第一步；无 `tool_calls` 收尾。钩子只留三个点：`wrap_model_call`（改写请求）、`after_model`（校验/纠偏）、`wrap_tool_call`（包一层）。
 
@@ -86,7 +104,7 @@
 
 **验收**：`evals/upstream_alignment` 双跑对比——同一 prompt、同一 mock 工具序列下，自研循环与上游图产出的消息序列逐条比对；RSI 的成对盲评链路（`harness_experiment_executor`）作为端到端回归。
 
-## 6. Phase 4：自研挂起与恢复（风险最高，放最后）
+## 7. Phase 4：自研挂起与恢复（风险最高，放最后）
 
 **做法**：
 
@@ -100,23 +118,28 @@
 
 **验收**：现有审批相关测试全绿 + 新增"挂起→进程重启→恢复"用例，且断言账本里没有重复 executed 记录。
 
-## 7. Phase 5：摘依赖
+## 8. Phase 5：摘依赖
 
 `pyproject.toml` 移除 `langgraph` 与 `langgraph-checkpoint-postgres`；守卫测试从 `app/` 扩到全仓（含 `evals/`、`examples/`）。
 
 `NATIVE_GRAPH_RUNTIME.md` 与 `POSTGRES_PERSISTENCE.md` 需重写：它们现在描述的是"可选上游执行路径的适配边界"，Phase 5 之后上游不存在了，这两份文档要么改成内核实现说明，要么并入 `AGENT_THREE_LAYER_ARCHITECTURE.md`。
 
-## 8. 阶段依赖与顺序约束
+## 9. 阶段依赖与顺序约束
 
 ```
-Phase 1 (消息/模型)
+Phase 0 (边界层) ✅
       │
-      ├──> Phase 2 (checkpoint) ──┐
-      │                           ├──> Phase 3 (循环/钩子) ──> Phase 4 (挂起恢复) ──> Phase 5 (摘依赖)
-      └──> 可与 Phase 2 并行       ┘
+      ├──> Phase 1a (报文格式) ✅      可与 Phase 2 并行
+      │
+      └──> Phase 2 (checkpoint) ──┐
+                                  ├──> Phase 3 (循环/钩子 + 消息类 + 模型基类) ──> Phase 4 (挂起恢复) ──> Phase 5 (摘依赖)
+                                  │
+                                  └──> Phase 1b 并入此处
 ```
 
-Phase 1 必须先行：Phase 2 存的快照里就是消息，消息模型没定，快照 schema 也定不下来。
-Phase 3 与 Phase 4 不可并行：恢复语义嵌在循环的每一步边界里，循环没定，挂起点就没有锚。
+* **Phase 1a 先行**：它决定字节，且完全不依赖其它阶段，收益最快、回滚最容易。
+* **Phase 1b 并入 Phase 3**：消息类型是执行循环的接口，换类型必须和换循环一起做。
+* **Phase 2 可与 Phase 1a 并行**：快照存的是消息「值」而不是消息「类」，序列化到 JSON 即可，不依赖消息类型归属。
+* **Phase 3 与 Phase 4 不可并行**：恢复语义嵌在循环的每一步边界里，循环没定，挂起点就没有锚。
 
-**每一步都可以单独发版、单独回滚**——这正是 Phase 0 立边界的意义：回滚只需要改边界层一个文件，不需要回退整仓。
+**每一步都可以单独发版、单独回滚**——这正是 Phase 0 立边界的意义：回滚只需要改边界层一个文件，不需要回退整仓。Phase 1a 更是把「回滚」压缩到一个模块：`wire.py` 换回上游转换器即可，其余代码零改动。

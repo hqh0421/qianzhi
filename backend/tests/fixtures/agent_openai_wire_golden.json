@@ -64,6 +64,60 @@
       ]
     }
   ],
+  "matrix": {
+    "human_with_name": [
+      {
+        "role": "user",
+        "name": "alice",
+        "content": "hi"
+      }
+    ],
+    "tool_without_name": [
+      {
+        "role": "tool",
+        "tool_call_id": "c1",
+        "content": "x"
+      }
+    ],
+    "system_text_blocks": [
+      {
+        "role": "system",
+        "content": "a\nb"
+      }
+    ],
+    "human_text_and_image": [
+      {
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "a"
+          },
+          {
+            "type": "image_url",
+            "image_url": {
+              "url": "u"
+            }
+          }
+        ]
+      }
+    ],
+    "dict_input": [
+      {
+        "role": "user",
+        "name": "n",
+        "content": "x"
+      }
+    ],
+    "tool_error_status_metadata": [
+      {
+        "role": "tool",
+        "name": "t",
+        "tool_call_id": "c1",
+        "content": "bad"
+      }
+    ]
+  },
   "tool_schema": {
     "type": "function",
     "function": {
@@ -119,6 +173,47 @@
         "required": [
           "range"
         ],
+        "type": "object"
+      }
+    }
+  },
+  "tool_schema_flat": {
+    "type": "function",
+    "function": {
+      "name": "ping",
+      "description": "连通性探测",
+      "parameters": {
+        "properties": {
+          "host": {
+            "description": "目标主机",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "tool_schema_dict": {
+    "type": "function",
+    "function": {
+      "name": "search",
+      "description": "检索",
+      "parameters": {
+        "description": "扁平 schema：验证没有嵌套时不会多出 $defs 或 required 空数组。",
+        "properties": {
+          "host": {
+            "description": "目标主机",
+            "title": "Host",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host"
+        ],
+        "title": "PingInput",
         "type": "object"
       }
     }

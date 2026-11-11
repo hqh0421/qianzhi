@@ -52,10 +52,18 @@ class TestUpstreamBoundary:
             f"请改为从 app.core.agent.engine 导入。违规点：{violations}"
         )
 
+    def test_wire_module_is_pure_stdlib(self):
+        # 报文序列化必须能独立存在：它是唯一决定请求体字节的代码，一旦回头引用
+        # 上游工具，Phase 3 自研循环时就会被拖住，也失去"随时可搬走"的价值。
+        source = (ENGINE_ROOT / "wire.py").read_text(encoding="utf-8-sig")
+        assert _upstream_imports(source) == []
+
     def test_engine_is_the_only_place_that_knows_upstream_names(self):
         # 反向断言：边界层必须真的还在承载上游。如果这条挂了，说明上游可能已经被
         # 摘掉——那时应删除本测试并更新 engine 文档里的阶段表，而不是放着烂掉。
-        engine_sources = "\n".join(path.read_text(encoding="utf-8-sig") for path in ENGINE_ROOT.glob("*.py"))
+        engine_sources = "\n".join(
+            path.read_text(encoding="utf-8-sig") for path in ENGINE_ROOT.glob("*.py")
+        )
         assert _upstream_imports(engine_sources), "边界层已不再依赖上游，请同步更新迁移阶段表"
 
 
