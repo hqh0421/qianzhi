@@ -66,6 +66,7 @@ async def _run_experiment(
                 case_id=run.case_id,
                 user_message=_case_message(experiment, run.case_id),
                 spec=_spec_for_variant(experiment, run.variant),
+                actor_user_id=experiment.created_by,
             )
             try:
                 outcome = await executor.execute(request)

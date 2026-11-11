@@ -24,7 +24,7 @@
 | 2 | `core/nodes/handlers/_agent.py:55` | **工作流里的 agent 节点** | 中 | 生产链路。需要把工作流节点上下文（step_outputs / variables / 审批已授予标记）映射到 Native 上下文 |
 | 3 | `services/workspace_agent/runtime_service.py:120` | 工作台对话的 legacy 分支 | 低 | 已有 Native 分支（`settings.agent_runtime_backend == "native"`），删分支即可 |
 | 4 | `services/workspace_agent_run_service.py:91` | 无会话的 agent 单跑 | 中 | 需 Native 的"单次 agent 运行"入口 |
-| 5 | `services/harness_experiment_executor.py:102` | **RSI 实验执行器** | 中 | 自己人写的，但影响最大：生产跑 Native、实验跑 Legacy，测出来的结论未必能迁移 |
+| 5 | ~~`services/harness_experiment_executor.py:102`~~ | **RSI 实验执行器** | ~~中~~ | **已完成（2026-11-11）**：改走 Native，实验与生产共用同一执行内核，用进程内快照满足 FR-7 不落库。新增 AST 守卫禁止再引用 `run_subagent`；8 项离线测试。真实模型端到端仍未跑 |
 
 ### 2.2 B 类：`_call_subagent_model` 共 3 处（不含定义处）
 
@@ -71,7 +71,7 @@
 完成标志：能在不建会话、不写 messages 表的前提下跑一次 Native 子代理。
 
 **Phase 3 — RSI 实验执行器切 Native（关键）**
-`harness_experiment_executor.SubagentCaseExecutor` 改走 Phase 2 的入口。
+`harness_experiment_executor.SubagentCaseExecutor` 改走 Phase 2 的入口（**已于 2026-11-11 提前完成**：直接装配 Native 子代理运行时，不依赖 Phase 2 的会话入口）。
 完成标志：同一任务集在基线与候选上都跑 Native，且 RSI 冒烟脚本通过。
 
 **Phase 4 — 工作流 agent 节点切 Native**

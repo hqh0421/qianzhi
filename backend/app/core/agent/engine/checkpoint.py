@@ -13,10 +13,16 @@ Pydantic schema（消息、todos、计数、binding 各自有明确字段），�
 
 from __future__ import annotations
 
+from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 
-__all__ = ["PostgresCheckpointStore"]
+__all__ = ["InMemoryCheckpointStore", "PostgresCheckpointStore"]
 
 #: Phase 2 会替换为自带 schema 的存储；对外只需要
 #: ``adelete_thread`` / ``aget_tuple`` / ``aput`` 三个方法。
 PostgresCheckpointStore = AsyncPostgresSaver
+
+#: 进程内快照：给「一次性运行、绝不落库」的场景用（例如 RSI 实验的单条 run）。
+#: 它不提供跨进程恢复，正因为如此才适合实验——实验不该在数据库里留下半程状态，
+#: 也不该让两次实验互相影响。
+InMemoryCheckpointStore = InMemorySaver

@@ -42,7 +42,7 @@ Native 链路（``graph_runtime`` + ``framework/*``）目前把执行内核外�
   持久化与事件。自研内核只需要「模型 → 工具 → 观察」三段，不必引入通用状态机。
 """
 
-from app.core.agent.engine.checkpoint import PostgresCheckpointStore
+from app.core.agent.engine.checkpoint import InMemoryCheckpointStore, PostgresCheckpointStore
 from app.core.agent.engine.hooks import (
     ExtendedModelResponse,
     GraphMiddleware,
@@ -80,6 +80,7 @@ __all__ = [
     "GraphCommand",
     "GraphMiddleware",
     "HostTool",
+    "InMemoryCheckpointStore",
     "HumanMessage",
     "LoopState",
     "ModelRequest",
