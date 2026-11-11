@@ -56,6 +56,8 @@ tmp/
 temp/
 *.tmp
 *.bak
+# 测试用例用 tempfile.mkdtemp() 落在 tests/ 下的残留（每个用例一个随机名目录）
+backend/tests/tmp*/
 
 # Python
 __pycache__/
