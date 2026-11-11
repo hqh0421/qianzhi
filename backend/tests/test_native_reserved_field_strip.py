@@ -11,7 +11,7 @@ from typing import Any, Optional
 import pytest
 from pydantic import BaseModel, Field
 
-from app.core.agent.framework.langchain_tools import adapt_tool
+from app.core.agent.framework.host_tools import adapt_tool
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
 
 

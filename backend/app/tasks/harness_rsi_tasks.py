@@ -41,7 +41,9 @@ def _spec_for_variant(experiment, variant: str) -> dict:
     return {}
 
 
-async def _run_experiment(experiment_id: str, max_runs: int) -> dict[str, Any]:
+async def _run_experiment(
+    experiment_id: str, max_runs: int, executor_factory: Any | None = None
+) -> dict[str, Any]:
     from app.core.agent.rsi.experiment import RunOutcome
     from app.db.session_factory import session_factory
     from app.services import harness_experiment_service as service
@@ -57,7 +59,7 @@ async def _run_experiment(experiment_id: str, max_runs: int) -> dict[str, Any]:
                 break
 
             experiment = await service.get_experiment(session, run.workspace_id, experiment_id)
-            executor = SubagentCaseExecutor(session)
+            executor = (executor_factory or SubagentCaseExecutor)(session)
             request = CaseRequest(
                 workspace_id=run.workspace_id,
                 subagent_id=experiment.subagent_id,
@@ -80,12 +82,229 @@ async def _run_experiment(experiment_id: str, max_runs: int) -> dict[str, Any]:
             await session.close()
 
     logger.info(
-        "harness_rsi.experiment_task_finished",
-        experiment_id=experiment_id,
-        processed=processed,
-        status=final_status,
+        "harness_rsi.experiment_task_finished experiment=%s processed=%d status=%s",
+        experiment_id,
+        processed,
+        final_status,
     )
     return {"experimentId": experiment_id, "processed": processed, "status": final_status}
 
 
-__all__ = ["run_harness_experiment_task"]
+@celery_app.task(bind=True, max_retries=0)
+def run_harness_optimization_task(self, optimization_id: str) -> dict[str, Any]:
+    """驱动一次一键优化的全部阶段（FR-18）。客户只感知「发起」与「结论」。"""
+    return asyncio.run(_run_optimization(optimization_id))
+
+
+async def _run_optimization(
+    optimization_id: str,
+    *,
+    executor_factory: Any | None = None,
+    proposal_provider: Any | None = None,
+    judge_caller: Any | None = None,
+) -> dict[str, Any]:
+    """两阶段闭环：基线实验 → 提案 → 候选实验 → 盲评。
+
+    每阶段都复用既有服务，不在任务里重算判定规则；任何阶段失败都落 failed 并留原因，
+    不静默跳过、不把"没判定"包装成"证据不足"的成功结论。
+    """
+    from uuid import uuid4
+
+    from app.db.session_factory import session_factory
+    from app.models.harness_optimization import (
+        PHASE_CANDIDATES,
+        PHASE_COMPLETED,
+        PHASE_JUDGE,
+        PHASE_PROPOSE,
+        STATUS_FAILED,
+        STATUS_RUNNING,
+        STATUS_SUCCEEDED,
+    )
+    from app.services import harness_experiment_service as experiments
+    from app.services import harness_judge_service as judge
+    from app.services import harness_optimization_service as optimization
+    from app.services import identity_service
+    from app.services.harness_rsi_proposer_service import load_baseline_spec, propose_candidates
+
+    session = session_factory.create_session()
+    actor_id: str | None = None
+    try:
+        row = await optimization.update_optimization(
+            session, optimization_id, status=STATUS_RUNNING
+        )
+        workspace_id = row.workspace_id
+        subagent_id = row.subagent_id
+        actor_id = row.created_by
+        cases = optimization.load_default_cases(subagent_id)
+        baseline_spec = load_baseline_spec(subagent_id)
+        # 总预算硬上限覆盖两阶段：基线三分之一，候选实验三分之二
+        baseline_budget = max(1, int(row.budget_tokens) // 3)
+        candidate_budget = max(1, int(row.budget_tokens) - baseline_budget)
+
+        # ① 基线：提案必须基于真实跑出来的 run，不能拿任务要求冒充失败轨迹
+        baseline, baseline_plan = await experiments.create_experiment(
+            session,
+            workspace_id=workspace_id,
+            subagent_id=subagent_id,
+            cases=cases,
+            baseline_spec=baseline_spec,
+            candidates=[],
+            budget_tokens=baseline_budget,
+            actor_id=actor_id,
+        )
+        await optimization.update_optimization(
+            session, optimization_id, baseline_experiment_id=baseline.id
+        )
+        await _run_experiment(baseline.id, baseline_plan.total_runs + 1, executor_factory)
+
+        # ② 提案：候选 ID 与最终实验 ID 必须同源，否则对账会断
+        await optimization.update_optimization(session, optimization_id, phase=PHASE_PROPOSE)
+        observations = await optimization.observations_from_baseline(session, baseline.id)
+        health = optimization.baseline_health(observations)
+        if health == "no_failures":
+            # 没有失败样本时提案器的归因规则必然全拒；如实给结论，不硬造候选烧预算
+            await optimization.update_optimization(
+                session,
+                optimization_id,
+                status=STATUS_SUCCEEDED,
+                phase=PHASE_COMPLETED,
+                recommendation="no_change",
+                recommendation_label="基线未发现失败样本，本轮无需优化",
+                eligible_candidate_ids=[],
+            )
+            logger.info("harness_rsi.optimization_no_change optimization=%s", optimization_id)
+            return {
+                "optimizationId": optimization_id,
+                "status": STATUS_SUCCEEDED,
+                "recommendation": "no_change",
+                "eligibleCandidates": 0,
+            }
+        if health != "healthy":
+            raise optimization.OptimizationUnavailableError(
+                "基线没有执行记录，无法生成候选"
+                if health == "empty"
+                else "基线执行失败率过半，疑似模型或执行器故障，本轮不生成候选"
+            )
+
+        candidate_experiment_id = uuid4().hex[:24]
+        proposal = await propose_candidates(
+            session,
+            workspace_id=workspace_id,
+            subagent_id=subagent_id,
+            experiment_id=candidate_experiment_id,
+            observations=observations,
+            focus=row.focus,
+            max_candidates=int(row.max_candidates),
+            provider=proposal_provider,
+            baseline_spec=baseline_spec,
+        )
+        accepted = list(proposal.outcome.candidates)
+        if not accepted:
+            raise optimization.OptimizationUnavailableError("提案器未产出通过冻结边界的候选")
+        candidates = [
+            {"candidateId": item.candidate_id, "specOverride": item.spec_override}
+            for item in accepted
+        ]
+
+        # ③ 候选实验：与基线同一套任务集、同一预算口径
+        experiment, candidate_plan = await experiments.create_experiment(
+            session,
+            workspace_id=workspace_id,
+            subagent_id=subagent_id,
+            cases=cases,
+            baseline_spec=baseline_spec,
+            candidates=candidates,
+            budget_tokens=candidate_budget,
+            actor_id=actor_id,
+            experiment_id=candidate_experiment_id,
+        )
+        await optimization.update_optimization(
+            session,
+            optimization_id,
+            candidate_experiment_id=experiment.id,
+            phase=PHASE_CANDIDATES,
+        )
+        await _run_experiment(experiment.id, candidate_plan.total_runs + 1, executor_factory)
+
+        # ④ 盲评与报告：模型在发起时已固化，不由任务临时挑
+        await optimization.update_optimization(session, optimization_id, phase=PHASE_JUDGE)
+        judge_model = await judge.resolve_judge_model(
+            session, workspace_id=workspace_id, model_config_id=row.judge_model_config_id
+        )
+        await judge.judge_experiment(
+            session,
+            workspace_id=workspace_id,
+            experiment_id=experiment.id,
+            judge_model=judge_model,
+            judge_caller=judge_caller,
+            actor_id=actor_id,
+        )
+        recommendation, label, eligible = await optimization.collect_report_summary(
+            session, workspace_id=workspace_id, experiment_id=experiment.id
+        )
+        await optimization.update_optimization(
+            session,
+            optimization_id,
+            status=STATUS_SUCCEEDED,
+            phase=PHASE_COMPLETED,
+            recommendation=recommendation,
+            recommendation_label=label,
+            eligible_candidate_ids=eligible,
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=workspace_id,
+            actor_id=actor_id,
+            action="harness_optimization.complete",
+            resource_type="harness_optimization",
+            resource_id=optimization_id,
+            metadata={
+                "subagentId": subagent_id,
+                "candidateExperimentId": experiment.id,
+                "recommendation": recommendation,
+                "eligibleCandidates": len(eligible),
+            },
+        )
+        await session.commit()
+        logger.info(
+            "harness_rsi.optimization_finished optimization=%s recommendation=%s eligible=%d",
+            optimization_id,
+            recommendation,
+            len(eligible),
+        )
+        return {
+            "optimizationId": optimization_id,
+            "status": STATUS_SUCCEEDED,
+            "recommendation": recommendation,
+            "eligibleCandidates": len(eligible),
+        }
+    except Exception as exc:  # noqa: BLE001 - 编排任一阶段失败都要落可查原因
+        # 先回滚可能已处于失败状态的事务，再单独提交一条失败状态；状态本身即留痕，
+        # 不再写第二条审计，避免审计写入失败把原因一起回滚掉。
+        await session.rollback()
+        try:
+            await optimization.update_optimization(
+                session,
+                optimization_id,
+                status=STATUS_FAILED,
+                error_code=type(exc).__name__[:64],
+                error_message=str(exc)[:500],
+            )
+        except Exception:  # noqa: BLE001 - 二次失败不能掩盖原始错误
+            logger.exception("harness_rsi.optimization_failure_record_error")
+        logger.warning(
+            "harness_rsi.optimization_failed optimization=%s error_type=%s error=%s",
+            optimization_id,
+            type(exc).__name__,
+            str(exc)[:200],
+        )
+        return {
+            "optimizationId": optimization_id,
+            "status": STATUS_FAILED,
+            "error": str(exc)[:500],
+        }
+    finally:
+        await session.close()
+
+
+__all__ = ["run_harness_experiment_task", "run_harness_optimization_task"]

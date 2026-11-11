@@ -8,7 +8,7 @@ from typing import Any, Required, TypedDict
 class QianzhiAgentState(TypedDict):
     """Harness 层 state 快照。
 
-    当前为类型声明，不引入 LangGraph 的 reducer 机制。middleware 可在
+    当前为类型声明，不引入框架级 reducer 机制。middleware 可在
     ``extra`` 中存放私有字段；子智能体边界默认会复制 state，但不继承
     父 agent 的完整对话历史。
     """

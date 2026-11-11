@@ -149,9 +149,12 @@ backend/.venv/Scripts/python.exe scripts/seed_mingjian_dataset.py --project qian
 
 若暂时不动明鉴栈，FR-18/FR-19 的前端工作与后端联调可以解耦：面板按已落库的 `harness_judgements` / `harness_experiment_verdicts` / `harness_releases` 渲染，不依赖明鉴在线。
 
+2026-11-11 进展：FR-18 已按此解耦思路落地为「后端一键编排 + 极简面板」，面板只读编排表状态与已落库结论；FR-19 跳转入口在配置 `NEXT_PUBLIC_MINGJIAN_BASE_URL` 后显示。明鉴栈依旧不可用，§7 的真实 HTTP 联调仍未执行，一键编排的真实模型/Celery 全链也未跑，不能据此宣称期一 E2E 通过。
+
 ## 9. 变更记录
 
 | 日期 | 变更 |
 | :--- | :--- |
 | 2026-11-10 | 建立本文；D-5 端口口径结案（明鉴 API = `:8080/api`，8888 为 OTel 指标）；完成 FR-8 对接层 |
 | 2026-11-10 | 补 §8.1：明鉴栈构建受阻于 `node` 基础镜像不可得，附环境事实与明日两条解法 |
+| 2026-11-11 | §8.1 补 FR-18 一键编排解耦落地进展与仍未验证的联调边界 |

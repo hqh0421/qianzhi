@@ -100,7 +100,7 @@ Runtime 支持统一协议下的多种执行策略：
 
 执行策略可以由 Profile 提供默认值，由可信调用方在允许范围内覆盖。策略选择不得改变工具授权范围。当前路由算法和实现状态属于实现说明，不在本文复制。
 
-Native Plan-and-Execute 复用官方 Todo/Planning middleware 的持久状态，但完成权属于固定 Core：新任务必须先建立计划才开放执行工具；计划未全部完成、缺少成功工具证据或超出有限重规划预算时不得返回成功。Profile 只负责选择 `auto/react/plan_and_execute`，不能关闭这些完成门禁。具体状态机见[原生 LangGraph 适配](LANGGRAPH_NATIVE_ADAPTER.md#native-plan-and-execute-完成门禁)。
+Native Plan-and-Execute 复用官方 Todo/Planning middleware 的持久状态，但完成权属于固定 Core：新任务必须先建立计划才开放执行工具；计划未全部完成、缺少成功工具证据或超出有限重规划预算时不得返回成功。Profile 只负责选择 `auto/react/plan_and_execute`，不能关闭这些完成门禁。具体状态机见[原生 LangGraph 适配](NATIVE_GRAPH_RUNTIME.md#native-plan-and-execute-完成门禁)。
 
 ## 6. Agent 拓扑与能力所有权
 
@@ -129,7 +129,7 @@ Native Plan-and-Execute 复用官方 Todo/Planning middleware 的持久状态，
 5. 子智能体结果只作为 Observation 返回；主智能体负责冲突判断、补充委派、降级、最终验收和用户交付。
 6. V2 仍禁止子智能体递归创建子智能体，避免预算、权限与循环失控。
 
-原生 LangGraph 路径已落地一级专业子智能体：专业 Agent 作为主 Agent 的工具运行，只接收有界任务，使用独立 checkpoint thread scope，结果回到主 Agent 综合；真实 conversation 身份继续用于事件归属。带副作用子智能体产生的工具审批通过父线程聚合中断呈现和恢复，批准/拒绝绑定当前全部子审批项；审批编辑、部分批准和递归委派仍未开放，具体边界见[原生适配](LANGGRAPH_NATIVE_ADAPTER.md)。
+原生 LangGraph 路径已落地一级专业子智能体：专业 Agent 作为主 Agent 的工具运行，只接收有界任务，使用独立 checkpoint thread scope，结果回到主 Agent 综合；真实 conversation 身份继续用于事件归属。带副作用子智能体产生的工具审批通过父线程聚合中断呈现和恢复，批准/拒绝绑定当前全部子审批项；审批编辑、部分批准和递归委派仍未开放，具体边界见[原生适配](NATIVE_GRAPH_RUNTIME.md)。
 
 当前代码级字段、调度判断与测试证据见[Agent 实现说明](AGENT_TECH_IMPLEMENTATION.md)。Native Runtime 已用持久 admission ticket 完成短事务入队、租户公平领取、取消/过期、领取失效恢复及 claim→thread/容量 lease 交接；等待不持有运行租约连接，固定负载的连接峰值也已回归。用户范围 API/前端、优先级与跨实例故障治理仍属于 B2 后续批次，不由本地异步 fan-out 或延长等待上限替代。
 
@@ -139,7 +139,7 @@ Native Plan-and-Execute 复用官方 Todo/Planning middleware 的持久状态，
 
 这项约束不承诺撤销已经提交的外部副作用。写工具仍必须使用幂等键、事务账本或人工核对；基于 TTL 的强制接管、外部系统 fencing 和持久优先级队列属于 B2 后续批次。
 
-V2 默认主链采用 Native Runtime，并保留进程级显式 Legacy 回滚开关，不做单请求静默回退：两者都消费同一固定 Profile 和公共产品协议，但 checkpoint 状态不混用。Native 能力或启动门禁未满足时明确失败；灰度异常由部署配置整体回滚，避免一次会话在两套执行状态之间漂移。发布细节见[Workspace 主链灰度](LANGGRAPH_NATIVE_ADAPTER.md#workspace-主链灰度)。
+V2 默认主链采用 Native Runtime，并保留进程级显式 Legacy 回滚开关，不做单请求静默回退：两者都消费同一固定 Profile 和公共产品协议，但 checkpoint 状态不混用。Native 能力或启动门禁未满足时明确失败；灰度异常由部署配置整体回滚，避免一次会话在两套执行状态之间漂移。发布细节见[Workspace 主链灰度](NATIVE_GRAPH_RUNTIME.md#workspace-主链灰度)。
 
 动态工具遵循“宿主预注册执行能力、模型按需获得可见 Schema”的双层边界。Profile 与授权决定最大可执行集合；模型首轮只看 discovery 和稳定入口，只有 checkpoint 中存在成功加载记录的 allowlist 工具才在后续轮次可见。可见性 middleware 不能注册新工具或扩大宿主授权。
 
@@ -181,7 +181,7 @@ V2 默认主链采用 Native Runtime，并保留进程级显式 Legacy 回滚开
 | Prompt 组装、版本与评测 | [SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md](SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md) |
 | Agent 生成、草稿和发布 | [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AGENT_GENERATION_ARCHITECTURE.md) |
 | Browser RPA | [SUPER_AGENT_RPA_ARCHITECTURE.md](SUPER_AGENT_RPA_ARCHITECTURE.md) |
-| LangGraph 可选适配 | [LANGGRAPH_NATIVE_ADAPTER.md](LANGGRAPH_NATIVE_ADAPTER.md) |
+| LangGraph 可选适配 | [NATIVE_GRAPH_RUNTIME.md](NATIVE_GRAPH_RUNTIME.md) |
 | 外部框架比较 | [AGENT_FRAMEWORK_COMPARISON.md](AGENT_FRAMEWORK_COMPARISON.md) |
 
 ## 10. 架构变更门禁

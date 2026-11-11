@@ -6,7 +6,7 @@ from langchain_core.messages import AIMessage
 from pydantic import BaseModel
 
 from app.core.agent.abort import AbortError
-from app.core.agent.langgraph_runtime import GraphRunResult
+from app.core.agent.graph_runtime import GraphRunResult
 from app.core.agent.postgres_persistence import (
     AgentCapacityExceededError,
     RunAlreadyActiveError,
@@ -205,7 +205,7 @@ def test_native_workspace_backend_builds_fixed_profile_and_public_response(monke
         lambda: subagents,
     )
     monkeypatch.setattr(
-        "app.services.workspace_agent.native_runtime_service.create_langgraph_agent",
+        "app.services.workspace_agent.native_runtime_service.create_native_agent",
         create_agent,
     )
     monkeypatch.setattr(
@@ -262,3 +262,73 @@ def test_native_workspace_backend_builds_fixed_profile_and_public_response(monke
     assert captured["context"].session is None
     assert captured["context"].session_factory is not None
     assert captured["released"] is True
+
+
+def test_native_workspace_backend_budget_exhaustion_returns_graceful_response(monkeypatch) -> None:
+    """父级步数护栏触发时必须返回友好终态回复，而不是让 SSE 流以「对话失败」终止。"""
+    registry = AgentToolRegistry()
+    registry.register(_tool("search_tools"))
+    registry.register(_tool("load_tool_detail"))
+    subagents = SubAgentRegistry()
+
+    async def load_registry(**kwargs):
+        return registry
+
+    class ExhaustedRuntime:
+        async def run(self, messages, *, context):
+            raise RuntimeError("Agent model-call budget exhausted")
+
+    def create_agent(definition, **kwargs):
+        return ExhaustedRuntime()
+
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.load_agent_tool_registry",
+        load_registry,
+    )
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.create_default_subagent_registry",
+        lambda: subagents,
+    )
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.create_native_agent",
+        create_agent,
+    )
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.release_transaction_before_external_wait",
+        _release_noop,
+    )
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.agent_native_runtime_resources",
+        SimpleNamespace(persistence=SimpleNamespace(checkpointer=object())),
+    )
+
+    response = asyncio.run(
+        run_native_workspace_agent(
+            workspace_id="w1",
+            conversation_id="c-budget",
+            actor_user_id="u1",
+            system_prompt="fixed profile",
+            history_messages=[],
+            user_message="今天的股市咋样",
+            max_steps=5,
+            model_config=SimpleNamespace(model="test-model"),
+            session=None,
+            progress_callback=None,
+            abort_signal=None,
+            approval_mode="risk_only",
+            approval_id=None,
+            approval_decision=None,
+            approved_tool_call_keys=set(),
+            approval_feedback=None,
+            execution_strategy="plan_and_execute",
+        )
+    )
+
+    assert response.status == "failed"
+    assert "步数上限" in response.content
+    assert response.errors == ["Agent model-call budget exhausted"]
+    assert response.structured.get("native") is not True  # 未进入 map_native_run_response，无 checkpoint 泄漏
+
+
+async def _release_noop(_session):
+    return None

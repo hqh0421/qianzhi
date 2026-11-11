@@ -8,7 +8,7 @@
 
 import asyncio
 
-from app.core.agent.langgraph_runtime import LangGraphRuntime
+from app.core.agent.graph_runtime import GraphRuntime
 
 
 class _FakeSaver:
@@ -24,8 +24,8 @@ class _FakePersistence:
         self.checkpointer = saver
 
 
-def _bare_runtime(persistence) -> LangGraphRuntime:
-    runtime = object.__new__(LangGraphRuntime)
+def _bare_runtime(persistence) -> GraphRuntime:
+    runtime = object.__new__(GraphRuntime)
     runtime.persistence = persistence
     return runtime
 

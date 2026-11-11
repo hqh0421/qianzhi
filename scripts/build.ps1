@@ -208,7 +208,7 @@ if ($isRelease) {
 # silently re-label a dev build with an old release tag.
 
 # 验证 -Only 参数
-$validImages = @("backend", "web", "skill-runner", "rpa-worker")
+$validImages = @("backend", "web", "skill-runner", "rpa-worker", "ocr")
 foreach ($img in $Only) {
     if ($validImages -notcontains $img) {
         Write-Host "Error: Invalid image name '$img'. Valid options: $($validImages -join ', ')" -ForegroundColor Red
@@ -227,6 +227,9 @@ $images = [ordered]@{
     "skill-runner" = [pscustomobject]@{ Name = "qianzhi-skill-runner"; Dockerfile = "backend\runtimes\skill_runner\Dockerfile";  Context = "$root\backend\runtimes\skill_runner" }
     "rpa-worker"   = [pscustomobject]@{ Name = "qianzhi-rpa-worker";   Dockerfile = "backend\runtimes\rpa_worker\Dockerfile";    Context = "$root\backend\runtimes\rpa_worker" }
     "web"          = [pscustomobject]@{ Name = "qianzhi-web";          Dockerfile = "frontend/Dockerfile";                       Context = "$root" }
+    # OCR 曾直接使用第三方 blazordevlab/paddleocrapi:latest，其 892MB 层在
+    # 生产构建机上稳定下载截断（magic number mismatch），现改为自建同协议镜像。
+    "ocr"          = [pscustomobject]@{ Name = "qianzhi-paddleocr";    Dockerfile = "backend/runtimes/ocr_service/Dockerfile";   Context = "$root\backend\runtimes\ocr_service" }
 }
 foreach ($key in $images.Keys) {
     $images[$key] | Add-Member -NotePropertyName LocalImage -NotePropertyValue "$($images[$key].Name):$imageTag"
@@ -240,7 +243,6 @@ $thirdParty = @(
     [pscustomobject]@{ Original = "docker.1ms.run/pgvector/pgvector:pg16"; LocalImage = "qianzhi-postgres:pg16" }
     [pscustomobject]@{ Original = "redis:7-alpine";                        LocalImage = "qianzhi-redis:7-alpine" }
     [pscustomobject]@{ Original = "minio/minio:latest";                    LocalImage = "qianzhi-minio:latest" }
-    [pscustomobject]@{ Original = "blazordevlab/paddleocrapi:latest";      LocalImage = "qianzhi-paddleocr:latest" }
     [pscustomobject]@{ Original = "searxng/searxng:latest";                LocalImage = "qianzhi-searxng:latest" }
     [pscustomobject]@{ Original = "ghcr.io/steel-dev/steel-browser:latest"; LocalImage = "qianzhi-steel-browser:latest" }
 )

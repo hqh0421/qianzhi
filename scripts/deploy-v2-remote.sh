@@ -18,10 +18,11 @@
 # 步骤（按序执行，任一步失败立即中止）：
 #   1. 版本防呆校验（tag 存在性 / 禁止版本倒退）；
 #   2. 拉取 web、backend 最新镜像（worker 与 backend 共用镜像，无需单独 pull）；
-#   3. 重建 web、backend、worker 容器（--no-deps 不触碰 db/redis/minio 等基础服务；
-#      首次部署请按 README 用 compose up -d 全量启动，不要用本脚本）；
-#   4. 在 qianzhi-backend 容器内把数据库升级到 Alembic head
-#      （迁移晚于服务重启，存在新代码短暂跑在旧表结构上的窗口，与现行手工流程一致）。
+#   3. 用新镜像执行一次性 migrations 服务，把数据库升级到 Alembic head；
+#   4. 重建 web、backend、worker 容器（--no-deps 不触碰 db/redis/minio 等基础服务；
+#      首次部署请按 README 用 compose up -d 全量启动，不要用本脚本）。
+#   迁移先于服务重启，避免新代码短暂跑在旧表结构上；同一入口也用于首次部署
+#   （bundle compose 的 migrations 服务），schema 唯一来源是 Alembic。
 #
 # 环境变量（应急用，正常发版不要用）：
 #   ALLOW_DOWNGRADE=1     允许部署低于当前已部署版本的 tag（回滚时显式声明）
@@ -178,22 +179,17 @@ fi
 echo "==> [1/4] 拉取 web、backend 镜像（worker 共用 backend 镜像）"
 compose pull web backend
 
-echo "==> [2/4] 重建 web、backend、worker 容器（不动 db/redis 等基础服务）"
-compose up -d --no-deps --force-recreate web backend worker
+echo "==> [2/4] 用新镜像执行数据库迁移（先于服务重启）"
+# 一次性容器，与首次部署的 migrations 服务同一入口（镜像自带 Alembic 脚本，
+# Dockerfile 构建期已断言）。--no-deps 不动 db/redis/minio 等基础服务；
+# 迁移失败立即中止发版，不会让新代码跑在旧表结构上。
+if ! compose run --rm --no-deps migrations; then
+  echo "错误：数据库迁移失败，业务容器未重建；请检查迁移输出与 compose logs db。" >&2
+  exit 1
+fi
 
-echo "==> [3/4] 数据库迁移升级到 Alembic head"
-# 容器重建后马上 exec 可能撞上创建窗口，最多等 30 秒
-for i in $(seq 1 15); do
-  if docker exec qianzhi-backend true >/dev/null 2>&1; then
-    break
-  fi
-  if [[ "$i" -eq 15 ]]; then
-    echo "错误：qianzhi-backend 容器 30 秒内未就绪，请检查 compose logs backend" >&2
-    exit 1
-  fi
-  sleep 2
-done
-docker exec qianzhi-backend uv run python -m alembic upgrade head
+echo "==> [3/4] 重建 web、backend、worker 容器（不动 db/redis 等基础服务）"
+compose up -d --no-deps --force-recreate web backend worker
 
 echo "==> [4/4] 部署完成，当前容器状态："
 compose ps web backend worker

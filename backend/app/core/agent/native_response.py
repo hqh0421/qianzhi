@@ -1,11 +1,11 @@
-"""Compatibility projection from Native LangGraph state to the public runtime response."""
+"""Compatibility projection from native runtime state to the public runtime response."""
 
 from __future__ import annotations
 
 import json
 from typing import Any
 
-from app.core.agent.langgraph_runtime import GraphRunResult
+from app.core.agent.graph_runtime import GraphRunResult
 from app.schemas.agent_runtime import AgentRuntimeRunResponse, AgentRuntimeToolCall
 
 

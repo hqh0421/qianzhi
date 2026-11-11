@@ -208,7 +208,7 @@ async def _stub_policy(session, workspace_id):
 
 
 def test_native_factory_attaches_budget_to_execution_registry():
-    pytest.importorskip("langchain_core", reason="Install the langchain extra to run native adapter tests")
+    pytest.importorskip("langchain_core", reason="Install the agent runtime dependencies to run native adapter tests")
 
     from langchain_core.language_models import BaseChatModel
     from langchain_core.messages import AIMessage
@@ -216,7 +216,7 @@ def test_native_factory_attaches_budget_to_execution_registry():
     from langgraph.checkpoint.memory import InMemorySaver
 
     from app.core.agent.framework import AgentDefinition, AgentExecutionContext
-    from app.core.agent.harness import create_langgraph_agent
+    from app.core.agent.harness import create_native_agent
 
     record: list = []
 
@@ -250,7 +250,7 @@ def test_native_factory_attaches_budget_to_execution_registry():
             return ChatResult(generations=[ChatGeneration(message=message)])
 
     budget = RunResourceBudget(quota=EnvironmentQuota(max_file_operations=1))
-    agent = create_langgraph_agent(
+    agent = create_native_agent(
         AgentDefinition(name="quota-native", tools=("file_read",)),
         model=TwoCallModel(),
         tools=[make_tool("file_read", record, result_size=100)],
@@ -340,7 +340,7 @@ def test_legacy_response_exposes_environment_quota(monkeypatch):
 
 
 def test_native_terminal_event_and_whitelist_carry_usage():
-    pytest.importorskip("langchain_core", reason="Install the langchain extra to run native adapter tests")
+    pytest.importorskip("langchain_core", reason="Install the agent runtime dependencies to run native adapter tests")
 
     from langchain_core.language_models import BaseChatModel
     from langchain_core.messages import AIMessage
@@ -348,7 +348,7 @@ def test_native_terminal_event_and_whitelist_carry_usage():
     from langgraph.checkpoint.memory import InMemorySaver
 
     from app.core.agent.framework import AgentDefinition, AgentExecutionContext
-    from app.core.agent.harness import create_langgraph_agent
+    from app.core.agent.harness import create_native_agent
     from app.services.agent_event_store import _safe_event_detail
 
     record: list = []
@@ -372,7 +372,7 @@ def test_native_terminal_event_and_whitelist_carry_usage():
             return ChatResult(generations=[ChatGeneration(message=message)])
 
     budget = RunResourceBudget(quota=EnvironmentQuota(max_file_operations=5))
-    agent = create_langgraph_agent(
+    agent = create_native_agent(
         AgentDefinition(name="usage-native", tools=("file_read",)),
         model=Model(),
         tools=[make_tool("file_read", record, result_size=100)],
@@ -389,7 +389,7 @@ def test_native_terminal_event_and_whitelist_carry_usage():
     persisted = _safe_event_detail(terminal)
     assert persisted["environment"] == terminal.detail["environment"]
     # no budget -> no environment detail at all
-    bare = create_langgraph_agent(
+    bare = create_native_agent(
         AgentDefinition(name="usage-bare", tools=("file_read",)),
         model=Model(),
         tools=[make_tool("file_read", record, result_size=100)],

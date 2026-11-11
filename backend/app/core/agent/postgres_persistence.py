@@ -14,7 +14,7 @@ from psycopg import AsyncConnection, InterfaceError, OperationalError, sql
 from psycopg.rows import dict_row
 
 from app.core.agent.abort import AbortSignal, await_with_abort
-from app.core.agent.framework.langchain_tools import digest
+from app.core.agent.framework.host_tools import digest
 from app.core.agent.postgres_admission_queue import AdmissionTicketConflictError, PostgresAdmissionQueue
 from app.libs.logging import get_logger
 
@@ -294,13 +294,13 @@ class PostgresAgentPersistence:
             ).fetchone()
         except Exception as exc:
             raise RuntimeError(
-                "LangGraph persistence schema is missing; run Alembic upgrade before API startup"
+                "Agent runtime persistence schema is missing; run Alembic upgrade before API startup"
             ) from exc
         expected = len(saver.MIGRATIONS) - 1
         actual = int(row["version"]) if row and row["version"] is not None else -1
         if actual < expected or not all(relations.values()):
             raise RuntimeError(
-                f"LangGraph persistence schema is outdated (expected migration {expected}, found {actual}); "
+                f"Agent runtime persistence schema is outdated (expected migration {expected}, found {actual}); "
                 "run Alembic upgrade before API startup"
             )
 

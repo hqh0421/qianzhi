@@ -240,11 +240,11 @@ async def propose_candidates(
 
     # 只记计数不记内容：候选正文含 Agent instructions，不进日志。
     logger.info(
-        "harness_rsi.proposal_generated",
-        subagent_id=subagent_id,
-        experiment_id=experiment_id,
-        accepted=outcome.accepted_count,
-        rejected=outcome.rejected_count,
+        "harness_rsi.proposal_generated subagent=%s experiment=%s accepted=%d rejected=%d",
+        subagent_id,
+        experiment_id,
+        outcome.accepted_count,
+        outcome.rejected_count,
     )
     return ProposalResult(
         experiment_id=experiment_id,

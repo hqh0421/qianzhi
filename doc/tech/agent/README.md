@@ -12,8 +12,8 @@
 | 专项规范 | [系统提示词工程](SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md) | Prompt 组装、版本、Manifest 和评测 |
 | 专项规范 | [AI Agent 生成](AI_AGENT_GENERATION_ARCHITECTURE.md) | 草稿、校验、试运行和发布 |
 | 专项规范 | [Browser RPA](SUPER_AGENT_RPA_ARCHITECTURE.md) | Browser Task、Runner、回放、自愈和审批 |
-| 可选适配 | [LangGraph 原生适配](LANGGRAPH_NATIVE_ADAPTER.md) | 可选上游执行路径的适配边界 |
-| 可选适配 | [LangGraph PostgreSQL](LANGGRAPH_POSTGRES_PERSISTENCE.md) | 可选路径的持久执行 |
+| 可选适配 | [LangGraph 原生适配](NATIVE_GRAPH_RUNTIME.md) | 可选上游执行路径的适配边界 |
+| 可选适配 | [LangGraph PostgreSQL](POSTGRES_PERSISTENCE.md) | 可选路径的持久执行 |
 | 参考 | [框架比较](AGENT_FRAMEWORK_COMPARISON.md) | 外部框架事实和技术取舍，不代表已实现 |
 
 产品范围见[V2 产品规划](../../prd/v2/README.md)，状态见[项目总览](../../progress/PROJECT_STATUS.md)。

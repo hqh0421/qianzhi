@@ -56,6 +56,7 @@ docker compose restart qianzhi-skill-runner rpa-worker
 docker compose up -d --build qianzhi-skill-runner rpa-worker
 docker compose up -d --build backend worker migrations
 docker compose up -d --build web
+docker compose up -d --build paddleocr   # 自建 OCR 服务源码在 backend/runtimes/ocr_service
 
 # 进入容器调试
 docker compose exec backend bash
@@ -107,12 +108,23 @@ cp .env.example .env
 #   APP_IMAGE_TAG=v2.4        <- 必填，compose 不再有默认 tag（不会静默回落到 v1）
 #   SKILL_RUNNER_INTERNAL_TOKEN=<随机值>
 
-# 3. 启动
+# 3. 启动（首次启动会自动建表）
 docker compose -f docker-compose.bundle.yaml up -d
 ```
 
 `APP_IMAGE_TAG` 未设置时 compose 会直接报错，而不是拉一个旧的浮动 tag——这是有意的：
 线上必须能回答"跑的是哪一版"。可用版本见 [doc/product/00-版本与需求映射.md](../doc/product/00-版本与需求映射.md)。
+
+**数据库初始化**：schema 的唯一来源是 Alembic。首次 `up -d` 会先执行 `migrations`
+一次性服务（`alembic upgrade head`），`backend` / `worker` 等它成功退出后才启动；
+`volumes/db/legacy_init.sql` 是历史归档，不再挂进 `docker-entrypoint-initdb.d`
+（它与全量迁移链重复建表）。生产镜像自带 `alembic.ini` 与 `migrations/`，
+`backend/Dockerfile` 在构建期会断言这两个文件存在。
+
+**OCR 服务**：`paddleocr` 使用自建镜像 `qianzhi-paddleocr:${APP_IMAGE_TAG}`
+（源码 `backend/runtimes/ocr_service`，RapidOCR / ONNXRuntime CPU），接口与后端
+`OcrEngine` 完全兼容。旧的第三方 `blazordevlab/paddleocrapi:latest` 镜像层损坏、
+无法完整拉取，已从构建与部署链路中移除。
 
 ### 方式二：使用离线 bundle 包
 
@@ -161,13 +173,15 @@ docker compose -f docker-compose.yaml up -d
 
 ### 更新部署
 
-```bash
-# 拉取最新镜像
-docker compose -f docker-compose.bundle.yaml pull
+生产更新必须走发版脚本，不要直接 `pull && up -d`（那样会跳过数据库迁移）：
 
-# 重启服务
-docker compose -f docker-compose.bundle.yaml up -d
+```bash
+bash scripts/deploy-v2-remote.sh v2.7
 ```
+
+脚本顺序：版本防呆 → 拉取 web/backend 镜像 → 用新镜像执行一次性 `migrations`
+服务（先于服务重启，避免新代码跑在旧表结构上）→ 重建 web/backend/worker。
+`--no-deps` 保证不触碰 db/redis/minio 等基础服务；迁移失败会立即中止发版。
 
 ### 备份
 

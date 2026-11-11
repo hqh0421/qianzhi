@@ -883,7 +883,7 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 - Native `GraphRunResult` 已可投影为现有 `AgentRuntimeRunResponse`：正文、工具调用、引用、Token、错误和审批卡片保持公共协议，原生 checkpoint state 不向产品层泄露
 - Workspace Agent 入口统一注入默认 600 秒请求 deadline；Legacy 与 Native 的主 Agent、一级子智能体、规划/复核模型和工具等待都复用同一个 `AbortSignal`。到期返回 `aborted` 与稳定 `deadline_exceeded`，事件存储只保留剩余毫秒和终止原因白名单；部署可通过 `AGENT_RUN_TIMEOUT_SECONDS` 收紧或调整上限
 - Native 持久层以 PostgreSQL advisory lock 同时占用 thread 锁和跨实例容量槽，每次接管通过 sequence 生成单调 fencing token；模型/工具/最终成功前核验 owner + token，工具账本完成更新绑定 token。容量、重复运行和失权分别映射为稳定公共错误；`AGENT_NATIVE_MAX_CONCURRENT_RUNS` 默认 32，`AGENT_NATIVE_CAPACITY_WAIT_SECONDS` 默认 1 秒且服从请求 deadline，所有 API 实例必须一致
-- `backend/evals/benchmark_agent_capacity.py` 提供硬边界固定负载基准，机器报告写入 `backend/evals/langchain_alignment/capacity-benchmark-report.json`；它记录准入/拒绝等待、完成吞吐、峰值活动租约与 PostgreSQL 连接占用，只以容量不变量作为门禁，不把开发机延迟冒充生产 SLA
+- `backend/evals/benchmark_agent_capacity.py` 提供硬边界固定负载基准，机器报告写入 `backend/evals/upstream_alignment/capacity-benchmark-report.json`；它记录准入/拒绝等待、完成吞吐、峰值活动租约与 PostgreSQL 连接占用，只以容量不变量作为门禁，不把开发机延迟冒充生产 SLA
 - `backend/app/core/agent/postgres_admission_queue.py` 定义持久 admission ticket 原语：活动 thread 唯一约束、租户当前 claimed 数最少优先、同负载按创建时间 FIFO、调用方只能领取自己的公平队首票据、短事务 claim token、取消/过期、失效 claim 重领及旧 token 拒绝；`20260911_0062` 落地表与调度索引
 - Native Runtime 通过 `admitted_lease()` 消费票据：进程内短连接池承载队列事务，等待本身不持有租约连接；claim 在有界 handoff 槽中取得 thread/容量锁和 fencing lease 后才完成，失败则退回或取消。公共响应仍保持容量超时拒绝，尚未开放用户排队 API/UI
 - Native 公共审批恢复已兼容 `approvalId/approvalKeys/decision/feedback`：认证 thread 与当前 pending keys 双重匹配，拒绝反馈回灌模型且不执行工具
@@ -980,8 +980,8 @@ POST   /api/v1/agent/sessions/{session_id}/resume
 | :--- | :--- |
 | `backend/app/core/agent/runtime.py` | 通用 agent runtime 内核 |
 | `backend/app/core/agent/subagent.py` | 子智能体框架 |
-| `backend/app/core/agent/framework/langchain_subagents.py` | Native 一级只读子智能体定义解析与 Agent-as-tool 适配 |
-| `backend/app/core/agent/framework/langchain_deferred_tools.py` | Native 主 Agent deferred tool 模型可见性 middleware |
+| `backend/app/core/agent/framework/native_subagents.py` | Native 一级只读子智能体定义解析与 Agent-as-tool 适配 |
+| `backend/app/core/agent/framework/deferred_tools.py` | Native 主 Agent deferred tool 模型可见性 middleware |
 | `backend/app/core/agent/subagent_tooling.py` | 子智能体 discovery/load 渐进注入公共层 |
 | `backend/app/core/agent/agents/workflow_agent.py` | workflow 子智能体 |
 | `backend/app/core/agent/agents/knowledge_agent.py` | knowledge 子智能体 |

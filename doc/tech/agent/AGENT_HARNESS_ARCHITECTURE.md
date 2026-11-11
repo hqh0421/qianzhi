@@ -6,7 +6,7 @@
 
 三层职责以[三层架构与实施方案](AGENT_THREE_LAYER_ARCHITECTURE.md)为准；[高码工具链规划](../../prd/v2/09-agent-code-development.md)维护 Package/CLI/Git/发布范围。
 
-新增 `create_langgraph_agent()` 可选高码入口，直接复用原生 LangChain/LangGraph；其结果、检查点和恢复协议见[原生适配](LANGGRAPH_NATIVE_ADAPTER.md)。下文 `create_agent()` 的当前实现描述仍指既有平台 Runtime，不将两条路径的能力混为一体。
+新增 `create_native_agent()` 可选高码入口，直接复用原生 LangChain/LangGraph；其结果、检查点和恢复协议见[原生适配](NATIVE_GRAPH_RUNTIME.md)。下文 `create_agent()` 的当前实现描述仍指既有平台 Runtime，不将两条路径的能力混为一体。
 
 ## 1. 定位
 
@@ -38,7 +38,7 @@ Runtime 驱动 before-agent、model request/response、tool before/after、after
 - tool before 得到调用副本，可拒绝，不能在审批后改参数；tool after 可调整摘要，不能伪造执行成功或审批结果。
 - after-agent 按逆序执行，终态由 Runtime 确定；主 Agent 可消费返回内容，清理失败不覆盖原异常。
 
-长期对齐 A1 增量：规划与最终汇总模型调用也接入 model request/response；单个 after-agent 失败不会阻止其他清理器执行，清理失败时生命周期终态不报告成功。子智能体同样消费 after-agent 的内容变更。上游节点状态更新/跳转等仍未完整对齐，见[实施程度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。
+长期对齐 A1 增量：规划与最终汇总模型调用也接入 model request/response；单个 after-agent 失败不会阻止其他清理器执行，清理失败时生命周期终态不报告成功。子智能体同样消费 after-agent 的内容变更。上游节点状态更新/跳转等仍未完整对齐，见[实施程度](../../progress/AGENT_UPSTREAM_ALIGNMENT_PROGRESS.md)。
 - middleware 是可信、无共享运行状态的内部 Python 扩展。第三方代码不能通过 middleware 绕过平台沙箱要求。
 - `permissions` 支持 `deny` / `require_approval`；旧 `mode: interrupt` 转换为强制审批。`interrupt_on` 只能收紧审批，不能解除工具原有约束。
 

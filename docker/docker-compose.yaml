@@ -386,23 +386,22 @@ services:
       - "127.0.0.1:19001:9001"  # Web 控制台
     restart: unless-stopped
 
-  # PaddleOCR 文字识别服务(CPU 版本)
-  # 基于社区预构建镜像 blazordevlab/paddleocrapi:latest
-  # GitHub: https://github.com/neozhu/PaddleOCRFastAPI
+  # OCR 文字识别服务(CPU 版本)：自建 RapidOCR(ONNXRuntime) 同协议镜像。
+  # 上游 blazordevlab/paddleocrapi:latest 层损坏不可拉取，改用
+  # backend/runtimes/ocr_service 本地构建（接口与后端 OcrEngine 完全兼容）。
   paddleocr:
-    image: blazordevlab/paddleocrapi:latest
+    image: qianzhi-paddleocr:dev
+    pull_policy: never
+    build:
+      context: ../backend/runtimes/ocr_service
+      dockerfile: Dockerfile
     container_name: qianzhi-paddleocr
     environment:
       - TZ=Asia/Shanghai
     ports:
       - "127.0.0.1:18765:8000"
-    # PaddlePaddle 推理堆在单进程内只涨不降(实测单进程峰值 3.3G 不归还 OS),
-    # 多 worker 分摊请求使内存可随 worker 存活期管理;配合下方 mem_limit,超限时
-    # 内核只 OOM 杀本容器并由 restart 策略自动拉起
-    command: uvicorn main:app --host 0.0.0.0 --workers 4
     restart: unless-stopped
-    mem_limit: 2.5g
-    mem_reservation: 2g
+    mem_limit: 1g
 
   # 自托管 Chromium Browser Runner，供 RPA 登录接管和后续远程自动化使用。
   steel-browser:

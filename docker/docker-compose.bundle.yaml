@@ -37,12 +37,38 @@ services:
       - no-new-privileges:true
     restart: unless-stopped
 
+  # 数据库 schema 的唯一入口。首次部署时先执行 Alembic head，成功退出后
+  # backend/worker 才启动；更新部署由 scripts/deploy-v2-remote.sh 用同一镜像触发。
+  # legacy_init.sql 已归档，绝不能再挂进 /docker-entrypoint-initdb.d（会与迁移链重复建表）。
+  migrations:
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:${APP_IMAGE_TAG:?APP_IMAGE_TAG not set. Pass the release tag, e.g. v2.4}
+    working_dir: /app
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://postgres:${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}@db:5432/qianzhi
+      - APP_ENV=production
+      # app.config.Settings 在 APP_ENV=production 下会校验这些必填项，
+      # 即使一次性迁移容器不对外提供服务也必须带上，否则导入即失败。
+      - API_ENCRYPTION_KEY=${API_ENCRYPTION_KEY:?请在 .env 配置 API_ENCRYPTION_KEY（Fernet 密钥）}
+      - INTEGRATION_OAUTH_CALLBACK_BASE_URL=${INTEGRATION_OAUTH_CALLBACK_BASE_URL:?请在 .env 配置 INTEGRATION_OAUTH_CALLBACK_BASE_URL（HTTPS 域名）}
+      - SKILL_RUNNER_INTERNAL_TOKEN=${SKILL_RUNNER_INTERNAL_TOKEN:?请配置 SKILL_RUNNER_INTERNAL_TOKEN}
+      - RPA_WORKER_INTERNAL_TOKEN=${RPA_WORKER_INTERNAL_TOKEN:?请配置 RPA_WORKER_INTERNAL_TOKEN}
+      - TZ=Asia/Shanghai
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
   backend:
     image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:${APP_IMAGE_TAG:?APP_IMAGE_TAG not set. Pass the release tag, e.g. v2.4}
     container_name: qianzhi-backend
     working_dir: /app
     command: ["gunicorn", "app.main:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000"]
     depends_on:
+      migrations:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
       redis:
@@ -120,6 +146,8 @@ services:
     working_dir: /app
     command: ["uv", "run", "celery", "-A", "app.tasks", "worker", "--loglevel=info"]
     depends_on:
+      migrations:
+        condition: service_completed_successfully
       db:
         condition: service_healthy
       redis:
@@ -230,9 +258,10 @@ services:
       POSTGRES_DB: qianzhi
       TZ: Asia/Shanghai
     # 安全加固:移除 15432 宿主机端口发布,仅内部网络可达
+    # 只保留数据卷：legacy_init.sql 是历史归档，挂进 initdb.d 会与 Alembic
+    # 全量迁移链重复建表（embedding_caches 等），空库初始化交由 migrations 服务。
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./volumes/db/legacy_init.sql:/docker-entrypoint-initdb.d/legacy_init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d qianzhi"]
       interval: 5s
@@ -347,21 +376,26 @@ services:
       - minio_data:/data
     restart: unless-stopped
 
+  # OCR 识别服务：自建 RapidOCR(ONNXRuntime CPU) 镜像，协议与旧 PaddleOCR FastAPI 一致。
+  # 旧的第三方 blazordevlab/paddleocrapi:latest 镜像层损坏（892MB 层下载截断，
+  # magic number mismatch），不再作为构建/部署依赖。
   paddleocr:
-    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-paddleocr:latest
+    image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-paddleocr:${APP_IMAGE_TAG:?APP_IMAGE_TAG not set. Pass the release tag, e.g. v2.4}
     container_name: qianzhi-paddleocr
     environment:
       - TZ=Asia/Shanghai
     # 安全加固:移除 18765 宿主机端口发布,仅内部网络可达
     expose:
       - "8000"
-    # PaddlePaddle 推理堆在单进程内只涨不降(实测单进程峰值 3.3G 不归还 OS),
-    # 多 worker 分摊请求使内存可随 worker 存活期管理;配合下方 mem_limit,超限时
-    # 内核只 OOM 杀本容器并由 restart 策略自动拉起
-    command: uvicorn main:app --host 0.0.0.0 --workers 4
+    # RapidOCR 单进程加载 ONNX 模型，内存远低于 PaddlePaddle 推理堆；
+    # 镜像自带 CMD 单 worker，首次识别时懒加载模型。
     restart: unless-stopped
-    mem_limit: 2.5g
-    mem_reservation: 2g
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   searxng:
     image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-searxng:latest

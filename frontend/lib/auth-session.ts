@@ -6,6 +6,7 @@ export interface AuthUser {
   name: string
   avatar?: string | null
   is_active: boolean
+  is_platform_operator?: boolean
   created_at?: string | null
 }
 

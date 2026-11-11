@@ -1,4 +1,4 @@
-"""Native LangGraph backend for the fixed workspace supervisor Profile."""
+"""Native agent backend for the fixed workspace supervisor Profile."""
 
 from __future__ import annotations
 
@@ -14,10 +14,10 @@ from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.db_transaction import release_transaction_before_external_wait
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
-from app.core.agent.framework.langchain_deferred_tools import DeferredToolMiddleware
-from app.core.agent.framework.langchain_required_plan import RequiredPlanMiddleware
-from app.core.agent.framework.langchain_subagents import build_native_subagent_specs
-from app.core.agent.harness import create_langgraph_agent
+from app.core.agent.framework.deferred_tools import DeferredToolMiddleware
+from app.core.agent.framework.required_plan import RequiredPlanMiddleware
+from app.core.agent.framework.native_subagents import build_native_subagent_specs
+from app.core.agent.harness import create_native_agent
 from app.core.agent.native_response import map_native_run_response
 from app.core.agent.runtime import (
     _attach_bound_workspace_agents,
@@ -33,6 +33,23 @@ from app.services.agent_native_runtime_resources import agent_native_runtime_res
 logger = get_logger("service.workspace_agent.native")
 
 _DIRECT_SUPERVISOR_TOOLS = ("search_tools", "load_tool_detail")
+
+# HostModelBoundary 的步数护栏触发标识；父级命中时不再以异常炸掉 SSE 流，
+# 而是返回带说明的终态回复（子代理级耗尽已由 native_subagents 降级为工具结果）。
+_BUDGET_EXHAUSTED_MARK = "Agent model-call budget exhausted"
+
+
+def _budget_exhausted_response(model: str) -> AgentRuntimeRunResponse:
+    return AgentRuntimeRunResponse(
+        content=(
+            "本轮对话已达到步数上限，任务未能完成。已执行的部分可在上方查看；"
+            "你可以缩小问题范围后重新提问，或继续本轮对话让我基于已有进展作答。"
+        ),
+        status="failed",
+        model=model,
+        tokens={"prompt": 0, "completion": 0, "total": 0},
+        errors=[_BUDGET_EXHAUSTED_MARK],
+    )
 
 
 async def run_native_workspace_agent(
@@ -128,7 +145,7 @@ async def run_native_workspace_agent(
     quota = resolve_agent_environment_quota()
     if quota is not None:
         resource_budget = RunResourceBudget(quota=quota)
-    runtime = create_langgraph_agent(
+    runtime = create_native_agent(
         definition,
         model_config=model_config,
         tools=direct_tools,
@@ -156,19 +173,31 @@ async def run_native_workspace_agent(
     if approval_id:
         if approval_decision is None:
             raise ValueError("Native approval resume requires an explicit decision")
-        result = await runtime.resume_public(
-            approval_id=approval_id,
-            decision=approval_decision,
-            approval_keys=approved_tool_call_keys,
-            feedback=approval_feedback,
-            context=context,
-        )
+        try:
+            result = await runtime.resume_public(
+                approval_id=approval_id,
+                decision=approval_decision,
+                approval_keys=approved_tool_call_keys,
+                feedback=approval_feedback,
+                context=context,
+            )
+        except RuntimeError as exc:
+            if _BUDGET_EXHAUSTED_MARK not in str(exc):
+                raise
+            logger.warning("Native workspace agent budget exhausted on approval resume: conversation=%s", conversation_id)
+            return _budget_exhausted_response(model=model_config.model)
     else:
-        result = await runtime.run(
-            [
-                *[message.model_dump(mode="json") for message in history_messages],
-                {"role": "user", "content": user_message},
-            ],
-            context=context,
-        )
+        try:
+            result = await runtime.run(
+                [
+                    *[message.model_dump(mode="json") for message in history_messages],
+                    {"role": "user", "content": user_message},
+                ],
+                context=context,
+            )
+        except RuntimeError as exc:
+            if _BUDGET_EXHAUSTED_MARK not in str(exc):
+                raise
+            logger.warning("Native workspace agent budget exhausted: conversation=%s", conversation_id)
+            return _budget_exhausted_response(model=model_config.model)
     return map_native_run_response(result, model=model_config.model)

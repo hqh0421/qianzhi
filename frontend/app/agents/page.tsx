@@ -7,6 +7,7 @@ import {
 import { AgentDraftForm } from '@/features/agents/components/agent-draft-form'
 import { AgentsHeaderBuiltinSection } from '@/features/agents/components/agents-header-builtin-section'
 import { AgentsScenarioSection } from '@/features/agents/components/agents-scenario-section'
+import { OptimizationPanel } from '@/features/agents/components/optimization-panel'
 import { WorkspaceAgentGrid } from '@/features/agents/components/workspace-agent-grid'
 import { WorkspaceAgentRunner } from '@/features/agents/components/workspace-agent-runner'
 import { useAgentsController } from '@/features/agents/hooks/use-agents-controller'
@@ -33,6 +34,8 @@ export default function AgentsPage() {
           onSearchChange={setSearch}
           search={search}
         />
+
+        <OptimizationPanel />
 
         <section className="builtinAgentsSection" aria-labelledby="workspace-agents-title">
           <div className="agentsSectionHeading">

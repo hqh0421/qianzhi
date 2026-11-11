@@ -1,9 +1,10 @@
 """OCR 引擎 - 基于 PaddleOCR Docker 服务的 HTTP 客户端。
 
-原先直接导入 paddleocr Python 包，现在通过 Docker 部署的 PaddleOCR
-REST API 服务进行文字识别，避免在应用容器内安装庞大的 Paddle 依赖。
+原先直接导入 paddleocr Python 包，现在通过 Docker 部署的独立 OCR
+REST API 服务进行文字识别，避免在应用容器内安装庞大的推理依赖。
 
-使用的预构建镜像：blazordevlab/paddleocrapi:latest
+服务镜像：自建 backend/runtimes/ocr_service（RapidOCR / ONNXRuntime CPU），
+协议与原 blazordevlab/paddleocrapi 保持一致；该上游镜像层损坏后不再使用。
 API 端点（由 docker-compose 中的 paddleocr 服务提供）：
   POST /ocr/predict-by-file     - 上传图片文件识别
   POST /ocr/predict-by-base64   - base64 编码图片识别
@@ -14,7 +15,6 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
-from typing import Any
 
 import httpx
 
@@ -157,7 +157,7 @@ class OcrEngine:
     def _parse_api_response(response: dict) -> list[OcrResult]:
         """解析预构建镜像的 API 响应。
 
-        预构建镜像 blazordevlab/paddleocrapi 的响应格式:
+        OCR 服务的统一响应格式（沿用原 PaddleOCR FastAPI 协议）:
         {
             "resultcode": 200,
             "message": "Success",

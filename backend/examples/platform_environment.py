@@ -1,7 +1,7 @@
-"""Run: python -m examples.platform_environment (requires the langchain extra; offline-capable).
+"""Run: python -m examples.platform_environment (requires the agent runtime dependencies; offline-capable).
 
 演示高码宿主如何在原生 Harness 路径上把平台能力装配成按运行配额的统一环境：
-`create_langgraph_agent` 的工具列表由宿主显式提供，环境后端在其上包装
+`create_native_agent` 的工具列表由宿主显式提供，环境后端在其上包装
 配额执行器并附加 `run_code`（平台隔离代码沙箱）。
 
 - 沙箱可用时：`run_code` 真实执行并返回结果与配额消耗；
@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.core.agent.dynamic_tools.registry_provider import create_static_agent_tool_registry
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
-from app.core.agent.harness import create_langgraph_agent
+from app.core.agent.harness import create_native_agent
 from app.core.agent.harness.backends import EnvironmentQuota, PlatformEnvironmentBackend
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 
@@ -86,7 +86,7 @@ async def main():
         tools.extend(backend.list_tools())
         names.extend(tool.name for tool in backend.list_tools())
 
-    agent = create_langgraph_agent(
+    agent = create_native_agent(
         AgentDefinition(name="environment-demo", tools=tuple(names)),
         model=DemoModel(),
         tools=tools,

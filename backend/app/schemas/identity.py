@@ -1,7 +1,7 @@
 import base64
 import binascii
-from datetime import datetime
 import re
+from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -85,6 +85,8 @@ class UserResponse(BaseModel):
     name: str
     avatar: str | None = None
     is_active: bool
+    # 前端据此决定是否显示平台运营专属入口（RSI 优化面板），不直接暴露权限字段名
+    is_platform_operator: bool = False
     created_at: datetime | None = None
 
 

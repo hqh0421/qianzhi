@@ -8,7 +8,9 @@ uploads/
 .env
 .env.*
 !.env.example
-migrations/
+# migrations/ 与 alembic.ini 必须打进生产镜像：
+# scripts/deploy-v2-remote.sh 会在 qianzhi-backend 容器内执行 alembic upgrade head，
+# 缺少迁移脚本时部署会静默跳过数据库升级（不得再排除此目录）。
 sql/
 tests/
 docs/

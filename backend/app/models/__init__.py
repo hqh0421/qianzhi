@@ -15,6 +15,7 @@ from app.models.graph import (
 from app.models.harness_candidate_binding import HarnessCandidateBinding
 from app.models.harness_experiment import HarnessExperiment, HarnessExperimentRun
 from app.models.harness_judgement import HarnessExperimentVerdict, HarnessJudgement
+from app.models.harness_optimization import HarnessOptimization
 from app.models.harness_release import HarnessRelease
 from app.models.identity import (
     AuditLog,
@@ -49,6 +50,7 @@ from app.models.workspace_skill import WorkspaceSkill
 
 __all__ = [
     "HarnessCandidateBinding",
+    "HarnessOptimization",
     "HarnessRelease",
     "HarnessExperimentVerdict",
     "HarnessJudgement",

@@ -124,7 +124,7 @@ async def lifespan(app: FastAPI):
     event_retention_task = asyncio.create_task(agent_event_retention_loop())
     native_runtime_started = False
     try:
-        # Native is fail-closed: a missing or stale LangGraph schema aborts API
+        # Native is fail-closed: a missing or stale agent runtime schema aborts API
         # startup. Explicit Legacy rollback does not depend on Native storage.
         native_runtime_started = await start_agent_runtime_resources()
         yield

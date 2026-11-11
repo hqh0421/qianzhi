@@ -166,7 +166,7 @@ async def _run_native_public_endpoint_gate(monkeypatch):
         no_bound_agents,
     )
     monkeypatch.setattr(
-        "app.core.agent.harness.langgraph.create_langchain_chat_model",
+        "app.core.agent.harness.graph_builder.create_chat_model",
         lambda *_args, **_kwargs: _ApprovalModel(),
     )
     monkeypatch.setattr("app.repositories.workspace_skill_repository.WorkspaceSkillRepository.list", no_skills)

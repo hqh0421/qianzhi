@@ -71,7 +71,7 @@ class AgentEvent(BaseModel):
 
 
 class NativeAgentEvent(BaseModel):
-    """Stable platform envelope emitted by the native LangGraph runtime."""
+    """Stable platform envelope emitted by the native agent runtime."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

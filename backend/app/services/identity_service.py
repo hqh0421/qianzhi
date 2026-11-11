@@ -291,7 +291,15 @@ async def unique_slug(session: AsyncSession, name: str) -> str:
 
 
 def user_response(user: User) -> dict:
-    return {"id": user.id, "email": user.email, "name": user.name, "avatar": user.avatar, "is_active": user.is_active, "created_at": user.created_at}
+    return {
+        "id": user.id,
+        "email": user.email,
+        "name": user.name,
+        "avatar": user.avatar,
+        "is_active": user.is_active,
+        "is_platform_operator": bool(getattr(user, "is_superuser", False)),
+        "created_at": user.created_at,
+    }
 
 
 async def list_workspaces(session: AsyncSession, user_id: str) -> list[dict]:

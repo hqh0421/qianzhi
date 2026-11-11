@@ -55,8 +55,13 @@ async def create_experiment(
     budget_tokens: int,
     actor_id: str | None = None,
     include_holdout: bool = False,
+    experiment_id: str | None = None,
 ) -> tuple[HarnessExperiment, ExperimentPlan]:
-    """建实验并入队全部 run。holdout 默认被剔除（FR-11），剔除结果记在 task_set。"""
+    """建实验并入队全部 run。holdout 默认被剔除（FR-11），剔除结果记在 task_set。
+
+    `experiment_id` 供一键编排指定：候选 ID 由 `experimentId + spec` 派生，
+    提案阶段与实验落库必须用同一个 ID，否则"第几轮改了什么"对不上账。
+    """
 
     candidate_ids = [str(item.get("candidateId") or item.get("candidate_id") or "") for item in candidates]
     plan = build_plan(
@@ -75,7 +80,7 @@ async def create_experiment(
         for item in candidates
     }
     experiment = HarnessExperiment(
-        id=_new_id(),
+        id=experiment_id or _new_id(),
         workspace_id=workspace_id,
         subagent_id=subagent_id,
         status="pending",
@@ -131,10 +136,10 @@ async def create_experiment(
     )
     await session.commit()
     logger.info(
-        "harness_rsi.experiment_created",
-        experiment_id=experiment.id,
-        subagent_id=subagent_id,
-        runs=len(runs),
+        "harness_rsi.experiment_created experiment=%s subagent=%s runs=%d",
+        experiment.id,
+        subagent_id,
+        len(runs),
     )
     return experiment, plan
 
@@ -228,12 +233,12 @@ async def record_run_result(
     status = apply_run_result(experiment, run, outcome, now=moment, all_runs=runs)
     await session.commit()
     logger.info(
-        "harness_rsi.run_recorded",
-        experiment_id=experiment.id,
-        run_id=run_id,
-        ok=outcome.ok,
-        tokens=outcome.total_tokens,
-        experiment_status=status,
+        "harness_rsi.run_recorded experiment=%s run=%s ok=%s tokens=%s status=%s",
+        experiment.id,
+        run_id,
+        outcome.ok,
+        outcome.total_tokens,
+        status,
     )
     return status
 

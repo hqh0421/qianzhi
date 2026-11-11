@@ -11,7 +11,8 @@
 | 文档 | 状态 | 关注点 |
 | :--- | :--- | :--- |
 | [项目进度总览](PROJECT_STATUS.md) | V1 已封板，V2 待推进 | 唯一跨模块状态、V1 验收证据和 V2 承接范围 |
-| [Agent 对齐 LangChain 系列](AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md) | 进行中 | 24 项能力矩阵、实施程度、真实稳定性门槛与逐批闭环 |
+| [Agent 运行时收敛（只留 Native）](AGENT_RUNTIME_CONVERGENCE_TODO.md) | 待执行 | 对话链路收敛 native-only、Native 补委派 max_steps、Legacy 退场分步清单 |
+| [Agent 对齐 LangChain 系列](AGENT_UPSTREAM_ALIGNMENT_PROGRESS.md) | 进行中 | 24 项能力矩阵、实施程度、真实稳定性门槛与逐批闭环 |
 | [用户管理](USER_MANAGEMENT_PROGRESS.md) | 继续推进 | ToB 权限、安全运营、对象存储授权和用量治理 |
 | [工作流生产化](WORKFLOW_PRODUCTION_PROGRESS.md) | 继续推进 | 持久调度、跨实例恢复、事务、幂等、版本和生产验证 |
 | [RAG](RAG_PROGRESS.md) | 继续推进 | 解析质量、引用定位、多模态和生产观测 |

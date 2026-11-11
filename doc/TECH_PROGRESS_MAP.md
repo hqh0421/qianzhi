@@ -8,7 +8,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | 产品方向与版本 | [产品方向](prd/PRODUCT_DIRECTION.md)、[V2](prd/v2/README.md) | [技术总入口](tech/README.md) | [项目总览](progress/PROJECT_STATUS.md) | [V1 基线](prd/v1/README.md) |
 | Agent Core 与 Profile | [V2 Agent 范围](prd/v2/README.md#3-v2-产品架构) | [Agent 总体架构](tech/agent/AGENT_ARCHITECTURE.md) | [项目总览](progress/PROJECT_STATUS.md) | [Agent 模块索引](tech/agent/README.md) |
-| Agent 高码与工具链 | [高码开发](prd/v2/09-agent-code-development.md) | [Agent Harness](tech/agent/AGENT_HARNESS_ARCHITECTURE.md) | [LangChain 对齐](progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md) | [三层架构](tech/agent/AGENT_THREE_LAYER_ARCHITECTURE.md) |
+| Agent 高码与工具链 | [高码开发](prd/v2/09-agent-code-development.md) | [Agent Harness](tech/agent/AGENT_HARNESS_ARCHITECTURE.md) | [LangChain 对齐](progress/AGENT_UPSTREAM_ALIGNMENT_PROGRESS.md) | [三层架构](tech/agent/AGENT_THREE_LAYER_ARCHITECTURE.md) |
 | Agent 模型职责与验收 | [职责模型](prd/v2/14-agent-model-policy-and-acceptance.md) | [Agent 总体架构](tech/agent/AGENT_ARCHITECTURE.md) | [项目总览](progress/PROJECT_STATUS.md) | [Prompt 工程](tech/agent/SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md) |
 | 会话与附件 | [附件体验](prd/v2/13-conversation-attachment-experience.md) | [会话系统](tech/agent/CONVERSATION_SYSTEM.md) | [附件 QA](progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) | [SSE](tech/platform/SSE_TRANSPORT.md) |
 | 工作流 | [工作流生产化](prd/v2/03-workflow-production.md) | [工作流执行引擎](tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) | [工作流进度](progress/WORKFLOW_PRODUCTION_PROGRESS.md) | [Workflow 模块索引](tech/workflow/README.md) |

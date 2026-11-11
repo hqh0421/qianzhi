@@ -1,4 +1,4 @@
-"""Application-owned resources for the production LangGraph runtime."""
+"""Application-owned resources for the production native agent runtime."""
 
 from __future__ import annotations
 
@@ -11,11 +11,11 @@ from app.config import settings
 from app.core.agent.postgres_persistence import PostgresAgentPersistence
 
 
-def build_langgraph_conninfo(database_url: str) -> str:
+def build_runtime_conninfo(database_url: str) -> str:
     """Convert the SQLAlchemy async URL to a psycopg connection URI."""
     url = make_url(database_url)
     if not url.drivername.startswith("postgresql"):
-        raise ValueError("LangGraph persistence requires PostgreSQL")
+        raise ValueError("Agent runtime persistence requires PostgreSQL")
     return url.set(drivername="postgresql").render_as_string(hide_password=False)
 
 
@@ -39,8 +39,8 @@ class AgentNativeRuntimeResources:
                 return
             stack = AsyncExitStack()
             persistence = PostgresAgentPersistence(
-                build_langgraph_conninfo(settings.database_url),
-                schema=settings.agent_langgraph_schema,
+                build_runtime_conninfo(settings.database_url),
+                schema=settings.agent_runtime_schema,
                 max_concurrent_runs=settings.agent_native_max_concurrent_runs,
                 capacity_wait_seconds=settings.agent_native_capacity_wait_seconds,
             )

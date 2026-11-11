@@ -6,7 +6,7 @@
 
 ## 1. 决策与范围
 
-用户要求现已扩展为 LangChain 系列架构、执行行为与稳定性的长期对齐；本文件的基础改造验收不等于整体完成。能力矩阵、实施程度、基线版本差异与每批证据统一维护在[长期对齐进度](../../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md)。复用上游运行依赖与继续自研的选型按差分证据比较，不再预先排除直接集成。
+用户要求现已扩展为 LangChain 系列架构、执行行为与稳定性的长期对齐；本文件的基础改造验收不等于整体完成。能力矩阵、实施程度、基线版本差异与每批证据统一维护在[长期对齐进度](../../progress/AGENT_UPSTREAM_ALIGNMENT_PROGRESS.md)。复用上游运行依赖与继续自研的选型按差分证据比较，不再预先排除直接集成。
 
 千智采用 Harness → Framework → Runtime 的能力依赖关系，分别参考 Deep Agents、LangChain、LangGraph。这是全平台 Agent 基础架构，服务超级智能体、专业子智能体、工作流内 Agent 和高码开发。SDK/CLI/Agent Package/Git 是消费三层能力的工具链，不是 Harness 的定义。
 
@@ -63,7 +63,7 @@
 
 ## 6. 外部参考
 
-已建立独立固定版本的[差分环境](../../../backend/evals/langchain_alignment/README.md)：八项起始用例中旧 Runtime 五项一致、三项未支持；新增[原生高码适配](LANGGRAPH_NATIVE_ADAPTER.md)七项一致、一项 Deep Agents backend 未支持。原生路径已完成后端依赖安装、宿主工具/身份/审批和状态历史；现有 provider、平台状态 API、真实持久性及故障验证仍为默认链切换前置条件。两条路径分别报告，不将可选路径能力算作默认链已迁移。
+已建立独立固定版本的[差分环境](../../../backend/evals/upstream_alignment/README.md)：八项起始用例中旧 Runtime 五项一致、三项未支持；新增[原生高码适配](NATIVE_GRAPH_RUNTIME.md)七项一致、一项 Deep Agents backend 未支持。原生路径已完成后端依赖安装、宿主工具/身份/审批和状态历史；现有 provider、平台状态 API、真实持久性及故障验证仍为默认链切换前置条件。两条路径分别报告，不将可选路径能力算作默认链已迁移。
 
 - [Framework / Runtime / Harness 官方分工](https://www.langchain.com/blog/agent-frameworks-runtimes-and-harnesses-oh-my)
 - [LangChain](https://docs.langchain.com/oss/python/langchain/overview)

@@ -27,6 +27,11 @@ from app.schemas.harness_experiment import (
     ExperimentRunSchema,
     ExperimentSchema,
 )
+from app.schemas.harness_optimization import (
+    OptimizationDetailResponse,
+    OptimizationStartRequest,
+    OptimizationStartResponse,
+)
 from app.schemas.harness_rsi_proposal import (
     HarnessProposalRequest,
     HarnessProposalResponse,
@@ -45,11 +50,18 @@ from app.schemas.harness_verdict import (
     ReleaseSchema,
     RollbackRequest,
 )
+from app.services import harness_optimization_service as optimization_service
 from app.services.harness_candidate_binding_service import (
     CandidateBindingConflictError,
     CandidateSpecRejectedError,
     create_bindings,
     invalidate_bindings,
+)
+from app.services.harness_judge_service import JudgeUnavailableError
+from app.services.harness_optimization_service import (
+    OptimizationConflictError,
+    OptimizationUnavailableError,
+    UnknownScenarioError,
 )
 from app.services.harness_rsi_proposer_service import (
     ProposalResult,
@@ -294,7 +306,11 @@ def _dispatch_experiment(experiment_id: str) -> bool:
         run_harness_experiment_task.delay(experiment_id)
         return True
     except Exception as exc:  # noqa: BLE001 - broker 不可用属于可恢复运维问题
-        logger.warning("harness_rsi.experiment_dispatch_failed", experiment_id=experiment_id, error=str(exc)[:200])
+        logger.warning(
+            "harness_rsi.experiment_dispatch_failed experiment=%s error=%s",
+            experiment_id,
+            str(exc)[:200],
+        )
         return False
 
 
@@ -582,6 +598,114 @@ async def list_harness_releases(
             session, workspace_id=context.workspace_id, subagent_id=subagent_id
         )
         return [ReleaseSchema.model_validate(row) for row in rows]
+    finally:
+        await session.close()
+
+
+def _dispatch_optimization(optimization_id: str) -> bool:
+    """派发编排任务。失败不吞掉：返回 False，并把状态落为失败而不是永远挂着 queued。"""
+    try:
+        from app.tasks.harness_rsi_tasks import run_harness_optimization_task
+
+        run_harness_optimization_task.delay(optimization_id)
+        return True
+    except Exception as exc:  # noqa: BLE001 - broker 不可用属于可恢复运维问题
+        logger.warning(
+            "harness_rsi.optimization_dispatch_failed optimization=%s error=%s",
+            optimization_id,
+            str(exc)[:200],
+        )
+        return False
+
+
+@router.post("/rsi/optimizations", response_model=OptimizationStartResponse, status_code=201)
+async def start_harness_optimization(
+    body: OptimizationStartRequest,
+    context: WorkspaceContext = Depends(require_platform_operator),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """一键优化（FR-18）：客户只传「优化哪个子代理」，其余全部由引擎决定。
+
+    前置校验（任务集、基线定义、真实判定模型）在这里同步做完，避免派发注定失败的任务。
+    """
+    actor_id = context.user.id if context.user else None
+    session = session_factory.create_session()
+    try:
+        try:
+            model_config_id = await optimization_service.resolve_model_config_id(
+                session,
+                workspace_id=context.workspace_id,
+                model_config_id=body.model_config_id,
+            )
+            row = await optimization_service.start_optimization(
+                session,
+                workspace_id=context.workspace_id,
+                actor_id=actor_id,
+                subagent_id=body.subagent_id,
+                focus=body.focus,
+                budget_tokens=body.budget_tokens,
+                max_candidates=body.max_candidates,
+                judge_model_config_id=model_config_id,
+            )
+        except (UnknownScenarioError, UnknownSubagentError) as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except OptimizationConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except (OptimizationUnavailableError, JudgeUnavailableError) as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+        dispatched = _dispatch_optimization(row.id)
+        if not dispatched:
+            await optimization_service.update_optimization(
+                session,
+                row.id,
+                status="failed",
+                error_code="dispatch_failed",
+                error_message="任务队列不可用，优化未开始，请稍后重试",
+            )
+        return OptimizationStartResponse(
+            id=row.id,
+            subagent_id=row.subagent_id,
+            status=row.status if dispatched else "failed",
+            phase=row.phase,
+            dispatched=dispatched,
+            message="" if dispatched else "任务队列不可用，优化未开始，请稍后重试",
+        )
+    finally:
+        await session.close()
+
+
+@router.get("/rsi/optimizations", response_model=list[OptimizationDetailResponse])
+async def list_harness_optimizations(
+    limit: int = Query(default=10, ge=1, le=50),
+    context: WorkspaceContext = Depends(require_platform_operator),
+):
+    session = session_factory.create_session()
+    try:
+        rows = await optimization_service.list_optimizations(
+            session, context.workspace_id, limit=limit
+        )
+        return [OptimizationDetailResponse.model_validate(row) for row in rows]
+    finally:
+        await session.close()
+
+
+@router.get("/rsi/optimizations/{optimization_id}", response_model=OptimizationDetailResponse)
+async def get_harness_optimization(
+    optimization_id: str,
+    context: WorkspaceContext = Depends(require_platform_operator),
+):
+    """面板唯一轮询入口：阶段、进度、结论与可采纳候选一次返回。"""
+    session = session_factory.create_session()
+    try:
+        try:
+            row = await optimization_service.get_optimization(
+                session, context.workspace_id, optimization_id
+            )
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        detail = await optimization_service.build_detail(session, row)
+        return OptimizationDetailResponse.model_validate(detail)
     finally:
         await session.close()
 

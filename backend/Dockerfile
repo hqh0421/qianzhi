@@ -2,8 +2,11 @@ FROM python:3.12-slim-bookworm AS base
 
 WORKDIR /app
 
-# 使用腾讯云 Debian 镜像加速
-RUN sed -i 's|deb.debian.org|mirrors.tencent.com|g' /etc/apt/sources.list.d/debian.sources
+# 使用腾讯云 Debian 镜像加速（必须走 HTTPS：HTTP 会被 302 到 HTTPS，
+# apt 不跟随重定向时会收到空响应并报 Clearsigned file isn't valid / NOSPLIT）
+RUN sed -i -e 's|deb.debian.org|mirrors.tencent.com|g' \
+    -e 's|http://mirrors.tencent.com|https://mirrors.tencent.com|g' \
+    /etc/apt/sources.list.d/debian.sources
 
 # 安装系统依赖
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -46,8 +49,15 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,id=qianzhi-backend-uv,target=/root/.cache/uv \
     UV_DEFAULT_INDEX=https://mirrors.tencent.com/pypi/simple uv sync --frozen --no-dev
 
-# 复制应用代码
+# 复制应用代码（含 Alembic 迁移脚本，.dockerignore 不得排除 migrations/）
 COPY . .
+
+# 发布镜像自带迁移脚本是部署硬前提：deploy-v2-remote.sh 与 compose 的
+# migrations 服务都在容器内跑 alembic upgrade head。构建期直接断言，
+# 避免 .dockerignore 被误改后「镜像能构建、线上迁移静默失败」。
+RUN set -eu; \
+    test -f /app/alembic.ini || { echo "FATAL: /app/alembic.ini missing in production image" >&2; exit 1; }; \
+    test -f /app/migrations/env.py || { echo "FATAL: /app/migrations missing in production image" >&2; exit 1; }
 
 # 非 root 运行用户(uid 10000)需要可写的日志目录,否则启动时
 # setup_logging() 创建 /app/logs 会因权限不足而崩溃
@@ -67,5 +77,6 @@ EXPOSE 8000
 
 USER 10000:10000
 
-# 生产环境通过 db 的 docker-entrypoint-initdb.d 初始化数据库，无需启动时迁移。
+# 数据库 schema 唯一来源是 Alembic：首次部署由 compose 的 migrations 一次性服务执行，
+# 更新部署由 scripts/deploy-v2-remote.sh 在 backend 容器内执行；本镜像不自动迁移。
 CMD ["gunicorn", "app.main:app", "-w", "4", "-k", "uvicorn.workers.UvicornWorker", "-b", "0.0.0.0:8000"]

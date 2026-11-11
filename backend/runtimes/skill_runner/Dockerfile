@@ -7,8 +7,10 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# 使用阿里云 Debian 镜像加速
-RUN sed -i 's|deb.debian.org|mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources
+# 使用阿里云 Debian 镜像加速（必须走 HTTPS，原因同 backend/Dockerfile）
+RUN sed -i -e 's|deb.debian.org|mirrors.aliyun.com|g' \
+    -e 's|http://mirrors.aliyun.com|https://mirrors.aliyun.com|g' \
+    /etc/apt/sources.list.d/debian.sources
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libcairo2 \

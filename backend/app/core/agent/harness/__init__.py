@@ -11,7 +11,7 @@ __all__ = [
     "AgentDefinition",
     "AgentExecutionContext",
     "create_agent_from_definition",
-    "create_langgraph_agent",
+    "create_native_agent",
     "AgentMiddleware",
     "BackendProtocol",
     "CompiledSubAgent",
@@ -27,13 +27,13 @@ __all__ = [
 
 def __getattr__(name):
     # Native dependencies are optional; importing the legacy SDK must continue to work.
-    if name == "create_langgraph_agent":
-        from app.core.agent.harness.langgraph import create_langgraph_agent
+    if name == "create_native_agent":
+        from app.core.agent.harness.graph_builder import create_native_agent
 
-        globals()[name] = create_langgraph_agent
-        return create_langgraph_agent
+        globals()[name] = create_native_agent
+        return create_native_agent
     if name in {"NativeSubAgentSpec", "build_native_subagent_specs"}:
-        from app.core.agent.framework.langchain_subagents import NativeSubAgentSpec, build_native_subagent_specs
+        from app.core.agent.framework.native_subagents import NativeSubAgentSpec, build_native_subagent_specs
 
         globals().update(
             NativeSubAgentSpec=NativeSubAgentSpec,

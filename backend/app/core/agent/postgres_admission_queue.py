@@ -13,7 +13,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 
-from app.core.agent.framework.langchain_tools import digest
+from app.core.agent.framework.host_tools import digest
 
 
 class AdmissionTicketConflictError(RuntimeError):

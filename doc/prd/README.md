@@ -19,7 +19,7 @@
 | :--- | :--- | :--- | :--- |
 | 用户与工作区 | [V2 用户与工作区](v2/01-user-workspace.md) | [用户与权限](../tech/platform/USER_MANAGEMENT_REFERENCE.md) | [用户管理进度](../progress/USER_MANAGEMENT_PROGRESS.md) |
 | Agent Core 与 Profile | [V2 总规划](v2/README.md#3-v2-产品架构) | [Agent 总体架构](../tech/agent/AGENT_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
-| Agent 高码与工具链 | [高码开发](v2/09-agent-code-development.md) | [Agent Harness](../tech/agent/AGENT_HARNESS_ARCHITECTURE.md) | [LangChain 对齐进度](../progress/AGENT_LANGCHAIN_ALIGNMENT_PROGRESS.md) |
+| Agent 高码与工具链 | [高码开发](v2/09-agent-code-development.md) | [Agent Harness](../tech/agent/AGENT_HARNESS_ARCHITECTURE.md) | [LangChain 对齐进度](../progress/AGENT_UPSTREAM_ALIGNMENT_PROGRESS.md) |
 | Agent 模型职责与验收 | [职责模型](v2/14-agent-model-policy-and-acceptance.md) | [Agent 总体架构](../tech/agent/AGENT_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 会话与附件体验 | [附件体验](v2/13-conversation-attachment-experience.md) | [会话系统](../tech/agent/CONVERSATION_SYSTEM.md) | [附件专项](../progress/AGENT_ATTACHMENT_QA_OPTIMIZATION_PROGRESS.md) |
 | 工作流 | [工作流生产化](v2/03-workflow-production.md) | [工作流执行引擎](../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) | [工作流进度](../progress/WORKFLOW_PRODUCTION_PROGRESS.md) |

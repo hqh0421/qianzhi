@@ -67,6 +67,8 @@ SKIP_REASON_CANCELLED = "cancelled"
 MAX_CASES_PER_EXPERIMENT = 200
 MAX_CANDIDATES_PER_EXPERIMENT = 6
 MAX_BUDGET_TOKENS = 20_000_000
+# 一键优化的默认总预算（基线 + 候选两阶段合计），客户不显式指定时生效
+DEFAULT_BUDGET_TOKENS = 200_000
 
 
 class ExperimentStateError(ValueError):

@@ -110,10 +110,10 @@ class SubagentCaseExecutor:
             )
         except Exception as exc:  # noqa: BLE001 - 单条 run 失败不能拖垮整个实验
             logger.warning(
-                "harness_rsi.run_execution_failed",
-                case_id=request.case_id,
-                variant=request.subagent_id,
-                error=str(exc)[:200],
+                "harness_rsi.run_execution_failed case=%s variant=%s error=%s",
+                request.case_id,
+                request.subagent_id,
+                str(exc)[:200],
             )
             return RunOutcome(ok=False, error_code="executor_error", error_message=str(exc)[:500])
 
