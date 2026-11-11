@@ -142,4 +142,6 @@ Phase 0 (边界层) ✅
 * **Phase 2 可与 Phase 1a 并行**：快照存的是消息「值」而不是消息「类」，序列化到 JSON 即可，不依赖消息类型归属。
 * **Phase 3 与 Phase 4 不可并行**：恢复语义嵌在循环的每一步边界里，循环没定，挂起点就没有锚。
 
+**Phase 3 的前置条件（2026-11-11 调研后补充）**：先统一钩子协议。现在 `framework.middleware.AgentMiddleware`（字典式）与 `hooks.GraphMiddleware`（图内）是两套基类，同一个能力只能长在其中一边——这正是 `ContextMiddleware` / `PatchToolCallsMiddleware` / `FilesystemMiddleware` 三个文件写好了却**从未被实例化**的原因。钩子协议不定，自研循环的插入点就定不下来，后面还得搬一次。详见 [Harness 对标调研](../../research/agent-harness-benchmark-2026-11-11.md)。
+
 **每一步都可以单独发版、单独回滚**——这正是 Phase 0 立边界的意义：回滚只需要改边界层一个文件，不需要回退整仓。Phase 1a 更是把「回滚」压缩到一个模块：`wire.py` 换回上游转换器即可，其余代码零改动。
