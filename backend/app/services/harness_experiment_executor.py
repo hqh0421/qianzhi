@@ -136,7 +136,7 @@ class SubagentCaseExecutor:
         ).selected
         try:
             spec = build_native_subagent_specs([effective], registry)[0]
-            graph: tuple[Any, ...] = ()
+            extra_middleware: tuple[Any, ...] = ()
             if strategy == "plan_and_execute":
                 # Native 的计划模式要求 write_todos 在工具清单里，且必须挂一个
                 # required-plan 中间件；两者都是 fail-closed 契约的一部分。
@@ -151,9 +151,9 @@ class SubagentCaseExecutor:
                         }
                     ),
                 )
-                graph = (RequiredPlanMiddleware(),)
+                extra_middleware = (RequiredPlanMiddleware(),)
             # 与生产同一个装配点：实验跑的就是线上那套栈，顺序不可能分叉。
-            middleware = build_harness_stack(
+            stack = build_harness_stack(
                 hooks=(
                     PatchToolCallsMiddleware(),
                     ContextMiddleware(max_tool_chars=settings.agent_harness_tool_result_max_chars),
@@ -165,15 +165,16 @@ class SubagentCaseExecutor:
                         )
                     ),
                 ),
-                graph=graph,
+                middleware=extra_middleware,
             )
             runtime = create_native_agent(
                 spec.definition,
                 model_config=model_config,
                 tools=spec.tools,
-                middleware=middleware,
+                middleware=stack.middleware,
+                hooks=stack.hooks,
                 checkpointer=InMemoryCheckpointStore(),
-                revision=f"harness-rsi-executor-v1:{strategy}",
+                revision=f"harness-rsi-executor-v2:{strategy}",
             )
             context = AgentExecutionContext(
                 workspace_id=request.workspace_id,

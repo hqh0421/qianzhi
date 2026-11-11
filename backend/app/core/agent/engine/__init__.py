@@ -2,61 +2,49 @@
 
 为什么要有这一层
 ----------------
-Native 链路（``graph_runtime`` + ``framework/*``）目前把执行内核外包给 LangGraph：
-图的调度、checkpoint、interrupt/resume、middleware 钩子都由上游决定。上游的
-版本节奏、序列化格式、恢复语义一旦变动，我们的运行时行为就跟着变；而这些恰恰
-是平台最不该交出去的三件事（前缀缓存字节序、副作用幂等、审批挂起语义）。
+Native 链路（``graph_runtime`` + ``framework/*``）过去把执行内核整体外包给
+LangGraph：图的调度、checkpoint、interrupt/resume、middleware 钩子都由上游决定。
+上游的版本节奏、序列化格式、恢复语义一旦变动，我们的运行时行为就跟着变；而这些
+恰恰是平台最不该交出去的三件事（前缀缓存字节序、副作用幂等、审批挂起语义）。
 
 目标不是「换一个框架」，而是把内核收回来自己实现。所以这里的每个模块都按
 **未来要重写的那一块**切分，而不是按上游的包结构切分：
 
 * ``wire`` —— 报文序列化。**已自研**，由金标准测试锁定字节。
-* ``model`` —— 模型基类与流式结果类型。仍用上游，Phase 1b。
-* ``messages`` —— 消息类型（不含序列化）。仍用上游，Phase 3。
-* ``tools`` —— 宿主工具基类。仍用上游，Phase 3。
+* ``hooks`` —— 规范钩子协议（报文视图 + 补丁）。**已自研**，零上游依赖。
+* ``middleware`` —— 循环内中间件协议（请求窄化、after_model、状态改写）。**已自研**。
+* ``tools`` —— 宿主工具对象与调用约定。**已自研**。
+* ``loop`` —— 执行循环。**已自研**：控制流、钩子顺序、工具派发、状态回写都是
+  我们的；仍借上游做图调度，因为 checkpoint 与 interrupt 还没收回。
+* ``messages`` —— 消息类型。仍用上游，**且必须在 Phase 2 之后**才能换：上游
+  checkpointer 用 msgpack + 类型白名单序列化消息，先换类型等于同时接管序列化。
+* ``model`` —— 模型基类。仍用上游，Phase 1b。
 * ``checkpoint`` —— 快照存储。仍用上游，Phase 2。
-* ``loop`` —— 执行循环与图状态。仍用上游，Phase 3。
-* ``hooks`` —— 图内钩子协议。仍用上游，Phase 3。
 * ``suspend`` —— 挂起与恢复。仍用上游，Phase 4。
 
-替换顺序上有一条实测结论与最初设想不同：**消息类型不能先于执行循环换掉**。
-``create_agent`` 与中间件的接口就是这些类型，先换类型等于同时改接口与实现，
-出问题无法定位。所以消息类型与 ``tools`` 一起挪到 Phase 3，Phase 1 只做
-「报文格式归我们」——那是真正决定字节、也真正脆弱的部分。
+一条实测结论与最初设想不同：**消息类型不能先于执行循环换掉**，而执行循环又不能
+先于 checkpoint 换掉。真实依赖链是 ``message types ← checkpoint ← loop「完全独立」``。
+所以 Phase 3 只能把循环的**决策权**收回来，把**持久化宿主**留给 Phase 2。
 
 纪律
 ----
 1. ``app/`` 下除本包外**禁止**直接 import ``langchain*`` / ``langgraph*``，
    由 ``tests/test_agent_engine_boundary.py`` 静态扫描守住。
-2. 本包只做「改名字 + 收口」，不改行为：Phase 0 结束后测试数量与结果必须与改造
-   前逐条一致。任何语义调整都必须在对应阶段单独做，单独验证。
-3. 本包对外暴露的是**我们自己的词汇**。``GraphCommand`` / ``request_approval`` /
-   ``build_agent_loop`` 这些名字不绑定任何上游概念，Phase 3 换实现时调用方无需改动。
-
-风险最大的两处，按此顺序推进
-----------------------------
-* ``suspend.request_approval``：LangGraph 的 ``interrupt`` 依赖「节点重放」——
-  挂起时抛异常回滚到节点开头，恢复时把整段函数重跑一遍。我们自己的实现必须证明
-  重放安全（审批发生在副作用账本落库**之前**，所以重放不会重复扣费/重复下单）。
-* ``loop.build_agent_loop``：ReAct 循环是我们唯一真正需要的图能力，其余都是
-  持久化与事件。自研内核只需要「模型 → 工具 → 观察」三段，不必引入通用状态机。
+2. 本包对外暴露的是**我们自己的词汇**：``LoopRequest`` / ``Middleware`` /
+   ``ToolScope`` / ``ModelOutcome`` / ``build_agent_loop``。上游概念（``ModelRequest``、
+   ``Command``、``ToolRuntime``、``AgentMiddleware``）不得出现在本包之外。
 """
 
 from app.core.agent.engine.checkpoint import InMemoryCheckpointStore, PostgresCheckpointStore
 from app.core.agent.engine.hooks import (
-    ExtendedModelResponse,
-    GraphMiddleware,
+    INSERTABLE_ROLES,
     HarnessHook,
     HookPatch,
     ModelCall,
-    ModelRequest,
-    ModelResponse,
-    PlanMiddleware,
-    PlanState,
-    ToolScope,
+    apply_hooks,
     apply_patch,
 )
-from app.core.agent.engine.loop import GraphCommand, LoopState, build_agent_loop
+from app.core.agent.engine.loop import AgentLoop, GraphCommand, LoopState, build_agent_loop
 from app.core.agent.engine.messages import (
     AIMessage,
     AIMessageChunk,
@@ -67,39 +55,52 @@ from app.core.agent.engine.messages import (
     to_openai_messages,
     to_openai_tool,
 )
+from app.core.agent.engine.middleware import (
+    LoopRequest,
+    Middleware,
+    ModelOutcome,
+    StateUpdate,
+    ToolScope,
+    build_model_chain,
+    collect_after_model,
+    collect_tools,
+)
 from app.core.agent.engine.model import ChatGeneration, ChatGenerationChunk, ChatModelBase, ChatResult
 from app.core.agent.engine.suspend import execution_identity, request_approval
-from app.core.agent.engine.tools import CallId, HostTool
+from app.core.agent.engine.tools import HostTool
 
 __all__ = [
     "AIMessage",
     "AIMessageChunk",
+    "AgentLoop",
     "BaseMessage",
-    "CallId",
     "ChatGeneration",
     "ChatGenerationChunk",
     "ChatModelBase",
     "ChatResult",
-    "ExtendedModelResponse",
     "GraphCommand",
-    "GraphMiddleware",
     "HarnessHook",
     "HookPatch",
     "HostTool",
-    "InMemoryCheckpointStore",
     "HumanMessage",
+    "INSERTABLE_ROLES",
+    "InMemoryCheckpointStore",
+    "LoopRequest",
     "LoopState",
+    "Middleware",
     "ModelCall",
-    "ModelRequest",
-    "ModelResponse",
-    "PlanMiddleware",
-    "PlanState",
+    "ModelOutcome",
     "PostgresCheckpointStore",
+    "StateUpdate",
     "SystemMessage",
     "ToolMessage",
     "ToolScope",
+    "apply_hooks",
     "apply_patch",
     "build_agent_loop",
+    "build_model_chain",
+    "collect_after_model",
+    "collect_tools",
     "execution_identity",
     "request_approval",
     "to_openai_messages",

@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from langchain.agents.middleware.types import ExtendedModelResponse
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
+from app.core.agent.engine import ModelOutcome
 from app.core.agent.framework.contracts import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.host_tools import HostInvocation, host_invocation
 from app.core.agent.graph_runtime import HostModelBoundary
@@ -60,8 +60,8 @@ class TestNormalCall:
             return AIMessage(content="done")
 
         result = await HostModelBoundary().awrap_model_call(_Request([HumanMessage(content="hi")]), handler)
-        assert isinstance(result, ExtendedModelResponse)
-        assert result.model_response.content == "done"
+        assert isinstance(result, ModelOutcome)
+        assert result.message.content == "done"
         assert host.run_model_calls == 1
         assert host.model_calls == 1
         # 未到软限时不得往消息里塞提示
@@ -112,9 +112,9 @@ class TestHardLimit:
 
         result = await HostModelBoundary().awrap_model_call(_Request([HumanMessage(content="hi")]), handler)
         assert not called, "预算耗尽后不得再调用模型"
-        assert isinstance(result, AIMessage)
-        assert "未完整完成" in result.content
-        assert not result.tool_calls, "必须无工具调用，图才会按模型主动结束收尾"
+        assert isinstance(result, ModelOutcome)
+        assert "未完整完成" in result.message.content
+        assert not result.message.tool_calls, "必须无工具调用，图才会按模型主动结束收尾"
         assert host.run_model_calls == 4
 
     async def test_emits_stop_reason(self, bind_host):
@@ -137,7 +137,7 @@ class TestCrossTurn:
             return AIMessage(content="ok")
 
         result = await HostModelBoundary().awrap_model_call(_Request([HumanMessage(content="hi")]), handler)
-        assert isinstance(result, ExtendedModelResponse)
+        assert isinstance(result, ModelOutcome)
         assert host.run_model_calls == 1
         assert host.model_calls == 100, "累计值仍要递增，用于展示与配额"
 

@@ -9,12 +9,12 @@ import json
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Annotated, Any
+from typing import Any
 
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, create_model
 
 from app.core.agent.abort import AbortError
-from app.core.agent.engine import CallId, HostTool, execution_identity, request_approval
+from app.core.agent.engine import HostTool, execution_identity, request_approval
 from app.core.agent.framework.contracts import AgentDefinition, AgentExecutionContext, NativeAgentEvent
 from app.core.agent.tool_safety import requires_confirmation
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
@@ -86,18 +86,6 @@ class HostInvocation:
 host_invocation: ContextVar[HostInvocation | None] = ContextVar("host_tool_invocation", default=None)
 
 
-class HostStructuredTool(HostTool):
-    """StructuredTool that can expose an exact host-owned JSON Schema."""
-
-    model_schema_override: dict[str, Any] | None = Field(default=None, exclude=True)
-
-    @property
-    def tool_call_schema(self):
-        if self.model_schema_override is None:
-            return super().tool_call_schema
-        return {**deepcopy(self.model_schema_override), "description": self.description}
-
-
 def get_host() -> HostInvocation:
     host = host_invocation.get()
     if host is None:
@@ -153,22 +141,19 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
         )
     if definition.input_schema_override is None and input_model.model_config.get("extra") == "allow":
         raise ValueError("Tool inputs must not allow arbitrary extra fields")
-    args_schema = create_model(
-        f"{definition.input_model.__name__}WithCallId",
-        __base__=input_model,
-        qianzhi_call_id=(Annotated[str, CallId], ...),
-    )
 
-    async def execute(qianzhi_call_id: Annotated[str, CallId], **kwargs):
+    async def execute(payload: dict[str, Any], scope) -> Any:
+        """工具执行入口。调用 ID 由内核经 ``scope`` 注入，模型不可见、不可伪造。"""
+        qianzhi_call_id = scope.tool_call_id
         host = get_host()
         if definition.name not in host.definition.tools:
             raise PermissionError(f"Tool outside definition scope: {definition.name}")
         rules = [p.effect for p in host.definition.permissions if p.tool in (definition.name, "*")]
         if "deny" in rules:
             raise PermissionError(f"Tool denied: {definition.name}")
-        if RESERVED & kwargs.keys():
+        if RESERVED & payload.keys():
             raise PermissionError("Model arguments contain host-reserved fields")
-        arguments = definition.input_model.model_validate(kwargs).model_dump(mode="json")
+        arguments = definition.input_model.model_validate(payload).model_dump(mode="json")
         if "require_approval" in rules or requires_confirmation(
             definition.name,
             arguments,
@@ -261,10 +246,14 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
                 operation,
             )
 
-    return HostStructuredTool(
+    return HostTool(
         name=definition.name,
         description=definition.description,
-        args_schema=args_schema,
+        # 模型可见的 schema 只有入参本身。调用 ID 曾经以 ``InjectedToolCallId``
+        # 混进 args_schema，结果是线上报文里多出一个必填的 ``qianzhi_call_id``
+        # 参数：模型会看到它、试图编造它，而真实值由内核覆写——白占前缀 token，
+        # 还把模型注意力引到无意义的字段上。
+        args_schema=input_model,
         coroutine=execute,
         model_schema_override=model_schema_override,
     )

@@ -11,10 +11,11 @@ from weakref import WeakValueDictionary
 from app.core.agent.abort import AbortError
 from app.core.agent.engine import (
     AIMessage,
-    ExtendedModelResponse,
     GraphCommand,
-    GraphMiddleware,
+    LoopRequest,
     LoopState,
+    Middleware,
+    ModelOutcome,
     SystemMessage,
     build_agent_loop,
 )
@@ -38,7 +39,7 @@ class BoundAgentState(LoopState):
     qianzhi_model_calls: int
 
 
-class HostModelBoundary(GraphMiddleware):
+class HostModelBoundary(Middleware):
     """模型调用的唯一入口：预算判定、软限提示、硬限优雅收尾。
 
     三条纪律：
@@ -48,10 +49,12 @@ class HostModelBoundary(GraphMiddleware):
       动开头会让整个会话的缓存全部失效；
     - 硬限不抛异常。抛异常会带走整个 run 的消息历史与已完成的工具结果，调用方
       拿到的是一个异常而不是「做了一半的答案」。这里返回一条无 tool_calls 的
-      AIMessage，图按「模型主动结束」收尾，state 完整保留。
+      AIMessage，循环按「模型主动结束」收尾，state 完整保留。
     """
 
-    async def awrap_model_call(self, request, handler):
+    name = "host_model_boundary"
+
+    async def awrap_model_call(self, request: LoopRequest, handler):
         host = get_host()
         if host.persistence_lease is not None:
             await host.persistence_lease.check_owned()
@@ -69,7 +72,7 @@ class HostModelBoundary(GraphMiddleware):
                     "budget": budget.total,
                 },
             )
-            return AIMessage(content=budget_exhausted_notice(progress))
+            return ModelOutcome(message=AIMessage(content=budget_exhausted_notice(progress)))
         if progress.should_wrap_up and not host.budget_nudged:
             host.budget_nudged = True
             request = request.override(
@@ -91,10 +94,8 @@ class HostModelBoundary(GraphMiddleware):
             await host.emit("model", "completed", status, detail={"attempt": host.run_model_calls})
             raise
         await host.emit("model", "completed", "succeeded", detail={"attempt": host.run_model_calls})
-        return ExtendedModelResponse(
-            model_response=result,
-            command=GraphCommand(update={"qianzhi_model_calls": host.model_calls}),
-        )
+        message = result.message if isinstance(result, ModelOutcome) else result
+        return ModelOutcome(message=message, state={"qianzhi_model_calls": host.model_calls})
 
 
 def _cache_detail(state: dict) -> dict:
@@ -149,6 +150,7 @@ class GraphRuntime:
         middleware,
         revision,
         tool_fingerprint,
+        hooks=(),
         persistence=None,
         resource_budget=None,
     ):
@@ -161,6 +163,7 @@ class GraphRuntime:
             tools=tools,
             system_prompt=definition.system_prompt or None,
             middleware=[*middleware, HostModelBoundary()],
+            hooks=hooks,
             state_schema=BoundAgentState,
             checkpointer=checkpointer,
         )

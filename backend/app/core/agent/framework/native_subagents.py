@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import Annotated, Sequence
+from typing import Any
 
-from pydantic import BaseModel, Field, create_model
+from pydantic import BaseModel, Field
 
 from app.core.agent.abort import AbortError
-from app.core.agent.engine import CallId, HostTool, request_approval
+from app.core.agent.engine import HostTool, request_approval
 from app.core.agent.framework.contracts import AgentDefinition
 from app.core.agent.framework.host_tools import digest, get_host
 from app.core.agent.subagent import SubAgentDefinition
@@ -82,14 +83,14 @@ def _child_error_summary(exc: BaseException) -> str:
 
 def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> HostTool:
     """Expose one isolated Native subagent as a supervisor-owned tool."""
-    schema = create_model(
-        f"{spec.definition.name.title().replace('_', '')}TaskWithCallId",
-        __base__=NativeSubAgentInput,
-        qianzhi_call_id=(Annotated[str, CallId], ...),
-    )
 
-    async def execute(task: str, qianzhi_call_id: Annotated[str, CallId]):
+    async def execute(payload: dict[str, Any], scope) -> str:
+        qianzhi_call_id = scope.tool_call_id
         host = get_host()
+        task = str(payload.get("task") or "")
+        # 入参契约与 schema 同源：少一个必填字段应该在进入子代理之前就失败，
+        # 而不是让子代理拿着空任务跑一轮。
+        task = NativeSubAgentInput(task=task).task
         if spec.definition.name not in host.definition.tools:
             raise PermissionError(f"Subagent outside definition scope: {spec.definition.name}")
         child_context = replace(
@@ -202,6 +203,6 @@ def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> HostTool:
     return HostTool(
         name=spec.definition.name,
         description=spec.description,
-        args_schema=schema,
+        args_schema=NativeSubAgentInput,
         coroutine=execute,
     )

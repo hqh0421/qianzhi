@@ -153,6 +153,7 @@ def patched(monkeypatch):
         seen["runtime"] = runtime
         seen["definition"] = definition
         seen["middleware"] = kwargs.get("middleware")
+        seen["hooks"] = kwargs.get("hooks")
         seen["checkpointer"] = kwargs.get("checkpointer")
         return runtime
 
@@ -263,9 +264,9 @@ class TestStrategyIsHonoured:
             getattr(item, "qianzhi_required_plan", False) for item in patched["middleware"]
         )
         # 与生产同一个装配点：即便没有计划契约，上下文与悬空调用修复两层也在。
-        layers = [
-            getattr(hook, "harness_layer", "")
-            for item in patched["middleware"]
-            for hook in getattr(item, "hooks", ())
+        # Phase 3 之后钩子不再包在中间件里，装配点直接交出两条有序通道。
+        assert [hook.harness_layer for hook in patched["hooks"]] == [
+            "repair",
+            "context",
+            "summarization",
         ]
-        assert layers == ["repair", "context", "summarization"]

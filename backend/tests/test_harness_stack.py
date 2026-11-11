@@ -12,12 +12,11 @@ from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
-from app.core.agent.engine import HookPatch, ModelCall, apply_patch
+from app.core.agent.engine import HookPatch, LoopRequest, ModelCall, apply_hooks, apply_patch
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.deferred_tools import DeferredToolMiddleware
 from app.core.agent.framework.required_plan import RequiredPlanMiddleware
 from app.core.agent.harness import create_native_agent
-from app.core.agent.harness.graph_hooks import HookMiddleware
 from app.core.agent.harness.middleware import (
     ContextMiddleware,
     PatchToolCallsMiddleware,
@@ -92,16 +91,8 @@ def test_hooks_run_in_order_and_later_hooks_see_earlier_result():
             seen.append(len(call.messages))
             return HookPatch(inserts=((len(call.messages), {"role": "user", "content": "x"}),))
 
-    middleware = HookMiddleware((Grow(), Grow()))
-
-    async def handler(patched):
-        return patched
-
-    result = asyncio.run(
-        middleware.awrap_model_call(
-            _FakeRequest(messages=[{"role": "user", "content": "hi"}], tools=[]), handler
-        )
-    )
+    request = LoopRequest(messages=({"role": "user", "content": "hi"},))
+    result = apply_hooks(request, (Grow(), Grow()))
     # 后一个钩子看到的是前一个改完之后的列表，补丁下标永远相对于「当前」。
     assert seen == [1, 2]
     assert len(result.messages) == 3
@@ -113,12 +104,14 @@ def test_hooks_run_in_order_and_later_hooks_see_earlier_result():
 def test_stack_orders_layers_regardless_of_input_order():
     stack = build_harness_stack(
         hooks=(ContextMiddleware(), PatchToolCallsMiddleware()),
-        graph=(DeferredToolMiddleware(upfront_names=("a",), deferred_names=("b",)),),
+        middleware=(DeferredToolMiddleware(upfront_names=("a",), deferred_names=("b",)),),
     )
+    # 层序是 repair → structure → context：修复悬空调用最先，结构层居中，
+    # 上下文层在后。钩子与中间件交错输出，顺序就是真实执行顺序。
     assert describe_stack(stack) == [
-        "HookMiddleware(patch_tool_calls)",
+        "hook:patch_tool_calls",
         "DeferredToolMiddleware",
-        "HookMiddleware(context)",
+        "hook:context",
     ]
 
 
@@ -138,7 +131,7 @@ def test_stack_rejects_unknown_layer_and_duplicates():
 
 def test_plan_contract_sits_in_the_structure_layer():
     assert "structure" in LAYER_ORDER
-    stack = build_harness_stack(graph=(RequiredPlanMiddleware(),))
+    stack = build_harness_stack(middleware=(RequiredPlanMiddleware(),))
     assert describe_stack(stack) == ["RequiredPlanMiddleware"]
 
 
@@ -252,7 +245,7 @@ class RecordingModel(BaseChatModel):
         )
 
 
-def _agent(model, middleware, *, tool_names=("web_search",), summary="ok"):
+def _agent(model, stack, *, tool_names=("web_search",), summary="ok"):
     executions: list = []
 
     async def search(payload, session):
@@ -275,7 +268,8 @@ def _agent(model, middleware, *, tool_names=("web_search",), summary="ok"):
         tools=[definition_tool],
         checkpointer=InMemorySaver(),
         revision="harness-stack-test-v1",
-        middleware=middleware,
+        middleware=stack.middleware,
+        hooks=stack.hooks,
     )
     return runtime, executions
 
@@ -284,7 +278,7 @@ def _context():
     return AgentExecutionContext(workspace_id="w", conversation_id="c", actor_user_id="u", session=object())
 
 
-def test_hook_middleware_keeps_usage_metadata_when_replacing_content():
+def test_hooks_keep_usage_metadata_when_replacing_content():
     """换 content 不许重建消息：一重建就丢计费元数据，缓存命中率随之归零。"""
 
     class Rewrite:
@@ -298,12 +292,7 @@ def test_hook_middleware_keeps_usage_metadata_when_replacing_content():
         content="y" * 50,
         usage_metadata={"input_tokens": 10, "output_tokens": 2, "total_tokens": 12},
     )
-    middleware = HookMiddleware((Rewrite(),))
-
-    async def handler(patched):
-        return patched
-
-    patched = asyncio.run(middleware.awrap_model_call(_FakeRequest(messages=[message], tools=[]), handler))
+    patched = apply_hooks(LoopRequest(messages=(message,)), (Rewrite(),))
     assert patched.messages[0].content == "short"
     assert patched.messages[0].usage_metadata == {
         "input_tokens": 10,
@@ -349,13 +338,3 @@ def test_compaction_runs_inside_the_real_graph_and_keeps_tool_pairs_whole():
     assert answered and answered == called
 
 
-class _FakeRequest:
-    """最小 ModelRequest 替身：只实现适配层真正用到的三个成员。"""
-
-    def __init__(self, *, messages, tools):
-        self.messages = list(messages)
-        self.tools = list(tools)
-
-    def override(self, **kwargs):
-        clone = _FakeRequest(messages=kwargs.get("messages", self.messages), tools=self.tools)
-        return clone

@@ -18,6 +18,7 @@ def create_native_agent(
     checkpointer,
     revision: str,
     middleware=(),
+    hooks=(),
     persistence=None,
     subagents: tuple[NativeSubAgentSpec, ...] = (),
     resource_budget=None,
@@ -26,6 +27,8 @@ def create_native_agent(
 
     ``revision`` must change when host code, model configuration or middleware changes.
     Middleware is trusted Python code; tools contributed by it must be registered here.
+    ``hooks`` are pure wire-level patches: they cannot change state or tool visibility,
+    so they never participate in the revision fingerprint.
     """
     if not revision or checkpointer is None:
         raise ValueError("Explicit host revision and checkpointer are required")
@@ -96,6 +99,7 @@ def create_native_agent(
         ],
         checkpointer=checkpointer,
         middleware=middleware,
+        hooks=hooks,
         revision=revision,
         persistence=persistence,
         resource_budget=resource_budget,

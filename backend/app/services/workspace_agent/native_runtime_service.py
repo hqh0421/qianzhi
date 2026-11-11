@@ -164,7 +164,7 @@ async def run_native_workspace_agent(
                 )
             ),
         ),
-        graph=(
+        middleware=(
             *((RequiredPlanMiddleware(),) if execution_strategy == "plan_and_execute" else ()),
             DeferredToolMiddleware(upfront_names=upfront_names, deferred_names=deferred_names),
         ),
@@ -180,10 +180,11 @@ async def run_native_workspace_agent(
         tools=direct_tools,
         subagents=specs,
         resource_budget=resource_budget,
-        middleware=stack,
+        middleware=stack.middleware,
+        hooks=stack.hooks,
         checkpointer=persistence.checkpointer,
         persistence=persistence,
-        revision="workspace-supervisor-native-v4",
+        revision="workspace-supervisor-native-v5",
     )
     await release_transaction_before_external_wait(session)
     context = AgentExecutionContext(
@@ -210,7 +211,9 @@ async def run_native_workspace_agent(
         except RuntimeError as exc:
             if _BUDGET_EXHAUSTED_MARK not in str(exc):
                 raise
-            logger.warning("Native workspace agent budget exhausted on approval resume: conversation=%s", conversation_id)
+            logger.warning(
+                "Native workspace agent budget exhausted on approval resume: conversation=%s", conversation_id
+            )
             return _budget_exhausted_response(model=model_config.model)
     else:
         try:

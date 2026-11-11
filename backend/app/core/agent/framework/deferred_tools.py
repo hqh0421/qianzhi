@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 
-from app.core.agent.engine import GraphMiddleware
+from app.core.agent.engine import Middleware
 
 
-class DeferredToolMiddleware(GraphMiddleware):
+class DeferredToolMiddleware(Middleware):
     """Expose only upfront tools until load_tool_detail records exact names."""
 
+    name = "deferred_tools"
     #: Harness 装配层（见 ``harness.stack.LAYER_ORDER``）：决定模型这一轮看得见
     #: 哪些工具，属于结构层。
     harness_layer = "structure"

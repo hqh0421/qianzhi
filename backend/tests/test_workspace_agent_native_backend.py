@@ -190,6 +190,7 @@ def test_native_workspace_backend_builds_fixed_profile_and_public_response(monke
         captured["persistence"] = kwargs["persistence"]
         captured["tools"] = kwargs["tools"]
         captured["middleware"] = kwargs["middleware"]
+        captured["hooks"] = kwargs["hooks"]
         return FakeRuntime()
 
     async def release(_session):
@@ -257,18 +258,18 @@ def test_native_workspace_backend_builds_fixed_profile_and_public_response(monke
         "external_action",
     ]
     # 装配顺序即语义顺序：先修历史，再定结构，最后压缩内容。
+    # 钩子与中间件分两条通道，但顺序仍然由同一个装配点按层排出。
     stack = captured["middleware"]
     assert [type(item).__name__ for item in stack] == [
-        "HookMiddleware",
         "RequiredPlanMiddleware",
         "DeferredToolMiddleware",
-        "HookMiddleware",
-        "HookMiddleware",
     ]
-    assert [hook.name for hook in stack[0].hooks] == ["patch_tool_calls"]
-    assert stack[1].qianzhi_required_plan is True
-    assert [hook.name for hook in stack[3].hooks] == ["context"]
-    assert [hook.name for hook in stack[4].hooks] == ["summarization"]
+    assert stack[0].qianzhi_required_plan is True
+    assert [hook.name for hook in captured["hooks"]] == [
+        "patch_tool_calls",
+        "context",
+        "summarization",
+    ]
     assert captured["messages"][-1] == {"role": "user", "content": "new task"}
     assert captured["context"].session is None
     assert captured["context"].session_factory is not None

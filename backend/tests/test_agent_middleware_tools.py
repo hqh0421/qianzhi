@@ -1,14 +1,53 @@
+"""中间件自带工具的契约：必须在定义里声明、必须能持久化状态、指纹变化必须失效。
+
+以前这个文件用的是上游 ``TodoListMiddleware``，顺带证明了「任意上游 middleware 都能
+挂进 Native 链路」。Phase 3 把循环收回自研之后，那条能力**有意**取消了：循环只认
+自家的 ``Middleware`` 协议。所以这里换成同一个文件里的最小中间件，断言的仍然是原
+来的三件事——声明、持久化、指纹失效——只是不再依赖上游基类。
+"""
+
 import asyncio
 
 import pytest
-from langchain.agents.middleware import TodoListMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
+from pydantic import BaseModel
 
+from app.core.agent.engine import HostTool, Middleware, StateUpdate, ToolMessage
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.harness import create_native_agent
+
+
+class Todos(BaseModel):
+    todos: list[dict]
+
+
+class PlanToolMiddleware(Middleware):
+    """一个最小的「中间件自带工具」：写 ``todos`` 通道并回一条工具结果。"""
+
+    name = "plan_tool"
+    harness_layer = "structure"
+
+    def __init__(self, tool_description: str = "plan contract v1") -> None:
+        self.binding_fingerprint = {"plan_tool": tool_description}
+        self.tools = (
+            HostTool(
+                name="write_todos",
+                description=tool_description,
+                args_schema=Todos,
+                coroutine=self._write,
+            ),
+        )
+
+    async def _write(self, payload, scope):
+        return StateUpdate(
+            messages=(
+                ToolMessage(content="ok", tool_call_id=scope.tool_call_id, name="write_todos"),
+            ),
+            state={"todos": payload["todos"]},
+        )
 
 
 class TodoModel(BaseChatModel):
@@ -44,7 +83,7 @@ def _context() -> AgentExecutionContext:
 
 
 def test_native_middleware_tool_must_be_declared_and_persists_state() -> None:
-    middleware = TodoListMiddleware()
+    middleware = PlanToolMiddleware()
     agent = create_native_agent(
         AgentDefinition(name="planner", tools=("write_todos",), max_steps=3),
         model=TodoModel(),
@@ -62,7 +101,7 @@ def test_native_middleware_tool_must_be_declared_and_persists_state() -> None:
 
 
 def test_native_middleware_tool_rejects_undeclared_or_conflicting_scope() -> None:
-    middleware = TodoListMiddleware()
+    middleware = PlanToolMiddleware()
     with pytest.raises(ValueError, match="must exactly match"):
         create_native_agent(
             AgentDefinition(name="planner", tools=(), max_steps=3),
@@ -90,7 +129,7 @@ def test_native_middleware_tool_contract_change_invalidates_checkpoint() -> None
         definition,
         model=TodoModel(),
         tools=[],
-        middleware=(TodoListMiddleware(tool_description="plan contract v1"),),
+        middleware=(PlanToolMiddleware("plan contract v1"),),
         checkpointer=saver,
         revision="planner-stable",
     )
@@ -99,7 +138,7 @@ def test_native_middleware_tool_contract_change_invalidates_checkpoint() -> None
         definition,
         model=TodoModel(),
         tools=[],
-        middleware=(TodoListMiddleware(tool_description="plan contract v2"),),
+        middleware=(PlanToolMiddleware("plan contract v2"),),
         checkpointer=saver,
         revision="planner-stable",
     )

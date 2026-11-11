@@ -1,30 +1,24 @@
-"""钩子协议：规范协议（自有）+ 图内钩子的上游别名。
-
-命名消歧
---------
-``app.core.agent.framework.middleware.AgentMiddleware`` 是 Harness 早期那套
-字典式钩子（``before_agent`` / ``on_model_request`` / ...），服务于 Legacy 链路；
-``GraphMiddleware`` 是**图内**钩子（``awrap_model_call`` / ``after_model``），
-服务于 Native 链路。两者形态、生命周期都不同，只是历史上共用了
-``AgentMiddleware`` 这个名字。边界层把 Native 侧改名为 ``GraphMiddleware``，
-grep 时不会混。
-
-规范协议（``ModelCall`` / ``HookPatch`` / ``HarnessHook``）
-----------------------------------------------------------
-这是千智**自己的**钩子协议，零上游依赖，Phase 3 换掉执行循环后仍然有效。
+"""规范钩子协议：报文视图 + 补丁。零上游依赖。
 
 三个设计决定，都是踩过坑之后定的：
 
 1. **钩子看的是报文视图，不是消息对象。** 前缀缓存按连续字节匹配，所以「工具结果
    该不该卸载」必须在**即将发出去的字节**上判断，而不是在消息对象上判断。视图由
    :func:`app.core.agent.engine.wire.messages_to_openai` 生成，与消息列表严格
-   一一对应（长度相等由适配层断言）。
+   一一对应（长度相等由 :func:`apply_hooks` 断言）。
 2. **钩子不改消息，只提交补丁。** 返回 ``HookPatch``（丢弃 / 换 content / 插入），
-   由适配层作用在**原始对象**上。这样消息上的 ``usage_metadata``、``tool_call_id``、
-   消息 id 一个都不会丢——早期版本让钩子重建整个消息列表，一重建就把计费元数据
-   丢光，缓存命中率随之归零。
+   由 :func:`apply_patch` 作用在**原始对象**上。这样消息上的 ``usage_metadata``、
+   ``tool_call_id``、消息 id 一个都不会丢——早期版本让钩子重建整个消息列表，一重建
+   就把计费元数据丢光，缓存命中率随之归零。
 3. **补丁按原始下标寻址，越界即报错。** 下标错位在上下文压缩里是灾难性的（会
    把工具结果配错到另一个 ``tool_call_id``），所以宁可抛异常也不猜。
+
+视图不含 system 消息
+--------------------
+``ModelCall.messages`` 是「除 system 之外的消息」。system 提示词由循环单独持有、
+发送时才拼在最前（见 ``engine.middleware.LoopRequest``）。钩子因此无法改写
+system 开头——这既保住了「前缀第一段字节永不变化」，也让压缩层的下标空间与历史
+消息一一对应，不会因为多了一条 system 而整体右移。
 
 只允许插入 ``system`` / ``user`` / ``tool`` 三种消息，且 ``tool`` 必须带非空
 ``tool_call_id``：补一条缺失的工具结果是合法修复（悬空调用会让 provider 直接 400），
@@ -37,26 +31,21 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
-from langchain.agents.middleware import AgentMiddleware, TodoListMiddleware
-from langchain.agents.middleware.todo import PlanningState
-from langchain.agents.middleware.types import ExtendedModelResponse, ModelRequest, ModelResponse
-from langchain.tools import ToolRuntime
+from app.core.agent.engine.middleware import LoopRequest
+from app.core.agent.engine.wire import messages_to_openai, tool_to_openai
 
 __all__ = [
-    "ExtendedModelResponse",
-    "GraphMiddleware",
     "HarnessHook",
     "HookPatch",
+    "INSERTABLE_ROLES",
     "ModelCall",
-    "ModelRequest",
-    "ModelResponse",
-    "PlanMiddleware",
-    "PlanState",
-    "ToolScope",
+    "apply_hooks",
     "apply_patch",
+    "message_from_wire",
+    "replace_content",
 ]
 
-#: 钩子可以插入的消息角色。见模块文档第 3 段。
+#: 钩子可以插入的消息角色。见模块文档最后一段。
 INSERTABLE_ROLES = frozenset({"system", "user", "tool"})
 
 
@@ -152,15 +141,65 @@ class HarnessHook(Protocol):
     def before_model(self, call: ModelCall) -> HookPatch | None: ...
 
 
-#: 图内钩子基类。Phase 3 替换为只声明 ``awrap_model_call`` / ``after_model`` 的协议。
-GraphMiddleware = AgentMiddleware
+def replace_content(message: Any, text: str) -> Any:
+    """只换 content，消息其余字段（含计费元数据）原样保留。
 
-#: 计划模式的图状态基类（携带 ``todos``）。Phase 3 收进我们自己的 state schema。
-PlanState = PlanningState
+    不能用「重建消息」实现：上游消息类在构造时会丢掉 ``usage_metadata``，
+    而这个字段正是一轮对话里唯一能算出缓存命中率的来源。
+    """
+    if isinstance(message, dict):
+        return {**message, "content": text}
+    if hasattr(message, "model_copy"):
+        return message.model_copy(update={"content": text})
+    raise TypeError(f"Cannot replace content on {type(message).__name__}")
 
-#: 计划工具的运行时视图（读 state、取 tool_call_id）。Phase 3 换成结构化 Protocol。
-ToolScope = ToolRuntime
 
-#: 上游的 todo 工具实现，只作为 RequiredPlanMiddleware 的基类，行为已被我们全面
-#: 覆写（见 ``framework/required_plan.py``）；Phase 3 直接不再继承它。
-PlanMiddleware = TodoListMiddleware
+def message_from_wire(payload: dict[str, Any]) -> Any:
+    """把钩子插入的报文消息还原成内核消息对象。
+
+    ``assistant`` 走不到这里（补丁校验已拒绝），所以不需要构造模型发言。
+    """
+    from app.core.agent.engine.messages import HumanMessage, SystemMessage, ToolMessage
+
+    role = payload["role"]
+    if role == "system":
+        return SystemMessage(content=payload["content"])
+    if role == "tool":
+        return ToolMessage(
+            content=payload["content"],
+            tool_call_id=payload["tool_call_id"],
+            name=payload.get("name"),
+        )
+    return HumanMessage(content=payload["content"])
+
+
+def apply_hooks(request: LoopRequest, hooks: Sequence[HarnessHook]) -> LoopRequest:
+    """按顺序执行钩子链，返回补丁作用之后的新请求。
+
+    后一个钩子看到的是前一个改完之后**重新投影**的视图，所以补丁下标永远相对于
+    「当前」消息列表，不存在两层补丁互相错位的可能。
+
+    视图与消息必须一一对应：投影若发生合并（例如把两条消息并成一条），下标就会
+    错位，把工具结果配到另一个 ``tool_call_id`` 上。长度不等直接抛错，不继续跑。
+    """
+    messages = list(request.messages)
+    tools = tuple(tool_to_openai(tool) for tool in request.tools)
+    for hook in hooks:
+        view = tuple(messages_to_openai(messages))
+        if len(view) != len(messages):
+            raise RuntimeError(
+                "Wire projection must be one-to-one with messages; "
+                f"got {len(view)} wire items for {len(messages)} messages"
+            )
+        patch = hook.before_model(ModelCall(messages=view, tools=tools))
+        if patch is None or patch.empty:
+            continue
+        messages = apply_patch(
+            messages,
+            patch,
+            with_content=replace_content,
+            make_message=message_from_wire,
+        )
+    if not hooks:
+        return request
+    return request.override(messages=messages)

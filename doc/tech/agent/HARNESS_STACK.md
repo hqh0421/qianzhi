@@ -1,6 +1,6 @@
 # Harness 装配与钩子协议
 
-> 文档版本 2.0｜适用版本：V2｜状态：装配点与三个钩子层已落地（模型摘要式压缩待做）｜更新时间：2026-11-11｜上级入口：[Agent 模块文档索引](README.md)
+> 文档版本 2.1｜适用版本：V2｜状态：装配点、钩子层、自研循环消费钩子均已落地（模型摘要式压缩待做）｜更新时间：2026-11-11｜上级入口：[Agent 模块文档索引](README.md)
 
 本文件是 Harness 层**唯一**的装配与钩子规范。业务能力（上下文预算、悬空调用修复、将来的压缩与记忆）按这里的协议写一次，就能挂进执行链路。
 
@@ -12,12 +12,14 @@
 
 - 栈在调用点手写：生产在 `services/workspace_agent/native_runtime_service.py`，RSI 实验在 `services/harness_experiment_executor.py`，两处内容与顺序都不同；
 - `ContextMiddleware`（上下文预算）、`PatchToolCallsMiddleware`（悬空调用）、`FilesystemMiddleware`（文件系统）三个文件都在，全仓**无一处实例化**；
-- 同一个概念存在两套基类（`framework.middleware.AgentMiddleware` 字典式 / `engine.hooks.GraphMiddleware` 图内），能力只能长在其中一边；
+- 同一个概念存在两套基类（`framework.middleware.AgentMiddleware` 字典式 / `engine.hooks.GraphMiddleware` 图内），能力只能长在其中一边。**已收敛**：规范协议拆成「钩子（报文）」与「中间件（循环）」两条通道，业务能力只写一遍；
 - `FilesystemMiddleware` 是个 15 行空壳，Native 链路的文件能力其实由宿主工具提供——它已删除，留着只会让评审误判覆盖率。
 
 ## 2. 装配点
 
-`app/core/agent/harness/stack.py::build_harness_stack()` 是**唯一**拼栈入口。调用方只声明「要哪些能力」，顺序由 `LAYER_ORDER` 决定：
+`app/core/agent/harness/stack.py::build_harness_stack()` 是**唯一**拼栈入口。调用方只声明「要哪些能力」，顺序由 `LAYER_ORDER` 决定。
+
+它返回 `HarnessStack(hooks=..., middleware=...)`：**两条通道，一套层序**。钩子是纯函数（只看报文、只交补丁），中间件参与循环决策（窄化工具、校验、写状态）。调用点把两者分别交给 `create_native_agent(hooks=..., middleware=...)`，不需要知道它们各走哪条路。
 
 | 层 | 职责 | 当前实现 |
 | :--- | :--- | :--- |
@@ -47,7 +49,9 @@ patch = hook.before_model(call)   # -> HookPatch | None
 
 三个设计决定，都来自踩过的坑：
 
-**① 钩子看报文视图，不看消息对象。** 前缀缓存按连续字节匹配，「该不该卸载这条结果」必须在即将发出的字节上判断。视图由 `engine.wire.messages_to_openai` 生成，与消息列表严格一一对应，适配层会断言长度相等。
+**① 钩子看报文视图，不看消息对象。** 前缀缓存按连续字节匹配，「该不该卸载这条结果」必须在即将发出的字节上判断。视图由 `engine.wire.messages_to_openai` 生成，与消息列表严格一一对应，`apply_hooks` 会断言长度相等。
+
+视图**不含循环持有的 system 提示词**：那份由 `LoopRequest.system_message` 单独携带，发送时才拼在最前。所以钩子改不到它，前缀第一段字节永远稳定；压缩层的下标空间也与历史消息一一对应，不会因为多一条 system 而整体右移。
 
 **② 钩子不改消息，只提交补丁。** `HookPatch` 有三种操作，全部按**原始下标**寻址：
 
@@ -63,11 +67,15 @@ patch = hook.before_model(call)   # -> HookPatch | None
 
 插入角色有白名单：`system` / `user` / `tool`，其中 `tool` 必须带非空 `tool_call_id`。补一条缺失的工具结果是合法修复，凭空造 `assistant` 消息是伪造模型行为，禁止。
 
-## 4. 适配层
+## 4. 钩子由循环直接执行
 
-`app/core/agent/harness/graph_hooks.py::HookMiddleware` 把规范钩子挂进图内中间件栈，是协议与上游之间**唯一**的桥。多个钩子按传入顺序执行，后一个看到的是前一个改完之后重新投影的视图——补丁下标永远相对于当前消息列表，两层补丁不会互相错位。
+`engine/hooks.py::apply_hooks(request, hooks)` 按传入顺序执行整条钩子链，返回补丁作用之后的新 `LoopRequest`。后一个钩子看到的是前一个改完之后重新投影的视图——补丁下标永远相对于当前消息列表，两层补丁不会互相错位。
 
-换执行循环时删掉这一个文件即可，业务能力零改动。
+`engine/loop.py` 在模型调用链**之前**调用它，因此钩子位于最外层：预算边界（最内层，紧贴 provider）与结构层（窄化工具）都看不到被钩子改过的报文之外的任何东西。
+
+**这里原来有一个适配层**（`harness/graph_hooks.py::HookMiddleware`），作用是「规范钩子 → 图内中间件」。Phase 3 把循环收回自研之后它失去了存在理由，已删除：循环自己就能按顺序跑钩子，不需要把纯函数伪装成中间件。
+
+**两条通道为什么不能合并**：钩子只能是纯函数——同一份历史每次产生同样的补丁，否则前缀缓存会随机失效；而中间件必须能读状态、窄化工具、写回通道。把它们塞进一个协议，等于给每层都发一把能改状态的钥匙。反过来说，需要「只改字节」的能力被写成中间件，也会逼它去碰不该碰的状态。
 
 ## 5. 已落地的两层
 
@@ -125,10 +133,19 @@ patch = hook.before_model(call)   # -> HookPatch | None
 
 ## 7. 如何新增一层
 
+先判断它属于哪条通道：
+
+- 只改即将发出的字节、不读状态、不需要知道工具能不能被调 → **钩子**；
+- 要窄化工具、校验模型行为、写回状态通道 → **中间件**。
+
+**新增钩子**：
+
 1. 在 `LAYER_ORDER` 里登记层名，并写清它与相邻层的原因；
 2. 实现一个带 `name` / `harness_layer` / `before_model(call) -> HookPatch | None` 的类；
 3. `before_model` 必须是**纯函数**：同一份输入永远返回同一份补丁，不许读时钟、随机数或数据库；
 4. 把它加进 `build_harness_stack(hooks=...)` 的调用点——只有一处需要改。
+
+**新增中间件**：继承 `engine.middleware.Middleware`，按需覆写 `awrap_model_call(request, handler)` / `after_model(state, runtime)`，自带工具放 `self.tools`（必须同时出现在 `AgentDefinition.tools` 里，否则装配点会拒绝）。
 
 ## 8. 验证深度
 

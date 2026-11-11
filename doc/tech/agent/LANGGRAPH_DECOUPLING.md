@@ -1,6 +1,6 @@
 # Agent 内核去 LangGraph 依赖：分阶段迁移
 
-> 文档版本 v2.0｜适用版本：V2｜状态：Phase 0、Phase 1a 已完成；Phase 3 前置（钩子协议）已满足｜更新时间：2026-11-11｜上级入口：[Agent 模块文档索引](README.md)
+> 文档版本 v2.1｜适用版本：V2｜状态：Phase 0、1a、3 已完成；Phase 2、4 待做｜更新时间：2026-11-11｜上级入口：[Agent 模块文档索引](README.md)
 
 ## 1. 结论先说
 
@@ -30,12 +30,13 @@
 | 模块 | 收口的上游能力 | 状态 |
 | :--- | :--- | :--- |
 | `engine/wire.py` | `convert_to_openai_messages/tool` | **已自研**，零上游依赖（Phase 1a） |
-| `engine/messages.py` | 消息类型（不含序列化） | 待 Phase 3 |
-| `engine/model.py` | `BaseChatModel`、`ChatResult` 系列 | 待 Phase 1b/3 |
-| `engine/tools.py` | `StructuredTool`、`InjectedToolCallId` | 待 Phase 3 |
+| `engine/hooks.py` | `AgentMiddleware`、`ModelRequest` | **已自研**，零上游依赖（Phase 3） |
+| `engine/middleware.py` | `ModelRequest` / `ToolRuntime` / `Command` | **已自研**，零上游依赖（Phase 3） |
+| `engine/tools.py` | `StructuredTool`、`InjectedToolCallId` | **已自研**，零上游依赖（Phase 3） |
+| `engine/loop.py` | `create_agent` 的控制流 | **已自研**（Phase 3）：仍借上游做图调度与 checkpoint |
+| `engine/messages.py` | 消息类型（不含序列化） | 待 Phase 2（见 §4 的依赖修正） |
+| `engine/model.py` | `BaseChatModel`、`ChatResult` 系列 | 待 Phase 2（同上） |
 | `engine/checkpoint.py` | `AsyncPostgresSaver` | 待 Phase 2 |
-| `engine/loop.py` | `create_agent`、`AgentState`、`Command` | 待 Phase 3 |
-| `engine/hooks.py` | `AgentMiddleware`、`TodoListMiddleware`、`ModelRequest` | 待 Phase 3 |
 | `engine/suspend.py` | `interrupt`、`get_runtime` | 待 Phase 4 |
 
 对外暴露的是我们自己的词汇，Phase 3/4 换实现时调用方零改动：
@@ -45,8 +46,10 @@
 | `GraphCommand` | `langgraph.types.Command` | 一个类型同时承担 `update=` 与 `resume=` 两种语义，换实现时要拆成两个 |
 | `request_approval()` | `interrupt()` | 只表达我们唯一用到的挂起场景：等人工审批 |
 | `execution_identity()` | `get_runtime().execution_info` | 语义是"取幂等账本的坐标"，不是"取框架运行时" |
-| `build_agent_loop()` | `create_agent()` | 我们装配的是循环，不是图 |
-| `GraphMiddleware` | `langchain.agents.middleware.AgentMiddleware` | 与 `framework.middleware.AgentMiddleware`（Harness 字典式钩子）重名，Native 侧改名后 grep 不再混淆 |
+| `build_agent_loop()` | 自研 `AgentLoop`（内部仍用 `StateGraph` 调度） | 我们装配的是循环，不是图 |
+| `LoopRequest` | `ModelRequest` | 去掉「system 混在 messages 里」的歧义，并让 ``override`` 只接受我们关心的四个字段 |
+| `Middleware` | `langchain.agents.middleware.AgentMiddleware` | 与 `framework.middleware.AgentMiddleware`（Harness 字典式钩子）重名，Native 侧改用自有协议后 grep 不再混淆 |
+| `ToolScope` | `ToolRuntime` | 语义是"这次调用的坐标"，只需要调用 ID 与当轮状态 |
 | `PostgresCheckpointStore` | `AsyncPostgresSaver` | 去掉"saver"这个上游专有概念 |
 
 **Phase 0 结果**：`app/` 下直连导入数 = **0**；agent 相关测试 `425 passed / 13 skipped` 与改造前逐条一致，另加 6 条边界守卫测试（合计 `431 passed / 13 skipped`）。
@@ -76,11 +79,19 @@
 
 **Phase 1a 结果**：`app/` 下调用上游转换器的位置 = **0**，`wire.py` 零上游依赖（守卫测试断言它是纯标准库）；全量后端 **1207 passed / 14 skipped**，其中 14 条专门守线上格式。两处与上游的差异都写进了测试，不是靠注释约定。
 
-## 4. Phase 1b（并入 Phase 3）：消息类型与模型基类
+## 4. Phase 1b（改挂到 Phase 2 之后）：消息类型与模型基类
 
-原计划在 Phase 1 就把消息类型换成自研 `AgentMessage`。**实测后修正**：`create_agent` 与中间件的接口就是这些类型，先换类型等于同时改接口与实现，出问题无法定位。所以拆开——`model`（`BaseChatModel`）与 `messages`（消息类）都挪到 Phase 3，跟执行循环一起换。
+原计划在 Phase 1 就把消息类型换成自研 `AgentMessage`，后来改口说「并入 Phase 3」。**Phase 3 实做时发现这个判断仍然不对**，真实约束是：
 
-合并推进的收益不变：`_call_subagent_model`（RSI judge / acceptance 用）本来就只需要"调一次模型拿文本"，等模型接口反转后可以直接用它，不必挂在 `subagent` 模块下——这与 [Legacy 退役计划](../progress/AGENT_RUNTIME_LEGACY_RETIREMENT.md) 的 B 类解耦是同一件事。
+> 上游 checkpointer 用 msgpack + **类型白名单**序列化消息。白名单里只有上游自己的消息类。换掉消息类型的同一刻，checkpoint 就再也读不回来——**消息类型的生死由 Phase 2（自有序列化）决定，不由 Phase 3 决定**。
+
+所以正确的依赖链是 `消息类型 ← checkpoint ← 循环「完全独立」`，而不是「循环与消息类型一起换」。Phase 3 因此只收回了循环的**决策权**，把消息类留在原地：
+
+* 循环不再调用 `create_agent`，模型调用、工具派发、状态回写、钩子顺序都由 `engine/loop.py` 决定；
+* 但消息**仍然**是上游类，因为它们要进 checkpoint；
+* 模型基类同理：`engine/loop.py` 直接 `await model.bind_tools(tools).ainvoke(messages)`，不再经过图的 `ModelRequest` 包装。
+
+`_call_subagent_model`（RSI judge / acceptance 用）本来就只需要"调一次模型拿文本"，等模型接口反转后可以直接用它——这与 [Legacy 退役计划](../progress/AGENT_RUNTIME_LEGACY_RETIREMENT.md) 的 B 类解耦是同一件事。
 
 ## 5. Phase 2：Checkpoint 换自有表
 
@@ -92,17 +103,33 @@
 
 **风险**：历史会话读不回来。缓解：双写期的旧表是退路；`schema_version` 进表头，迁移脚本可回放。
 
-## 6. Phase 3：自研执行循环与钩子
+## 6. Phase 3（已完成）：自研执行循环与钩子
 
-**做法**：`run_loop` 只做三件事——调模型、若有 `tool_calls` 并发执行、结果作为 `ToolMessage` 追加后回到第一步；无 `tool_calls` 收尾。钩子只留三个点：`wrap_model_call`（改写请求）、`after_model`（校验/纠偏）、`wrap_tool_call`（包一层）。
+**做法**：`engine/loop.py` 用两个节点（`agent` / `tools`）拼出唯一需要的拓扑。一步 = 调模型 → 有 `tool_calls` 就并发执行 → 结果作为 `ToolMessage` 追加 → 再调模型；没有 `tool_calls` 就收尾。
 
-**必须原样保留的三个既有语义**（都是踩过坑才有的，不能因为重写而丢失）：
+**为什么不写成一个大节点**：上游 `interrupt` 的恢复语义是「把当前节点从头重跑」。整个循环塞进一个节点，重放会把已发生的模型调用与工具副作用一起重做一遍。所以循环仍然拆成两个节点交给上游调度：**控制流归我们，持久化与挂起暂借上游**，这两件事分别在 Phase 2 / Phase 4 收回。
+
+同一次改造里删掉了 `harness/graph_hooks.py`——那是「规范钩子 → 图内中间件」的适配层。循环现在直接调用 `engine.hooks.apply_hooks()`，业务能力（`PatchToolCallsMiddleware` / `ContextMiddleware` / `SummarizationMiddleware`）一行未改。
+
+**同时收回了三件上游概念**：
+
+| 上游 | 我们的替代 | 换掉的实际收益 |
+| :--- | :--- | :--- |
+| `ModelRequest` | `LoopRequest` | 显式区分 `messages` / `system_message`，不再靠 `override(system_prompt=...)` 的弃用路径 |
+| `ToolRuntime` + `InjectedToolCallId` 反射注入 | `ToolScope` + 协程第二参数 | **工具 schema 里不再出现 `qianzhi_call_id`**（见下） |
+| `TodoListMiddleware` 继承 | `Middleware` 基类 + 显式通道声明 | 计划契约不再被上游的 `state_schema` 机制绑住 |
+
+**顺手修掉的一个真实缺陷**：调用 ID 原先是 `Annotated[str, InjectedToolCallId]`，靠上游反射注入，副产品是 `args_schema` 里多出一个**必填**的 `qianzhi_call_id`。模型会看到它、试图编造它，而真实值由上游覆写——白占前缀 token，还把模型注意力引到一个它改不了的字段上。改成显式参数后，线上报文的工具定义里只剩下模型真正该填的字段。这条由 `tests/test_agent_loop_contract.py::test_tool_schema_never_exposes_the_injected_call_id` 钉住。
+
+**必须原样保留的三个既有语义**（都是踩过坑才有的）：
 
 1. `HostModelBoundary`：硬限不抛异常，返回无 `tool_calls` 的 `AIMessage` 收尾——抛异常会带走整轮消息历史与已完成的工具结果。
 2. 软限只在消息**末尾**追加提示，绝不改 system 开头——动开头等于把整会话缓存作废。
-3. `RequiredPlanMiddleware` 的 fail-closed 契约：未建计划不许执行、未完成全部 todo 不许收尾、每完成一步必须有执行证据。
+3. `RequiredPlanMiddleware` 的 fail-closed 契约：未建计划不许执行、未完成全部 todo 不许收尾、每完成一步必须有执行证据。`after_model` 注入的工具结果必须让**路由**看到，否则违规调用还是会被真的执行一次。
 
-**验收**：`evals/upstream_alignment` 双跑对比——同一 prompt、同一 mock 工具序列下，自研循环与上游图产出的消息序列逐条比对；RSI 的成对盲评链路（`harness_experiment_executor`）作为端到端回归。
+**验收**：全量后端 **1252 passed / 14 skipped**（改造前 1244，新增 8 条循环契约测试）。新增测试锁定的是"错了不会报错、只会慢慢变贵或变错"的性质：调用 ID 不进 schema、结果按 ID 配对（并发下也不串）、system 提示词不落状态且钩子看不到、中间件链首元素最外层、未声明工具必须报错。
+
+**未验证**：真实模型联调、真实 PostgreSQL 端到端。所有结论都来自内存 checkpointer + 假模型。
 
 ## 7. Phase 4：自研挂起与恢复（风险最高，放最后）
 
@@ -129,21 +156,22 @@
 ```
 Phase 0 (边界层) ✅
       │
-      ├──> Phase 1a (报文格式) ✅      可与 Phase 2 并行
+      ├──> Phase 1a (报文格式) ✅
       │
-      └──> Phase 2 (checkpoint) ──┐
-                                  ├──> Phase 3 (循环/钩子 + 消息类 + 模型基类) ──> Phase 4 (挂起恢复) ──> Phase 5 (摘依赖)
-                                  │
-                                  └──> Phase 1b 并入此处
+      ├──> Phase 3 (执行循环 / 钩子 / 中间件 / 工具) ✅  ← 只收回控制流
+      │
+      └──> Phase 2 (checkpoint + 自有序列化) ──> Phase 1b (消息类 + 模型基类)
+                                                  │
+                                                  └──> Phase 4 (挂起恢复) ──> Phase 5 (摘依赖)
 ```
 
 * **Phase 1a 先行**：它决定字节，且完全不依赖其它阶段，收益最快、回滚最容易。
-* **Phase 1b 并入 Phase 3**：消息类型是执行循环的接口，换类型必须和换循环一起做。
-* **Phase 2 可与 Phase 1a 并行**：快照存的是消息「值」而不是消息「类」，序列化到 JSON 即可，不依赖消息类型归属。
-* **Phase 3 与 Phase 4 不可并行**：恢复语义嵌在循环的每一步边界里，循环没定，挂起点就没有锚。
+* **Phase 3 可以与 Phase 2 并行**（本次即如此）：循环只决定「下一步走哪」，快照格式与它无关。代价是循环仍要借上游做调度。
+* **Phase 1b 必须跟在 Phase 2 之后**：消息类的生死由序列化白名单决定，这一条是本次实做才确认的（见 §4）。
+* **Phase 4 必须在 Phase 2 之后**：恢复要写「待审批」到快照里，没有自有快照就没有地方落这个状态。
 
 **Phase 3 的前置条件（2026-11-11 已满足）**：先统一钩子协议。改造前 `framework.middleware.AgentMiddleware`（字典式）与 `hooks.GraphMiddleware`（图内）是两套基类，同一个能力只能长在其中一边——这正是 `ContextMiddleware` / `PatchToolCallsMiddleware` / `FilesystemMiddleware` 三个文件写好了却**从未被实例化**的原因。
 
-现在规范协议已在 `engine/hooks.py` 落地（`ModelCall` / `HookPatch` / `HarnessHook`，零上游依赖），业务能力只按协议写一遍，经 `harness/graph_hooks.py` 适配进图。**自研循环的直接收益因此变得具体**：Phase 3 只要让新循环直接消费 `HarnessHook`，`graph_hooks.py` 这一个文件即可删除，业务侧零改动。详见 [Harness 装配与钩子协议](HARNESS_STACK.md)。
+规范协议现已按「报文视图 + 补丁」（`engine/hooks.py`）与「循环中间件」（`engine/middleware.py`）拆成两条通道，业务能力只按协议写一遍，由循环直接消费，中间不再有适配层。详见 [Harness 装配与钩子协议](HARNESS_STACK.md)。
 
 **每一步都可以单独发版、单独回滚**——这正是 Phase 0 立边界的意义：回滚只需要改边界层一个文件，不需要回退整仓。Phase 1a 更是把「回滚」压缩到一个模块：`wire.py` 换回上游转换器即可，其余代码零改动。
