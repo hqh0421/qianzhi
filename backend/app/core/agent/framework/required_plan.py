@@ -5,14 +5,19 @@ from __future__ import annotations
 import json
 from typing import Any, Literal, NotRequired, TypedDict
 
-from langchain.agents.middleware import TodoListMiddleware
-from langchain.agents.middleware.todo import PlanningState
-from langchain.agents.middleware.types import ModelRequest, ModelResponse
-from langchain.tools import ToolRuntime
-from langchain_core.messages import AIMessage, ToolMessage
-from langchain_core.tools import StructuredTool
-from langgraph.types import Command
 from pydantic import BaseModel
+
+from app.core.agent.engine import (
+    AIMessage,
+    GraphCommand,
+    HostTool,
+    ModelRequest,
+    ModelResponse,
+    PlanMiddleware,
+    PlanState,
+    ToolMessage,
+    ToolScope,
+)
 
 
 class RequiredPlanTodo(TypedDict):
@@ -24,7 +29,7 @@ class RequiredPlanInput(BaseModel):
     todos: list[RequiredPlanTodo]
 
 
-class RequiredPlanState(PlanningState):
+class RequiredPlanState(PlanState):
     qianzhi_plan_replans: NotRequired[int]
     qianzhi_plan_start_message_index: NotRequired[int]
 
@@ -43,8 +48,8 @@ with another tool. A final answer is allowed only after every todo is completed.
 """
 
 
-def _error(tool_call_id: str, message: str) -> Command[Any]:
-    return Command(
+def _error(tool_call_id: str, message: str) -> GraphCommand[Any]:
+    return GraphCommand(
         update={
             "messages": [
                 ToolMessage(
@@ -122,8 +127,8 @@ def _validate_shape(todos: list[RequiredPlanTodo], *, initial: bool) -> str | No
 
 
 def _write_required_todos(
-    runtime: ToolRuntime[Any, RequiredPlanState], todos: list[RequiredPlanTodo]
-) -> Command[Any]:
+    runtime: ToolScope[Any, RequiredPlanState], todos: list[RequiredPlanTodo]
+) -> GraphCommand[Any]:
     state = runtime.state
     old_todos = _current_todos(state)
     shape_error = _validate_shape(todos, initial=not old_todos)
@@ -171,7 +176,7 @@ def _write_required_todos(
             "each completed todo requires successful execution evidence since the last plan update",
         )
 
-    return Command(
+    return GraphCommand(
         update={
             "todos": todos,
             "qianzhi_plan_replans": replans,
@@ -187,12 +192,12 @@ def _write_required_todos(
 
 
 async def _awrite_required_todos(
-    runtime: ToolRuntime[Any, RequiredPlanState], todos: list[RequiredPlanTodo]
-) -> Command[Any]:
+    runtime: ToolScope[Any, RequiredPlanState], todos: list[RequiredPlanTodo]
+) -> GraphCommand[Any]:
     return _write_required_todos(runtime, todos)
 
 
-class RequiredPlanMiddleware(TodoListMiddleware):
+class RequiredPlanMiddleware(PlanMiddleware):
     """Make the upstream todo pattern a fail-closed execution contract."""
 
     state_schema = RequiredPlanState
@@ -205,7 +210,7 @@ class RequiredPlanMiddleware(TodoListMiddleware):
         self.max_replans = max_replans
         self.binding_fingerprint = {"required_plan": 1, "max_replans": max_replans}
         self.tools = [
-            StructuredTool.from_function(
+            HostTool.from_function(
                 name="write_todos",
                 description=self.tools[0].description,
                 func=_write_required_todos,

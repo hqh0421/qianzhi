@@ -1,6 +1,6 @@
 # Agent 模块文档索引
 
-> 文档版本 2.0｜适用版本：V2｜状态：模块导航｜更新时间：2026-09-07｜上级入口：[技术架构总入口](../README.md)
+> 文档版本 2.0｜适用版本：V2｜状态：模块导航｜更新时间：2026-11-11｜上级入口：[技术架构总入口](../README.md)
 
 | 类型 | 文件 | 唯一职责 |
 | :--- | :--- | :--- |
@@ -14,6 +14,7 @@
 | 专项规范 | [Browser RPA](SUPER_AGENT_RPA_ARCHITECTURE.md) | Browser Task、Runner、回放、自愈和审批 |
 | 可选适配 | [LangGraph 原生适配](NATIVE_GRAPH_RUNTIME.md) | 可选上游执行路径的适配边界 |
 | 可选适配 | [LangGraph PostgreSQL](POSTGRES_PERSISTENCE.md) | 可选路径的持久执行 |
+| 迁移计划 | [去 LangGraph 依赖](LANGGRAPH_DECOUPLING.md) | 内核边界层、六阶段替换顺序与验收口径 |
 | 参考 | [框架比较](AGENT_FRAMEWORK_COMPARISON.md) | 外部框架事实和技术取舍，不代表已实现 |
 
 产品范围见[V2 产品规划](../../prd/v2/README.md)，状态见[项目总览](../../progress/PROJECT_STATUS.md)。

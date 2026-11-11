@@ -9,11 +9,11 @@ import time
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg import AsyncConnection, InterfaceError, OperationalError, sql
 from psycopg.rows import dict_row
 
 from app.core.agent.abort import AbortSignal, await_with_abort
+from app.core.agent.engine import PostgresCheckpointStore
 from app.core.agent.framework.host_tools import digest
 from app.core.agent.postgres_admission_queue import AdmissionTicketConflictError, PostgresAdmissionQueue
 from app.libs.logging import get_logger
@@ -204,7 +204,7 @@ class PostgresAgentPersistence:
         if self.checkpointer is not None:
             raise RuntimeError("Persistence resources are already open")
         async with await self._connect() as connection:
-            saver = AsyncPostgresSaver(connection)
+            saver = PostgresCheckpointStore(connection)
             if setup:
                 key = advisory_key([self.schema, "schema-migration"])
                 await connection.execute("SELECT pg_advisory_lock(%s)", (key,))

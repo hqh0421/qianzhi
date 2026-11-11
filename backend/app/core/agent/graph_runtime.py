@@ -8,13 +8,16 @@ from dataclasses import dataclass
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
-from langchain.agents import AgentState, create_agent
-from langchain.agents.middleware import AgentMiddleware
-from langchain.agents.middleware.types import ExtendedModelResponse
-from langchain_core.messages import AIMessage, SystemMessage
-from langgraph.types import Command
-
 from app.core.agent.abort import AbortError
+from app.core.agent.engine import (
+    AIMessage,
+    ExtendedModelResponse,
+    GraphCommand,
+    GraphMiddleware,
+    LoopState,
+    SystemMessage,
+    build_agent_loop,
+)
 from app.core.agent.framework.contracts import AgentExecutionContext
 from app.core.agent.framework.host_tools import HostInvocation, digest, get_host, host_invocation
 from app.core.agent.harness.budget import (
@@ -30,12 +33,12 @@ from app.core.agent.usage import cache_hit_rate, sum_usage
 _thread_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
-class BoundAgentState(AgentState):
+class BoundAgentState(LoopState):
     qianzhi_binding: str
     qianzhi_model_calls: int
 
 
-class HostModelBoundary(AgentMiddleware):
+class HostModelBoundary(GraphMiddleware):
     """模型调用的唯一入口：预算判定、软限提示、硬限优雅收尾。
 
     三条纪律：
@@ -90,7 +93,7 @@ class HostModelBoundary(AgentMiddleware):
         await host.emit("model", "completed", "succeeded", detail={"attempt": host.run_model_calls})
         return ExtendedModelResponse(
             model_response=result,
-            command=Command(update={"qianzhi_model_calls": host.model_calls}),
+            command=GraphCommand(update={"qianzhi_model_calls": host.model_calls}),
         )
 
 
@@ -153,7 +156,7 @@ class GraphRuntime:
         self.persistence = persistence
         self.resource_budget = resource_budget
         self.binding = digest({"definition": definition.model_dump(), "revision": revision, "tools": tool_fingerprint})
-        self._graph = create_agent(
+        self._graph = build_agent_loop(
             model=model,
             tools=tools,
             system_prompt=definition.system_prompt or None,
@@ -321,7 +324,7 @@ class GraphRuntime:
                         "approval_key": item["approval_key"],
                         "feedback": feedback,
                     }
-                value = Command(resume=payload)
+                value = GraphCommand(resume=payload)
             host = HostInvocation(
                 context,
                 self.definition,

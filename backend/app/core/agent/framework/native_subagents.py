@@ -7,11 +7,10 @@ import json
 from dataclasses import dataclass, replace
 from typing import Annotated, Sequence
 
-from langchain_core.tools import InjectedToolCallId, StructuredTool
-from langgraph.types import interrupt
 from pydantic import BaseModel, Field, create_model
 
 from app.core.agent.abort import AbortError
+from app.core.agent.engine import CallId, HostTool, request_approval
 from app.core.agent.framework.contracts import AgentDefinition
 from app.core.agent.framework.host_tools import digest, get_host
 from app.core.agent.subagent import SubAgentDefinition
@@ -81,15 +80,15 @@ def _child_error_summary(exc: BaseException) -> str:
     return f"子代理执行失败：{text[:300]}"
 
 
-def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> StructuredTool:
+def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> HostTool:
     """Expose one isolated Native subagent as a supervisor-owned tool."""
     schema = create_model(
         f"{spec.definition.name.title().replace('_', '')}TaskWithCallId",
         __base__=NativeSubAgentInput,
-        qianzhi_call_id=(Annotated[str, InjectedToolCallId], ...),
+        qianzhi_call_id=(Annotated[str, CallId], ...),
     )
 
-    async def execute(task: str, qianzhi_call_id: Annotated[str, InjectedToolCallId]):
+    async def execute(task: str, qianzhi_call_id: Annotated[str, CallId]):
         host = get_host()
         if spec.definition.name not in host.definition.tools:
             raise PermissionError(f"Subagent outside definition scope: {spec.definition.name}")
@@ -136,7 +135,7 @@ def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> StructuredTool:
                 name=spec.definition.name,
                 detail={"call_id": qianzhi_call_id, "nested_count": len(approvals)},
             )
-            decision = interrupt(
+            decision = request_approval(
                 {
                     "kind": "qianzhi_tool_approval",
                     "tool": spec.definition.name,
@@ -200,7 +199,7 @@ def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> StructuredTool:
             ensure_ascii=False,
         )
 
-    return StructuredTool(
+    return HostTool(
         name=spec.definition.name,
         description=spec.description,
         args_schema=schema,

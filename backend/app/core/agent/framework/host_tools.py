@@ -11,12 +11,10 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Annotated, Any
 
-from langchain_core.tools import InjectedToolCallId, StructuredTool
-from langgraph.runtime import get_runtime
-from langgraph.types import interrupt
 from pydantic import BaseModel, Field, create_model
 
 from app.core.agent.abort import AbortError
+from app.core.agent.engine import CallId, HostTool, execution_identity, request_approval
 from app.core.agent.framework.contracts import AgentDefinition, AgentExecutionContext, NativeAgentEvent
 from app.core.agent.tool_safety import requires_confirmation
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
@@ -88,7 +86,7 @@ class HostInvocation:
 host_invocation: ContextVar[HostInvocation | None] = ContextVar("host_tool_invocation", default=None)
 
 
-class HostStructuredTool(StructuredTool):
+class HostStructuredTool(HostTool):
     """StructuredTool that can expose an exact host-owned JSON Schema."""
 
     model_schema_override: dict[str, Any] | None = Field(default=None, exclude=True)
@@ -112,7 +110,7 @@ def digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> StructuredTool:
+def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> HostTool:
     model_schema_override = None
     input_model = definition.input_model
     if definition.input_schema_override is not None:
@@ -158,10 +156,10 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
     args_schema = create_model(
         f"{definition.input_model.__name__}WithCallId",
         __base__=input_model,
-        qianzhi_call_id=(Annotated[str, InjectedToolCallId], ...),
+        qianzhi_call_id=(Annotated[str, CallId], ...),
     )
 
-    async def execute(qianzhi_call_id: Annotated[str, InjectedToolCallId], **kwargs):
+    async def execute(qianzhi_call_id: Annotated[str, CallId], **kwargs):
         host = get_host()
         if definition.name not in host.definition.tools:
             raise PermissionError(f"Tool outside definition scope: {definition.name}")
@@ -184,7 +182,7 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
                 name=definition.name,
                 detail={"call_id": qianzhi_call_id},
             )
-            decision = interrupt(
+            decision = request_approval(
                 {
                     "kind": "qianzhi_tool_approval",
                     "tool": definition.name,
@@ -252,10 +250,10 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
 
             if host.persistence_lease is None:
                 return await operation()
-            info = get_runtime().execution_info
-            if info is None:
+            identity = execution_identity()
+            if identity is None:
                 raise RuntimeError("Durable tools require native graph execution identity")
-            execution_key = digest([info.checkpoint_ns, info.task_id, qianzhi_call_id])
+            execution_key = digest([*identity, qianzhi_call_id])
             return await host.persistence_lease.execute_tool(
                 execution_key,
                 digest([host.binding, definition.name, arguments]),

@@ -11,17 +11,24 @@ import hashlib
 import json
 from typing import Any, AsyncIterator, Sequence
 
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, convert_to_openai_messages
-from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
-from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import ConfigDict, Field, PrivateAttr, SecretStr
 
+from app.core.agent.engine import (
+    AIMessage,
+    AIMessageChunk,
+    BaseMessage,
+    ChatGeneration,
+    ChatGenerationChunk,
+    ChatModelBase,
+    ChatResult,
+    to_openai_messages,
+    to_openai_tool,
+)
 from app.core.model.openai_provider import create_provider
 from app.core.model.provider import ModelProvider, resolve_thinking_level
 
 
-class QianzhiChatModel(BaseChatModel):
+class QianzhiChatModel(ChatModelBase):
     """Async chat model backed by an existing Qianzhi provider."""
 
     model_config = ConfigDict(arbitrary_types_allowed=True)
@@ -60,13 +67,12 @@ class QianzhiChatModel(BaseChatModel):
             raise ValueError("Qianzhi provider bridge currently supports automatic tool choice only")
         clone = self.model_copy(deep=False)
         clone._provider = self._provider
-        clone._bound_tools = tuple(convert_to_openai_tool(tool) for tool in tools)
+        clone._bound_tools = tuple(to_openai_tool(tool) for tool in tools)
         return clone
 
     @staticmethod
     def _messages(messages: list[BaseMessage]) -> list[dict[str, Any]]:
-        converted = convert_to_openai_messages(messages)
-        return list(converted) if isinstance(converted, list) else [converted]
+        return to_openai_messages(messages)
 
     async def _agenerate(
         self,

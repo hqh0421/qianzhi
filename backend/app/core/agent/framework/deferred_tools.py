@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable
 
-from langchain.agents.middleware import AgentMiddleware
+from app.core.agent.engine import GraphMiddleware
 
 
-class DeferredToolMiddleware(AgentMiddleware):
+class DeferredToolMiddleware(GraphMiddleware):
     """Expose only upfront tools until load_tool_detail records exact names."""
 
     def __init__(self, *, upfront_names: Iterable[str], deferred_names: Iterable[str]) -> None:
