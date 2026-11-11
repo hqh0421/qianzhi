@@ -58,7 +58,9 @@
 
 **唯一真正的风险**：**序列化必须逐字节一致**。前缀缓存按 (tools, system, messages) 的连续字节匹配，字段顺序、`arguments` 是 JSON 字符串还是对象、空字段是否省略、多模态块的结构，任何一处措辞变化都会让**存量会话的缓存全部失效**，成本是每个会话首轮全量计费。
 
-**验收**：从现存 checkpoint 里抽真实消息样本（含工具调用、多模态、长历史）做 golden test，新序列化结果与旧结果 `diff` 必须为空。不通过不许合并。
+**验收**：`tests/test_agent_wire_golden.py` + `tests/fixtures/agent_openai_wire_golden.json` 全绿，diff 为空。这份基线**已提前建好**（不等 Phase 1 动手），锁的是线上报文的**文本**而不是解析后的结构：assistant 消息里 `tool_calls` 排在 `content` 之前的真实键序、`arguments` 是带默认分隔符的 JSON 字符串、工具的 `properties → required → type` 顺序。另有三条硬不变量不受快照保护、单独断言：`usage_metadata` 不得进入线上报文（否则缓存每轮失效）、`arguments` 必须是字符串、空 `content` 必须保留。
+
+改这份基线等于宣布"存量会话缓存全部作废"，必须是显式决定。重建方式：`UPDATE_AGENT_WIRE_GOLDEN=1 pytest tests/test_agent_wire_golden.py`，然后逐条 review `git diff`。
 
 **顺带的收益**：`_call_subagent_model`（RSI judge / acceptance 用）本来就只需要"调一次模型拿文本"，可以用新接口直接替换，不必挂在 `subagent` 模块下——这与 [Legacy 退役计划](../progress/AGENT_RUNTIME_LEGACY_RETIREMENT.md) 的 B 类解耦是同一件事，应合并推进。
 

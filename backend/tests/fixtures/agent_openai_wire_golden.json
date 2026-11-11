@@ -1,0 +1,126 @@
+{
+  "conversation": [
+    {
+      "role": "system",
+      "content": "你是千智助手，回答需给出依据。"
+    },
+    {
+      "role": "user",
+      "content": "查一下 11 月 11 日的高优先级订单"
+    },
+    {
+      "role": "assistant",
+      "tool_calls": [
+        {
+          "type": "function",
+          "id": "call_a1",
+          "function": {
+            "name": "query_orders",
+            "arguments": "{\"range\": \"2026-11-11\", \"limit\": 10}"
+          }
+        },
+        {
+          "type": "function",
+          "id": "call_a2",
+          "function": {
+            "name": "query_orders",
+            "arguments": "{\"keyword\": \"急单\"}"
+          }
+        }
+      ],
+      "content": ""
+    },
+    {
+      "role": "tool",
+      "name": "query_orders",
+      "tool_call_id": "call_a1",
+      "content": "{\"ok\": true, \"data\": {\"count\": 3}}"
+    },
+    {
+      "role": "tool",
+      "name": "query_orders",
+      "tool_call_id": "call_a2",
+      "content": "{\"ok\": false, \"summary\": \"关键词无匹配\"}"
+    },
+    {
+      "role": "assistant",
+      "content": "11 月 11 日有 3 笔高优先级订单。"
+    }
+  ],
+  "multimodal": [
+    {
+      "role": "user",
+      "content": [
+        {
+          "type": "text",
+          "text": "看这张报表截图"
+        },
+        {
+          "type": "image_url",
+          "image_url": {
+            "url": "https://static.example.com/report.png"
+          }
+        }
+      ]
+    }
+  ],
+  "tool_schema": {
+    "type": "function",
+    "function": {
+      "name": "query_orders",
+      "description": "按条件查询订单",
+      "parameters": {
+        "properties": {
+          "range": {
+            "properties": {
+              "start": {
+                "description": "开始日期，ISO 8601",
+                "type": "string"
+              },
+              "end": {
+                "description": "结束日期，ISO 8601",
+                "type": "string"
+              }
+            },
+            "required": [
+              "start",
+              "end"
+            ],
+            "type": "object",
+            "description": "查询区间"
+          },
+          "priority": {
+            "enum": [
+              "low",
+              "high"
+            ],
+            "type": "string",
+            "default": "low",
+            "description": "订单优先级"
+          },
+          "limit": {
+            "default": 10,
+            "description": "返回条数",
+            "type": "integer"
+          },
+          "keyword": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "可选关键词"
+          }
+        },
+        "required": [
+          "range"
+        ],
+        "type": "object"
+      }
+    }
+  }
+}
