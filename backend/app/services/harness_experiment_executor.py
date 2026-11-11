@@ -99,8 +99,10 @@ class SubagentCaseExecutor:
         from app.core.agent.harness.middleware import (
             ContextMiddleware,
             PatchToolCallsMiddleware,
+            SummarizationMiddleware,
         )
         from app.core.agent.harness.stack import build_harness_stack
+        from app.core.agent.harness.tokens import input_token_budget
         from app.core.agent.subagent_strategy import resolve_subagent_execution_strategy
         from app.core.agent.usage import sum_usage
         from app.services.model_service import ModelConfigService
@@ -155,6 +157,13 @@ class SubagentCaseExecutor:
                 hooks=(
                     PatchToolCallsMiddleware(),
                     ContextMiddleware(max_tool_chars=settings.agent_harness_tool_result_max_chars),
+                    SummarizationMiddleware(
+                        max_input_tokens=input_token_budget(
+                            context_window=int(getattr(model_config, "context_window", 0) or 0),
+                            max_output_tokens=int(getattr(model_config, "max_tokens", 0) or 0),
+                            ratio=settings.agent_harness_compaction_ratio,
+                        )
+                    ),
                 ),
                 graph=graph,
             )

@@ -16,8 +16,13 @@ from app.core.agent.framework.deferred_tools import DeferredToolMiddleware
 from app.core.agent.framework.native_subagents import build_native_subagent_specs
 from app.core.agent.framework.required_plan import RequiredPlanMiddleware
 from app.core.agent.harness import create_native_agent
-from app.core.agent.harness.middleware import ContextMiddleware, PatchToolCallsMiddleware
+from app.core.agent.harness.middleware import (
+    ContextMiddleware,
+    PatchToolCallsMiddleware,
+    SummarizationMiddleware,
+)
 from app.core.agent.harness.stack import build_harness_stack, describe_stack
+from app.core.agent.harness.tokens import input_token_budget
 from app.core.agent.native_response import map_native_run_response
 from app.core.agent.runtime import (
     _attach_bound_workspace_agents,
@@ -151,6 +156,13 @@ async def run_native_workspace_agent(
         hooks=(
             PatchToolCallsMiddleware(),
             ContextMiddleware(max_tool_chars=settings.agent_harness_tool_result_max_chars),
+            SummarizationMiddleware(
+                max_input_tokens=input_token_budget(
+                    context_window=int(getattr(model_config, "context_window", 0) or 0),
+                    max_output_tokens=int(getattr(model_config, "max_tokens", 0) or 0),
+                    ratio=settings.agent_harness_compaction_ratio,
+                )
+            ),
         ),
         graph=(
             *((RequiredPlanMiddleware(),) if execution_strategy == "plan_and_execute" else ()),

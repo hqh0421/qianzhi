@@ -263,10 +263,12 @@ def test_native_workspace_backend_builds_fixed_profile_and_public_response(monke
         "RequiredPlanMiddleware",
         "DeferredToolMiddleware",
         "HookMiddleware",
+        "HookMiddleware",
     ]
     assert [hook.name for hook in stack[0].hooks] == ["patch_tool_calls"]
     assert stack[1].qianzhi_required_plan is True
-    assert [hook.name for hook in stack[-1].hooks] == ["context"]
+    assert [hook.name for hook in stack[3].hooks] == ["context"]
+    assert [hook.name for hook in stack[4].hooks] == ["summarization"]
     assert captured["messages"][-1] == {"role": "user", "content": "new task"}
     assert captured["context"].session is None
     assert captured["context"].session_factory is not None

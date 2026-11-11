@@ -18,7 +18,11 @@ from app.core.agent.framework.deferred_tools import DeferredToolMiddleware
 from app.core.agent.framework.required_plan import RequiredPlanMiddleware
 from app.core.agent.harness import create_native_agent
 from app.core.agent.harness.graph_hooks import HookMiddleware
-from app.core.agent.harness.middleware import ContextMiddleware, PatchToolCallsMiddleware
+from app.core.agent.harness.middleware import (
+    ContextMiddleware,
+    PatchToolCallsMiddleware,
+    SummarizationMiddleware,
+)
 from app.core.agent.harness.stack import LAYER_ORDER, build_harness_stack, describe_stack
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 
@@ -220,6 +224,7 @@ class RecordingModel(BaseChatModel):
     """先调一次工具，再作答；记录每次调用收到的消息，用于断言线上报文。"""
 
     seen: list = []
+    rounds: int = 1
 
     @property
     def _llm_type(self):
@@ -229,15 +234,18 @@ class RecordingModel(BaseChatModel):
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-        self.seen.append([(message.type, message.content) for message in messages])
-        if any(message.type == "tool" for message in messages):
+        self.seen.append(list(messages))
+        done = sum(1 for message in messages if message.type == "tool")
+        if done >= self.rounds:
             return ChatResult(generations=[ChatGeneration(message=AIMessage(content="done"))])
         return ChatResult(
             generations=[
                 ChatGeneration(
                     message=AIMessage(
                         content="",
-                        tool_calls=[{"id": "c1", "name": "web_search", "args": {"query": "x"}}],
+                        tool_calls=[
+                            {"id": f"c{done + 1}", "name": "web_search", "args": {"query": "x"}}
+                        ],
                     )
                 )
             ]
@@ -313,11 +321,32 @@ def test_oversized_tool_result_is_bounded_for_the_model_but_kept_in_state():
     result = asyncio.run(runtime.run([{"role": "user", "content": "查一下"}], context=_context()))
 
     assert executions, "工具必须真的执行过"
-    second_call = model.seen[-1]
-    tool_contents = [str(content) for role, content in second_call if role == "tool"]
+    tool_contents = [str(message.content) for message in model.seen[-1] if message.type == "tool"]
     assert len(tool_contents[0]) <= 1000 and "已省略" in tool_contents[0]
     kept = [message for message in result.state["messages"] if message.type == "tool"]
     assert len(kept[0].content) > 20000
+
+
+def test_compaction_runs_inside_the_real_graph_and_keeps_tool_pairs_whole():
+    big = json.dumps({"ok": True, "summary": "x" * 20000}, ensure_ascii=False)
+    model = RecordingModel(seen=[], rounds=2)
+    runtime, _ = _agent(
+        model,
+        build_harness_stack(
+            hooks=(SummarizationMiddleware(max_input_tokens=200, keep_tail=1),)
+        ),
+        summary=big,
+    )
+    asyncio.run(runtime.run([{"role": "user", "content": "查两次"}], context=_context()))
+
+    last = model.seen[-1]
+    assert any("已省略早期" in str(message.content) for message in last), "超过预算后必须触发压缩"
+    # 压缩后历史必须仍然合法：每个结果都有调用方，每个调用都有结果。
+    answered = {message.tool_call_id for message in last if message.type == "tool"}
+    called = {
+        call["id"] for message in last for call in (getattr(message, "tool_calls", None) or ())
+    }
+    assert answered and answered == called
 
 
 class _FakeRequest:

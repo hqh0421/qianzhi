@@ -268,4 +268,4 @@ class TestStrategyIsHonoured:
             for item in patched["middleware"]
             for hook in getattr(item, "hooks", ())
         ]
-        assert layers == ["repair", "context"]
+        assert layers == ["repair", "context", "summarization"]

@@ -3,8 +3,8 @@
 分两类：
 
 * **规范钩子**（``HarnessHook``，见 ``engine.hooks``）：不依赖上游类型，由
-  ``harness.graph_hooks.HookMiddleware`` 适配进图。``ContextMiddleware`` 与
-  ``PatchToolCallsMiddleware`` 属于这一类。
+  ``harness.graph_hooks.HookMiddleware`` 适配进图。``PatchToolCallsMiddleware``、
+  ``ContextMiddleware``、``SummarizationMiddleware`` 属于这一类。
 * **Legacy 字典式中间件**（``AgentMiddleware``）：服务于待退役的 Legacy 链路，
   只在 ``harness.create_agent`` 里使用。
 
@@ -18,6 +18,7 @@ from app.core.agent.harness.middleware.context import ContextMiddleware
 from app.core.agent.harness.middleware.mock_backend import MockBackendMiddleware
 from app.core.agent.harness.middleware.patch_tool_calls import PatchToolCallsMiddleware
 from app.core.agent.harness.middleware.subagents import SubAgentMiddleware
+from app.core.agent.harness.middleware.summarization import SummarizationMiddleware
 
 __all__ = [
     "AgentMiddleware",
@@ -25,4 +26,5 @@ __all__ = [
     "MockBackendMiddleware",
     "PatchToolCallsMiddleware",
     "SubAgentMiddleware",
+    "SummarizationMiddleware",
 ]
