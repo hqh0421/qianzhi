@@ -11,12 +11,20 @@ from weakref import WeakValueDictionary
 from langchain.agents import AgentState, create_agent
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ExtendedModelResponse
+from langchain_core.messages import AIMessage, SystemMessage
 from langgraph.types import Command
 
 from app.core.agent.abort import AbortError
 from app.core.agent.framework.contracts import AgentExecutionContext
 from app.core.agent.framework.host_tools import HostInvocation, digest, get_host, host_invocation
+from app.core.agent.harness.budget import (
+    budget_exhausted_notice,
+    classify_task,
+    plan_step_budget,
+    wrap_up_nudge,
+)
 from app.core.agent.prompts.quality import prompt_attribution
+from app.core.agent.usage import cache_hit_rate, sum_usage
 
 # Same-process exclusion also covers separately constructed Harness objects sharing a saver.
 _thread_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
@@ -28,25 +36,85 @@ class BoundAgentState(AgentState):
 
 
 class HostModelBoundary(AgentMiddleware):
+    """模型调用的唯一入口：预算判定、软限提示、硬限优雅收尾。
+
+    三条纪律：
+    - 预算按单次运行计（`run_model_calls`），不按 checkpoint 累计值——否则长会话
+      在第 N 轮被永久卡死；
+    - 软限只在消息末尾追加一条提示，绝不改写 system 开头：前缀缓存按字节匹配，
+      动开头会让整个会话的缓存全部失效；
+    - 硬限不抛异常。抛异常会带走整个 run 的消息历史与已完成的工具结果，调用方
+      拿到的是一个异常而不是「做了一半的答案」。这里返回一条无 tool_calls 的
+      AIMessage，图按「模型主动结束」收尾，state 完整保留。
+    """
+
     async def awrap_model_call(self, request, handler):
         host = get_host()
         if host.persistence_lease is not None:
             await host.persistence_lease.check_owned()
-        if host.model_calls >= host.definition.max_steps:
-            raise RuntimeError("Agent model-call budget exhausted")
+        budget = _resolve_step_budget(host)
+        progress = budget.at(host.run_model_calls)
+        if progress.exhausted:
+            host.stop_reason = "budget_exhausted"
+            await host.emit(
+                "model",
+                "completed",
+                "succeeded",
+                detail={
+                    "attempt": host.run_model_calls,
+                    "stop_reason": "budget_exhausted",
+                    "budget": budget.total,
+                },
+            )
+            return AIMessage(content=budget_exhausted_notice(progress))
+        if progress.should_wrap_up and not host.budget_nudged:
+            host.budget_nudged = True
+            request = request.override(
+                messages=[*request.messages, SystemMessage(wrap_up_nudge(progress))]
+            )
+            await host.emit(
+                "model",
+                "started",
+                "running",
+                detail={"soft_limit": True, "remaining": progress.remaining},
+            )
         host.model_calls += 1
-        await host.emit("model", "started", "running", detail={"attempt": host.model_calls})
+        host.run_model_calls += 1
+        await host.emit("model", "started", "running", detail={"attempt": host.run_model_calls})
         try:
             result = await handler(request)
         except BaseException as exc:
             status = "aborted" if isinstance(exc, (asyncio.CancelledError, AbortError)) else "failed"
-            await host.emit("model", "completed", status, detail={"attempt": host.model_calls})
+            await host.emit("model", "completed", status, detail={"attempt": host.run_model_calls})
             raise
-        await host.emit("model", "completed", "succeeded", detail={"attempt": host.model_calls})
+        await host.emit("model", "completed", "succeeded", detail={"attempt": host.run_model_calls})
         return ExtendedModelResponse(
             model_response=result,
             command=Command(update={"qianzhi_model_calls": host.model_calls}),
         )
+
+
+def _cache_detail(state: dict) -> dict:
+    """本次运行的缓存命中情况，随 run 完成事件上报。
+
+    没有输入 token 时返回空 dict 而不是 0：0 会被读成「缓存完全没命中」，而那种
+    情况通常意味着前缀被动态值污染，是必须排查的故障，不能和「没调用模型」混为一谈。
+    """
+    totals = sum_usage(state.get("messages") or [])
+    rate = cache_hit_rate(totals)
+    if rate is None:
+        return {}
+    return {"cache_read_tokens": totals["cached"], "cache_hit_rate": rate}
+
+
+def _resolve_step_budget(host):
+    """按定义的工具集推导任务形状与预算，同一运行内只算一次。"""
+    if host.step_budget is None:
+        host.step_budget = plan_step_budget(
+            task_class=classify_task(host.definition.tools, has_tools=bool(host.definition.tools)),
+            max_steps=host.definition.max_steps,
+        )
+    return host.step_budget
 
 
 @dataclass(frozen=True)
@@ -57,6 +125,9 @@ class GraphRunResult:
     events: tuple = ()
     run_id: str = ""
     thread_id: str = ""
+    # 机读结束原因。status 仍是 succeeded（做过的活有效），但调用方据此知道
+    # 任务没跑完——子代理要靠它决定是否让父代理续传。
+    stop_reason: str = ""
 
     @property
     def content(self):
@@ -308,7 +379,11 @@ class GraphRuntime:
                 interruptions = tuple(state.get("__interrupt__", ()))
                 status = "waiting_approval" if interruptions else "succeeded"
                 await host.emit(
-                    "run", "completed", status, name=self.definition.name, detail=self._usage_detail()
+                    "run",
+                    "completed",
+                    status,
+                    name=self.definition.name,
+                    detail={**self._usage_detail(), **_cache_detail(state)},
                 )
             finally:
                 host_invocation.reset(token)
@@ -319,6 +394,7 @@ class GraphRuntime:
                 tuple(host.events),
                 run_id=host.run_id,
                 thread_id=thread_id,
+                stop_reason=host.stop_reason,
             )
 
     async def _execute(self, value, config, abort_signal):

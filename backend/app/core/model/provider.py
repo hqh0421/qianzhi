@@ -54,6 +54,11 @@ class ModelResponse:
     cost_cents: Optional[int] = None
     tool_calls: Optional[List[Dict]] = None  # OpenAI function calling 格式
     finish_reason: Optional[str] = None
+    # 命中前缀缓存的输入 token 数。三家字段名不同（OpenAI 的
+    # prompt_tokens_details.cached_tokens、DeepSeek 的 prompt_cache_hit_tokens、
+    # Anthropic 的 cache_read_input_tokens），由 provider 归一化到这里。
+    # 读不到就是 0：没有缓存能力的模型本身命中率为 0，不需要区分"不支持"与"没命中"。
+    cached_input_tokens: int = 0
 
 
 @runtime_checkable

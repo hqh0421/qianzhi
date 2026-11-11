@@ -40,7 +40,7 @@ def test_native_success_maps_tools_tokens_errors_and_citations() -> None:
 
     assert response.content == "最终答案"
     assert response.status == "succeeded"
-    assert response.tokens == {"prompt": 30, "completion": 10, "total": 40}
+    assert response.tokens == {"prompt": 30, "completion": 10, "total": 40, "cached": 0}
     assert response.tool_calls[0].arguments == {"query": "release"}
     assert response.citations[0].url == "https://example.com"
     assert response.structured["nativeRunId"] == "run-1"

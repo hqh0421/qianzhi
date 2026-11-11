@@ -80,7 +80,12 @@ async def test_model_config_drives_messages_tools_parameters_and_usage():
 
     assert isinstance(result, AIMessage)
     assert result.tool_calls == [{"id": "call-1", "name": "search", "args": {"query": "q"}, "type": "tool_call"}]
-    assert result.usage_metadata == {"input_tokens": 7, "output_tokens": 3, "total_tokens": 10}
+    assert result.usage_metadata == {
+        "input_tokens": 7,
+        "output_tokens": 3,
+        "total_tokens": 10,
+        "input_token_details": {"cache_read": 0},
+    }
     call = provider.calls[0]
     assert call["model"] == "model-1" and call["temperature"] == 0.2 and call["max_tokens"] == 321
     assert call["thinking_level"] == "medium"

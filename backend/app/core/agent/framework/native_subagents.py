@@ -171,6 +171,21 @@ def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> StructuredTool:
                 )
         if result is None:
             raise RuntimeError("Native subagent did not produce a result")
+        if result.stop_reason == "budget_exhausted":
+            # 预算耗尽按「未完成但未失败」上报：已产出的内容有效，不能丢；
+            # 但必须显式告诉父代理可以续，否则父代理会当成子任务已闭合。
+            # 这与旧链路的 needsContinuation 是同一语义。
+            partial = str(result.content or "").strip()
+            return json.dumps(
+                {
+                    "ok": False,
+                    "subagent": spec.definition.name,
+                    "reason": "budget_exhausted",
+                    "needs_continuation": True,
+                    "summary": partial[:2000] or "子代理步数预算耗尽，尚未产出结论",
+                },
+                ensure_ascii=False,
+            )
         if result.status != "succeeded":
             # aborted/failed 等状态同样降级为 ok=false 工具结果；中断审批流
             # 已在上面的 interrupt 分支处理，不会走到这里。

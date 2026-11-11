@@ -96,6 +96,8 @@ class QianzhiChatModel(BaseChatModel):
                 "input_tokens": response.input_tokens,
                 "output_tokens": response.output_tokens,
                 "total_tokens": response.input_tokens + response.output_tokens,
+                # LangChain 的标准嵌套字段；下游据此算缓存命中率。
+                "input_token_details": {"cache_read": response.cached_input_tokens},
             },
             response_metadata={"finish_reason": response.finish_reason},
         )

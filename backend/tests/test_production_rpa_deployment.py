@@ -38,5 +38,7 @@ def test_production_compose_keeps_rpa_internal_traffic_off_proxy() -> None:
 def test_production_build_includes_rpa_worker_image() -> None:
     script = (ROOT / "scripts" / "build.ps1").read_text(encoding="utf-8")
     assert '"rpa-worker"' in script
-    assert 'qianzhi-rpa-worker:v1' in script
-    assert "$rpaWorkerImageLatest" in script
+    assert '"qianzhi-rpa-worker"' in script
+    # 自 v2.4 起镜像 tag 一律来自版本解析，脚本里不得再出现 :v1 / :latest 这类
+    # 浮动别名——按浮动 tag 构建会让产物无法追溯回发布版本。
+    assert "$imageTag" in script

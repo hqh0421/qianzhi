@@ -362,7 +362,8 @@ def test_native_subagent_budget_exhaustion_degrades_to_tool_result() -> None:
     payload = json.loads(delegated[-1].content)
     assert payload["ok"] is False
     assert payload["subagent"] == "research"
-    assert payload["reason"] == "subagent_failed"
-    assert "预算" in payload["summary"]
+    # 预算耗尽按独立原因上报，并标记可续传——父代理据此决定继续而不是当成已闭合。
+    assert payload["reason"] == "budget_exhausted"
+    assert payload["needs_continuation"] is True
     # 子代理在熔断前确实执行了若干次工具调用（护栏只限制模型调用数）。
     assert 0 < len(executions) < 10

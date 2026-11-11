@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from app.core.agent.graph_runtime import GraphRunResult
+from app.core.agent.usage import sum_usage
 from app.schemas.agent_runtime import AgentRuntimeRunResponse, AgentRuntimeToolCall
 
 
@@ -41,16 +42,10 @@ def map_native_run_response(result: GraphRunResult, *, model: str) -> AgentRunti
     call_arguments: dict[str, tuple[str, dict[str, Any]]] = {}
     tool_calls: list[AgentRuntimeToolCall] = []
     errors: list[str] = []
-    tokens = {"prompt": 0, "completion": 0, "total": 0}
+    tokens = sum_usage(messages)
     content = ""
 
     for message in messages:
-        usage = getattr(message, "usage_metadata", None) or {}
-        tokens["prompt"] += int(usage.get("input_tokens") or 0)
-        tokens["completion"] += int(usage.get("output_tokens") or 0)
-        tokens["total"] += int(
-            usage.get("total_tokens") or (usage.get("input_tokens") or 0) + (usage.get("output_tokens") or 0)
-        )
         for call in list(getattr(message, "tool_calls", None) or []):
             call_id = str(call.get("id") or "")
             call_arguments[call_id] = (str(call.get("name") or ""), dict(call.get("args") or {}))

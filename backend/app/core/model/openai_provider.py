@@ -103,6 +103,40 @@ def _format_upstream_error(error: Exception, *, base_url: str, model: str, attem
     return f"模型调用失败：{model}，baseUrl={base_url}。{str(error)[:300]}"
 
 
+def _extract_cached_tokens(usage: Any) -> int:
+    """读取本次调用命中前缀缓存的输入 token 数。
+
+    三家字段名不同，按优先级尝试：OpenAI 兼容网关的
+    `prompt_tokens_details.cached_tokens`、DeepSeek 的 `prompt_cache_hit_tokens`、
+    Anthropic 的 `cache_read_input_tokens`。usage 可能是 SDK 对象也可能是 dict
+    （全 URL 网关走 dict），两种都兼容。读不到返回 0。
+
+    没有这个数字就没法判断优化是否生效——缓存命中率是 agent 成本的第一指标，
+    而且命中率长期为 0 往往意味着前缀被某个动态值污染，属于必须能看见的故障。
+    """
+
+    def _get(obj: Any, key: str) -> Any:
+        if obj is None:
+            return None
+        if isinstance(obj, dict):
+            return obj.get(key)
+        return getattr(obj, key, None)
+
+    details = _get(usage, "prompt_tokens_details")
+    for raw in (
+        _get(details, "cached_tokens") if details is not None else None,
+        _get(usage, "prompt_cache_hit_tokens"),
+        _get(usage, "cache_read_input_tokens"),
+    ):
+        if raw is None:
+            continue
+        try:
+            return max(0, int(raw))
+        except (TypeError, ValueError):
+            continue
+    return 0
+
+
 class OpenAICompatibleProvider:
     """OpenAI SDK provider for OpenAI-compatible APIs."""
 
@@ -393,16 +427,25 @@ class OpenAICompatibleProvider:
                         "name": tc.function.name,
                         "arguments": args,
                     })
-            return content, {}, finish_reason, tool_calls, input_tokens, output_tokens
+            return content, usage, finish_reason, tool_calls, input_tokens, output_tokens
 
         attempt = 0
         max_attempts = max(1, settings.model_http_max_retries + 1)
         stripped_advanced_fields = False
         retried_empty_with_max_tokens = False
+        cached_input_tokens = 0
         while True:
             try:
                 raw, source = await _do_request()
-                content, _, finish_reason, tool_calls, input_tokens, output_tokens = await _parse_response(raw, source)
+                (
+                    content,
+                    usage,
+                    finish_reason,
+                    tool_calls,
+                    input_tokens,
+                    output_tokens,
+                ) = await _parse_response(raw, source)
+                cached_input_tokens = _extract_cached_tokens(usage)
                 if (
                     not content.strip()
                     and not tool_calls
@@ -484,6 +527,7 @@ class OpenAICompatibleProvider:
             cost_cents=None,
             tool_calls=tool_calls,
             finish_reason=finish_reason,
+            cached_input_tokens=cached_input_tokens,
         )
 
     async def _request_full_url(self, payload: dict[str, Any]) -> dict[str, Any]:

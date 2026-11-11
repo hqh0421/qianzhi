@@ -47,6 +47,16 @@ class HostInvocation:
     tool_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     run_id: str = ""
     events: list[NativeAgentEvent] = field(default_factory=list)
+    # 本次运行的模型调用数。`model_calls` 是跨轮累计值（持久化到 checkpoint，
+    # 用于展示与配额），但预算必须按单次运行判定：按累计值算会让长会话在第 N 轮
+    # 永久撞墙——用户每轮都在场，新一轮理应重新拿到完整预算。
+    run_model_calls: int = 0
+    # 由 Harness 装配时注入；为空则按 definition 的步数上限现场推导。
+    step_budget: object = None
+    budget_nudged: bool = False
+    # 结束原因的机读标记。预算耗尽不是失败（已完成的工作有效），但也绝不能
+    # 当成正常完成——子代理要据此告诉父代理「没干完、可以续」。
+    stop_reason: str = ""
 
     def check_cancelled(self):
         if self.context.abort_signal is not None and self.context.abort_signal.is_aborted:
