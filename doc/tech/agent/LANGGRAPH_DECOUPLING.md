@@ -1,6 +1,6 @@
 # Agent 内核去 LangGraph 依赖：分阶段迁移
 
-> 文档版本 v2.0｜适用版本：V2｜状态：Phase 0、Phase 1a 已完成，Phase 1b-5 待启动｜更新时间：2026-11-11｜上级入口：[Agent 模块文档索引](README.md)
+> 文档版本 v2.0｜适用版本：V2｜状态：Phase 0、Phase 1a 已完成；Phase 3 前置（钩子协议）已满足｜更新时间：2026-11-11｜上级入口：[Agent 模块文档索引](README.md)
 
 ## 1. 结论先说
 
@@ -142,6 +142,8 @@ Phase 0 (边界层) ✅
 * **Phase 2 可与 Phase 1a 并行**：快照存的是消息「值」而不是消息「类」，序列化到 JSON 即可，不依赖消息类型归属。
 * **Phase 3 与 Phase 4 不可并行**：恢复语义嵌在循环的每一步边界里，循环没定，挂起点就没有锚。
 
-**Phase 3 的前置条件（2026-11-11 调研后补充）**：先统一钩子协议。现在 `framework.middleware.AgentMiddleware`（字典式）与 `hooks.GraphMiddleware`（图内）是两套基类，同一个能力只能长在其中一边——这正是 `ContextMiddleware` / `PatchToolCallsMiddleware` / `FilesystemMiddleware` 三个文件写好了却**从未被实例化**的原因。钩子协议不定，自研循环的插入点就定不下来，后面还得搬一次。详见 [Harness 对标调研](../../research/agent-harness-benchmark-2026-11-11.md)。
+**Phase 3 的前置条件（2026-11-11 已满足）**：先统一钩子协议。改造前 `framework.middleware.AgentMiddleware`（字典式）与 `hooks.GraphMiddleware`（图内）是两套基类，同一个能力只能长在其中一边——这正是 `ContextMiddleware` / `PatchToolCallsMiddleware` / `FilesystemMiddleware` 三个文件写好了却**从未被实例化**的原因。
+
+现在规范协议已在 `engine/hooks.py` 落地（`ModelCall` / `HookPatch` / `HarnessHook`，零上游依赖），业务能力只按协议写一遍，经 `harness/graph_hooks.py` 适配进图。**自研循环的直接收益因此变得具体**：Phase 3 只要让新循环直接消费 `HarnessHook`，`graph_hooks.py` 这一个文件即可删除，业务侧零改动。详见 [Harness 装配与钩子协议](HARNESS_STACK.md)。
 
 **每一步都可以单独发版、单独回滚**——这正是 Phase 0 立边界的意义：回滚只需要改边界层一个文件，不需要回退整仓。Phase 1a 更是把「回滚」压缩到一个模块：`wire.py` 换回上游转换器即可，其余代码零改动。

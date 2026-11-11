@@ -256,8 +256,17 @@ def test_native_workspace_backend_builds_fixed_profile_and_public_response(monke
         "load_tool_detail",
         "external_action",
     ]
-    assert len(captured["middleware"]) == 2
-    assert captured["middleware"][0].qianzhi_required_plan is True
+    # 装配顺序即语义顺序：先修历史，再定结构，最后压缩内容。
+    stack = captured["middleware"]
+    assert [type(item).__name__ for item in stack] == [
+        "HookMiddleware",
+        "RequiredPlanMiddleware",
+        "DeferredToolMiddleware",
+        "HookMiddleware",
+    ]
+    assert [hook.name for hook in stack[0].hooks] == ["patch_tool_calls"]
+    assert stack[1].qianzhi_required_plan is True
+    assert [hook.name for hook in stack[-1].hooks] == ["context"]
     assert captured["messages"][-1] == {"role": "user", "content": "new task"}
     assert captured["context"].session is None
     assert captured["context"].session_factory is not None

@@ -202,6 +202,9 @@ class RequiredPlanMiddleware(PlanMiddleware):
 
     state_schema = RequiredPlanState
     qianzhi_required_plan = True
+    #: Harness 装配层（见 ``harness.stack.LAYER_ORDER``）。计划模式限制模型可调用
+    #: 的工具集，与延迟加载同属结构层。
+    harness_layer = "structure"
 
     def __init__(self, *, max_replans: int = 1) -> None:
         if max_replans != 1:

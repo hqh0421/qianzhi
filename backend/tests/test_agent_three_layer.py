@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic import BaseModel
 
+from app.core.agent.engine import ModelCall, apply_patch
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext, AgentMiddleware
 from app.core.agent.framework.lifecycle import active_lifecycle
 from app.core.agent.harness import create_agent, create_agent_from_definition
@@ -163,31 +164,48 @@ def test_changed_policy_cannot_resume(monkeypatch, runtime_env):
     assert executions == []
 
 
-def test_context_offloading_preserves_tool_pair_and_full_resource():
-    from app.core.agent.framework.lifecycle import AgentLifecycle
+def test_context_hook_budgets_tool_results_without_touching_state():
+    """上下文预算按规范钩子跑：只提交补丁，不重建消息、不改状态。
 
-    middleware = ContextMiddleware(memory="Use Chinese", skills={"research": "Check sources"}, max_tool_chars=1000)
-    scope = AgentLifecycle((middleware,), (), {}, "test")
+    旧实现把超大结果挪进运行期工件表再给一个分页回读工具。那条路要么让工件活不过
+    中断恢复、要么给每个智能体永久加一个工具，而且每个工具本就有窄化参数，属于把
+    同一件事做两遍。现在只做确定性截断：留头留尾 + 说明省略量。
+    """
+    hook = ContextMiddleware(memory="Use Chinese", skills={"research": "Check sources"}, max_tool_chars=1000)
+    content = "x" * 5000
+    call = ModelCall(
+        messages=(
+            {"role": "system", "content": "sys"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "name": "t", "args": {}}]},
+            {"role": "tool", "tool_call_id": "c1", "content": content},
+        ),
+    )
+    patch = hook.before_model(call)
+    assert patch is not None
 
-    async def exercise():
-        token = active_lifecycle.set(scope)
-        try:
-            content = "x" * 5000
-            result = await middleware.on_model_request({}, {
-                "messages": [{"role": "tool", "tool_call_id": "call-1", "content": content}],
-                "tools": [{"function": {"name": "read_agent_context"}}],
-            })
-            assert result["messages"][-1]["tool_call_id"] == "call-1"
-            assert len(result["messages"][-1]["content"]) < 1000
-            name = next(iter(scope.state["extra"]["context_artifacts"]))
-            registry = AgentToolRegistry()
-            registry.register(middleware.tools[0])
-            read = await registry.execute("read_agent_context", {"name": name, "limit": 8000})
-            assert read.summary == content
-            assert "Use Chinese" in result["messages"][0]["content"]
-        finally:
-            active_lifecycle.reset(token)
-    asyncio.run(exercise())
+    patched = apply_patch(
+        call.messages, patch, with_content=lambda item, text: {**item, "content": text}, make_message=dict
+    )
+    # 记忆插在系统消息之后，作为稳定前缀的一部分。
+    assert patched[1]["role"] == "system"
+    assert "Use Chinese" in patched[1]["content"]
+    assert "research" in patched[1]["content"]
+    # 工具消息仍然配着原来的 tool_call_id，只是变短了。
+    tool_message = patched[-1]
+    assert tool_message["tool_call_id"] == "c1"
+    assert len(tool_message["content"]) <= 1000
+    assert "已省略" in tool_message["content"]
+    # 补丁是纯函数：同一输入永远同一字节。
+    assert hook.before_model(call) == patch
+
+
+def test_context_hook_can_be_disabled_and_ignores_small_results():
+    assert ContextMiddleware(max_tool_chars=0).before_model(
+        ModelCall(messages=({"role": "tool", "tool_call_id": "c1", "content": "y" * 5000},))
+    ) is None
+    assert ContextMiddleware().before_model(
+        ModelCall(messages=({"role": "tool", "tool_call_id": "c1", "content": "short"},))
+    ) is None
 
 
 def test_configuration_rejects_silent_placeholders_and_duplicates():

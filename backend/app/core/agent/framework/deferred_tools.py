@@ -11,6 +11,10 @@ from app.core.agent.engine import GraphMiddleware
 class DeferredToolMiddleware(GraphMiddleware):
     """Expose only upfront tools until load_tool_detail records exact names."""
 
+    #: Harness 装配层（见 ``harness.stack.LAYER_ORDER``）：决定模型这一轮看得见
+    #: 哪些工具，属于结构层。
+    harness_layer = "structure"
+
     def __init__(self, *, upfront_names: Iterable[str], deferred_names: Iterable[str]) -> None:
         self._upfront_names = frozenset(upfront_names)
         self._deferred_names = frozenset(deferred_names)

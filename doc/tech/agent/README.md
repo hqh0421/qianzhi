@@ -8,6 +8,7 @@
 | 实现说明 | [Agent 技术实现](AGENT_TECH_IMPLEMENTATION.md) | 当前代码、路由、工具所有权、迁移和缺口 |
 | 专项规范 | [三层架构](AGENT_THREE_LAYER_ARCHITECTURE.md) | Harness / Framework / Runtime 职责 |
 | 专项规范 | [Agent Harness](AGENT_HARNESS_ARCHITECTURE.md) | 能力组装、内部 SDK、高码入口和上下文策略 |
+| 专项规范 | [Harness 装配与钩子协议](HARNESS_STACK.md) | 唯一装配点、层顺序、规范钩子补丁语义 |
 | 专项规范 | [会话系统](CONVERSATION_SYSTEM.md) | 会话、消息、并发、幂等和恢复 |
 | 专项规范 | [系统提示词工程](SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md) | Prompt 组装、版本、Manifest 和评测 |
 | 专项规范 | [AI Agent 生成](AI_AGENT_GENERATION_ARCHITECTURE.md) | 草稿、校验、试运行和发布 |

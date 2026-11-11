@@ -250,11 +250,22 @@ class TestStrategyIsHonoured:
         # Native 的计划模式是 fail-closed 契约：没有 write_todos 与中间件就直接报错，
         # 所以两者必须同时挂上。
         assert "write_todos" in definition.tools
-        assert patched["middleware"] and len(patched["middleware"]) == 1
+        assert any(
+            getattr(item, "qianzhi_required_plan", False) for item in patched["middleware"]
+        )
 
     @pytest.mark.asyncio
     async def test_react_strategy_installs_no_plan_middleware(self, patched):
         patched["result"] = _RunResult(state={"messages": []})
         await SubagentCaseExecutor(session=object()).execute(_request(spec={"executionStrategy": "react"}))
         assert patched["definition"].execution_mode == "react"
-        assert not patched["middleware"]
+        assert not any(
+            getattr(item, "qianzhi_required_plan", False) for item in patched["middleware"]
+        )
+        # 与生产同一个装配点：即便没有计划契约，上下文与悬空调用修复两层也在。
+        layers = [
+            getattr(hook, "harness_layer", "")
+            for item in patched["middleware"]
+            for hook in getattr(item, "hooks", ())
+        ]
+        assert layers == ["repair", "context"]

@@ -7,17 +7,17 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
-from app.libs.logging import get_logger
-
 from app.core.agent.abort import AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.db_transaction import release_transaction_before_external_wait
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.deferred_tools import DeferredToolMiddleware
-from app.core.agent.framework.required_plan import RequiredPlanMiddleware
 from app.core.agent.framework.native_subagents import build_native_subagent_specs
+from app.core.agent.framework.required_plan import RequiredPlanMiddleware
 from app.core.agent.harness import create_native_agent
+from app.core.agent.harness.middleware import ContextMiddleware, PatchToolCallsMiddleware
+from app.core.agent.harness.stack import build_harness_stack, describe_stack
 from app.core.agent.native_response import map_native_run_response
 from app.core.agent.runtime import (
     _attach_bound_workspace_agents,
@@ -26,6 +26,7 @@ from app.core.agent.runtime import (
 )
 from app.core.agent.tool_catalog import is_deferred_for_main_agent
 from app.db.session_factory import session_factory
+from app.libs.logging import get_logger
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunResponse
 from app.services.agent_event_store import PostgresAgentEventStore
 from app.services.agent_native_runtime_resources import agent_native_runtime_resources
@@ -145,19 +146,32 @@ async def run_native_workspace_agent(
     quota = resolve_agent_environment_quota()
     if quota is not None:
         resource_budget = RunResourceBudget(quota=quota)
+    # 唯一装配点：层顺序与内容都在 harness.stack 里定，调用点只声明「要哪些能力」。
+    stack = build_harness_stack(
+        hooks=(
+            PatchToolCallsMiddleware(),
+            ContextMiddleware(max_tool_chars=settings.agent_harness_tool_result_max_chars),
+        ),
+        graph=(
+            *((RequiredPlanMiddleware(),) if execution_strategy == "plan_and_execute" else ()),
+            DeferredToolMiddleware(upfront_names=upfront_names, deferred_names=deferred_names),
+        ),
+    )
+    logger.info(
+        "native harness stack conversation=%s layers=%s",
+        conversation_id,
+        " -> ".join(describe_stack(stack)),
+    )
     runtime = create_native_agent(
         definition,
         model_config=model_config,
         tools=direct_tools,
         subagents=specs,
         resource_budget=resource_budget,
-        middleware=(
-            *((RequiredPlanMiddleware(),) if execution_strategy == "plan_and_execute" else ()),
-            DeferredToolMiddleware(upfront_names=upfront_names, deferred_names=deferred_names),
-        ),
+        middleware=stack,
         checkpointer=persistence.checkpointer,
         persistence=persistence,
-        revision="workspace-supervisor-native-v3",
+        revision="workspace-supervisor-native-v4",
     )
     await release_transaction_before_external_wait(session)
     context = AgentExecutionContext(

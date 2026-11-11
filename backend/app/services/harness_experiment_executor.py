@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
+from app.config import settings
 from app.core.agent.rsi.experiment import RunOutcome
 from app.core.agent.subagent import SubAgentDefinition
 from app.libs.logging import get_logger
@@ -95,6 +96,11 @@ class SubagentCaseExecutor:
         from app.core.agent.framework.native_subagents import build_native_subagent_specs
         from app.core.agent.framework.required_plan import RequiredPlanMiddleware
         from app.core.agent.harness import create_native_agent
+        from app.core.agent.harness.middleware import (
+            ContextMiddleware,
+            PatchToolCallsMiddleware,
+        )
+        from app.core.agent.harness.stack import build_harness_stack
         from app.core.agent.subagent_strategy import resolve_subagent_execution_strategy
         from app.core.agent.usage import sum_usage
         from app.services.model_service import ModelConfigService
@@ -128,7 +134,7 @@ class SubagentCaseExecutor:
         ).selected
         try:
             spec = build_native_subagent_specs([effective], registry)[0]
-            middleware: tuple[Any, ...] = ()
+            graph: tuple[Any, ...] = ()
             if strategy == "plan_and_execute":
                 # Native 的计划模式要求 write_todos 在工具清单里，且必须挂一个
                 # required-plan 中间件；两者都是 fail-closed 契约的一部分。
@@ -143,7 +149,15 @@ class SubagentCaseExecutor:
                         }
                     ),
                 )
-                middleware = (RequiredPlanMiddleware(),)
+                graph = (RequiredPlanMiddleware(),)
+            # 与生产同一个装配点：实验跑的就是线上那套栈，顺序不可能分叉。
+            middleware = build_harness_stack(
+                hooks=(
+                    PatchToolCallsMiddleware(),
+                    ContextMiddleware(max_tool_chars=settings.agent_harness_tool_result_max_chars),
+                ),
+                graph=graph,
+            )
             runtime = create_native_agent(
                 spec.definition,
                 model_config=model_config,

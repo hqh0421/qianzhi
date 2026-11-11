@@ -1,0 +1,332 @@
+"""Harness 装配点与规范钩子协议：顺序、补丁语义、以及两条真实护栏。"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+
+import pytest
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from langgraph.checkpoint.memory import InMemorySaver
+from pydantic import BaseModel
+
+from app.core.agent.engine import HookPatch, ModelCall, apply_patch
+from app.core.agent.framework import AgentDefinition, AgentExecutionContext
+from app.core.agent.framework.deferred_tools import DeferredToolMiddleware
+from app.core.agent.framework.required_plan import RequiredPlanMiddleware
+from app.core.agent.harness import create_native_agent
+from app.core.agent.harness.graph_hooks import HookMiddleware
+from app.core.agent.harness.middleware import ContextMiddleware, PatchToolCallsMiddleware
+from app.core.agent.harness.stack import LAYER_ORDER, build_harness_stack, describe_stack
+from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
+
+# --------------------------------------------------------------------------- 协议
+
+
+def _wire(messages):
+    return apply_patch(messages, HookPatch(), with_content=lambda m, t: m, make_message=dict)
+
+
+def test_patch_replaces_content_in_place_and_keeps_every_other_field():
+    messages = [
+        {"role": "tool", "tool_call_id": "c1", "name": "t", "content": "long"},
+        {"role": "user", "content": "hi"},
+    ]
+    patched = apply_patch(
+        messages,
+        HookPatch(contents={0: "short"}),
+        with_content=lambda item, text: {**item, "content": text},
+        make_message=dict,
+    )
+    assert patched[0] == {"role": "tool", "tool_call_id": "c1", "name": "t", "content": "short"}
+    # 未被修改的消息必须是同一个对象，不能顺手重建。
+    assert patched[1] is messages[1]
+
+
+def test_patch_drop_and_insert_keep_original_index_addressing():
+    messages = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    patched = apply_patch(
+        messages,
+        HookPatch(drop=frozenset({1}), inserts=((1, {"role": "system", "content": "m"}),)),
+        with_content=lambda item, text: item,
+        make_message=dict,
+    )
+    assert [m["content"] for m in patched] == ["s", "m"]
+
+
+def test_patch_rejects_bounds_violations_instead_of_guessing():
+    messages = [{"role": "user", "content": "u"}]
+    with pytest.raises(IndexError):
+        apply_patch(messages, HookPatch(drop=frozenset({5})), with_content=lambda m, t: m, make_message=dict)
+    with pytest.raises(IndexError):
+        apply_patch(
+            messages,
+            HookPatch(inserts=((9, {"role": "system", "content": "x"}),)),
+            with_content=lambda m, t: m,
+            make_message=dict,
+        )
+
+
+def test_hooks_cannot_fabricate_assistant_messages():
+    # 伪造模型发言会改写对话语义；补工具结果则可以，但必须带调用 ID。
+    with pytest.raises(ValueError):
+        HookPatch(inserts=((0, {"role": "assistant", "content": "x"}),))
+    with pytest.raises(ValueError):
+        HookPatch(inserts=((0, {"role": "tool", "content": "x"}),))
+
+
+def test_hooks_run_in_order_and_later_hooks_see_earlier_result():
+    seen: list[int] = []
+
+    class Grow:
+        name = "grow"
+        harness_layer = "context"
+
+        def before_model(self, call):
+            seen.append(len(call.messages))
+            return HookPatch(inserts=((len(call.messages), {"role": "user", "content": "x"}),))
+
+    middleware = HookMiddleware((Grow(), Grow()))
+
+    async def handler(patched):
+        return patched
+
+    result = asyncio.run(
+        middleware.awrap_model_call(
+            _FakeRequest(messages=[{"role": "user", "content": "hi"}], tools=[]), handler
+        )
+    )
+    # 后一个钩子看到的是前一个改完之后的列表，补丁下标永远相对于「当前」。
+    assert seen == [1, 2]
+    assert len(result.messages) == 3
+
+
+# --------------------------------------------------------------------------- 装配
+
+
+def test_stack_orders_layers_regardless_of_input_order():
+    stack = build_harness_stack(
+        hooks=(ContextMiddleware(), PatchToolCallsMiddleware()),
+        graph=(DeferredToolMiddleware(upfront_names=("a",), deferred_names=("b",)),),
+    )
+    assert describe_stack(stack) == [
+        "HookMiddleware(patch_tool_calls)",
+        "DeferredToolMiddleware",
+        "HookMiddleware(context)",
+    ]
+
+
+def test_stack_rejects_unknown_layer_and_duplicates():
+    class Stray:
+        name = "stray"
+        harness_layer = "nowhere"
+
+        def before_model(self, call):
+            return None
+
+    with pytest.raises(ValueError, match="unknown harness_layer"):
+        build_harness_stack(hooks=(Stray(),))
+    with pytest.raises(ValueError, match="Duplicate"):
+        build_harness_stack(hooks=(ContextMiddleware(), ContextMiddleware()))
+
+
+def test_plan_contract_sits_in_the_structure_layer():
+    assert "structure" in LAYER_ORDER
+    stack = build_harness_stack(graph=(RequiredPlanMiddleware(),))
+    assert describe_stack(stack) == ["RequiredPlanMiddleware"]
+
+
+# --------------------------------------------------------------------------- 悬空调用
+
+
+def test_dangling_tool_call_gets_a_result_instead_of_a_provider_error():
+    hook = PatchToolCallsMiddleware()
+    call = ModelCall(
+        messages=(
+            {"role": "user", "content": "下单"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "type": "function",
+                        "id": "call-1",
+                        "function": {"name": "write_order", "arguments": "{}"},
+                    }
+                ],
+            },
+        )
+    )
+    patch = hook.before_model(call)
+    assert patch is not None
+    patched = apply_patch(call.messages, patch, with_content=lambda m, t: m, make_message=dict)
+    assert patched[-1]["role"] == "tool"
+    assert patched[-1]["tool_call_id"] == "call-1"
+    assert patched[-1]["name"] == "write_order"
+    assert "did not complete" in patched[-1]["content"]
+    # 纯函数：同一份历史每次补出同样的字节，不会每轮换前缀。
+    assert hook.before_model(call) == patch
+
+
+def test_partial_tool_results_are_completed_not_duplicated():
+    hook = PatchToolCallsMiddleware()
+    call = ModelCall(
+        messages=(
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {"type": "function", "id": "a", "function": {"name": "x", "arguments": "{}"}},
+                    {"type": "function", "id": "b", "function": {"name": "y", "arguments": "{}"}},
+                ],
+            },
+            {"role": "tool", "tool_call_id": "a", "name": "x", "content": "done"},
+            {"role": "user", "content": "继续"},
+        )
+    )
+    patch = hook.before_model(call)
+    assert patch is not None
+    assert [position for position, _ in patch.inserts] == [2]
+    assert [message["tool_call_id"] for _, message in patch.inserts] == ["b"]
+
+
+def test_valid_history_produces_no_patch():
+    hook = PatchToolCallsMiddleware()
+    call = ModelCall(
+        messages=(
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {"type": "function", "id": "a", "function": {"name": "x", "arguments": "{}"}},
+                ],
+            },
+            {"role": "tool", "tool_call_id": "a", "name": "x", "content": "done"},
+        )
+    )
+    assert hook.before_model(call) is None
+
+
+# --------------------------------------------------------------------------- 端到端
+
+
+class Query(BaseModel):
+    query: str
+
+
+class RecordingModel(BaseChatModel):
+    """先调一次工具，再作答；记录每次调用收到的消息，用于断言线上报文。"""
+
+    seen: list = []
+
+    @property
+    def _llm_type(self):
+        return "harness-stack-test"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.seen.append([(message.type, message.content) for message in messages])
+        if any(message.type == "tool" for message in messages):
+            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="done"))])
+        return ChatResult(
+            generations=[
+                ChatGeneration(
+                    message=AIMessage(
+                        content="",
+                        tool_calls=[{"id": "c1", "name": "web_search", "args": {"query": "x"}}],
+                    )
+                )
+            ]
+        )
+
+
+def _agent(model, middleware, *, tool_names=("web_search",), summary="ok"):
+    executions: list = []
+
+    async def search(payload, session):
+        executions.append(payload)
+        return AgentToolExecutionResult(ok=True, summary=summary)
+
+    registry = AgentToolRegistry()
+    definition_tool = AgentToolDefinition(
+        name="web_search",
+        title="Search",
+        description="Search",
+        category="research",
+        input_model=Query,
+        executor=search,
+    )
+    registry.register(definition_tool)
+    runtime = create_native_agent(
+        AgentDefinition(name="stacked", tools=tool_names),
+        model=model,
+        tools=[definition_tool],
+        checkpointer=InMemorySaver(),
+        revision="harness-stack-test-v1",
+        middleware=middleware,
+    )
+    return runtime, executions
+
+
+def _context():
+    return AgentExecutionContext(workspace_id="w", conversation_id="c", actor_user_id="u", session=object())
+
+
+def test_hook_middleware_keeps_usage_metadata_when_replacing_content():
+    """换 content 不许重建消息：一重建就丢计费元数据，缓存命中率随之归零。"""
+
+    class Rewrite:
+        name = "rewrite"
+        harness_layer = "context"
+
+        def before_model(self, call):
+            return HookPatch(contents={0: "short"})
+
+    message = AIMessage(
+        content="y" * 50,
+        usage_metadata={"input_tokens": 10, "output_tokens": 2, "total_tokens": 12},
+    )
+    middleware = HookMiddleware((Rewrite(),))
+
+    async def handler(patched):
+        return patched
+
+    patched = asyncio.run(middleware.awrap_model_call(_FakeRequest(messages=[message], tools=[]), handler))
+    assert patched.messages[0].content == "short"
+    assert patched.messages[0].usage_metadata == {
+        "input_tokens": 10,
+        "output_tokens": 2,
+        "total_tokens": 12,
+    }
+
+
+def test_oversized_tool_result_is_bounded_for_the_model_but_kept_in_state():
+    big = json.dumps({"ok": True, "summary": "x" * 20000}, ensure_ascii=False)
+    model = RecordingModel(seen=[])
+    runtime, executions = _agent(
+        model, build_harness_stack(hooks=(ContextMiddleware(max_tool_chars=1000),)), summary=big
+    )
+    result = asyncio.run(runtime.run([{"role": "user", "content": "查一下"}], context=_context()))
+
+    assert executions, "工具必须真的执行过"
+    second_call = model.seen[-1]
+    tool_contents = [str(content) for role, content in second_call if role == "tool"]
+    assert len(tool_contents[0]) <= 1000 and "已省略" in tool_contents[0]
+    kept = [message for message in result.state["messages"] if message.type == "tool"]
+    assert len(kept[0].content) > 20000
+
+
+class _FakeRequest:
+    """最小 ModelRequest 替身：只实现适配层真正用到的三个成员。"""
+
+    def __init__(self, *, messages, tools):
+        self.messages = list(messages)
+        self.tools = list(tools)
+
+    def override(self, **kwargs):
+        clone = _FakeRequest(messages=kwargs.get("messages", self.messages), tools=self.tools)
+        return clone

@@ -46,11 +46,15 @@ from app.core.agent.engine.checkpoint import InMemoryCheckpointStore, PostgresCh
 from app.core.agent.engine.hooks import (
     ExtendedModelResponse,
     GraphMiddleware,
+    HarnessHook,
+    HookPatch,
+    ModelCall,
     ModelRequest,
     ModelResponse,
     PlanMiddleware,
     PlanState,
     ToolScope,
+    apply_patch,
 )
 from app.core.agent.engine.loop import GraphCommand, LoopState, build_agent_loop
 from app.core.agent.engine.messages import (
@@ -79,10 +83,13 @@ __all__ = [
     "ExtendedModelResponse",
     "GraphCommand",
     "GraphMiddleware",
+    "HarnessHook",
+    "HookPatch",
     "HostTool",
     "InMemoryCheckpointStore",
     "HumanMessage",
     "LoopState",
+    "ModelCall",
     "ModelRequest",
     "ModelResponse",
     "PlanMiddleware",
@@ -91,6 +98,7 @@ __all__ = [
     "SystemMessage",
     "ToolMessage",
     "ToolScope",
+    "apply_patch",
     "build_agent_loop",
     "execution_identity",
     "request_approval",

@@ -88,6 +88,9 @@ class Settings(BaseSettings):
     )
     agent_native_max_concurrent_runs: int = Field(default=32, gt=0, le=1024)
     agent_native_capacity_wait_seconds: float = Field(default=1, ge=0, le=30)
+    # 单条工具结果进入模型上下文的字符上限；超出留头留尾并标注省略量。
+    # 0 表示关闭截断。各工具自身还有更细的 maxChars 参数，这里是全局兜底。
+    agent_harness_tool_result_max_chars: int = Field(default=8000, ge=0, le=200000)
     # Native is the V2 default; deployments can explicitly select Legacy for rollback.
     agent_runtime_backend: Literal["legacy", "native"] = "native"
     # Per-run environment resource quotas (file ops / write bytes / network calls)
