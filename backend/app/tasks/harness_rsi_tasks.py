@@ -19,7 +19,20 @@ logger = get_logger("tasks.harness_rsi")
 DEFAULT_MAX_RUNS_PER_TASK = 200
 
 
-@celery_app.task(bind=True, max_retries=0)
+# FR-18/实验编排用真实模型串行跑几十个 run（基线 12 + 候选含基线重跑 24 + 盲评），
+# 分钟级每 run，全局限时（soft 240s/hard 300s）是知识任务的口径，套在编排任务上
+# 会在第一轮基线中途被打断（灰度 2026-11-12 实测 SoftTimeLimitExceeded）。
+# 真正的经济上限是 budget_tokens；这里的时限只是防泄漏的保险丝。
+_HARNESS_TASK_SOFT_TIME_LIMIT = 6000  # 100 分钟
+_HARNESS_TASK_TIME_LIMIT = 6600  # 110 分钟
+
+
+@celery_app.task(
+    bind=True,
+    max_retries=0,
+    soft_time_limit=_HARNESS_TASK_SOFT_TIME_LIMIT,
+    time_limit=_HARNESS_TASK_TIME_LIMIT,
+)
 def run_harness_experiment_task(self, experiment_id: str, max_runs: int | None = None) -> dict[str, Any]:
     """驱动一场实验。返回处理条数与实验最终状态，便于运维核对。"""
     return asyncio.run(_run_experiment(experiment_id, max_runs or DEFAULT_MAX_RUNS_PER_TASK))
@@ -94,7 +107,12 @@ async def _run_experiment(
     return {"experimentId": experiment_id, "processed": processed, "status": final_status}
 
 
-@celery_app.task(bind=True, max_retries=0)
+@celery_app.task(
+    bind=True,
+    max_retries=0,
+    soft_time_limit=_HARNESS_TASK_SOFT_TIME_LIMIT,
+    time_limit=_HARNESS_TASK_TIME_LIMIT,
+)
 def run_harness_optimization_task(self, optimization_id: str) -> dict[str, Any]:
     """驱动一次一键优化的全部阶段（FR-18）。客户只感知「发起」与「结论」。"""
     return asyncio.run(_run_optimization(optimization_id))
