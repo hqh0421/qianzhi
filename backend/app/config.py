@@ -80,6 +80,10 @@ class Settings(BaseSettings):
     agent_event_retention_days: int = 30
     agent_event_retention_interval_seconds: int = 6 * 60 * 60
     agent_event_retention_batch_size: int = 5000
+    # 编排行 reaper：worker 强杀后卡在 running 的编排/实验行由 API 进程兜底落失败。
+    # stale_after 必须大于 harness 编排任务的 Celery 硬限（110 分钟），否则误杀慢任务。
+    harness_reaper_interval_seconds: int = Field(default=600, ge=60, le=86400)
+    harness_reaper_stale_after_seconds: int = Field(default=2 * 60 * 60, ge=300, le=7 * 24 * 3600)
     agent_runtime_schema: str = "qianzhi_agent_runtime"
     agent_native_approval_modes: str = Field(
         default="risk_only",

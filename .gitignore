@@ -81,6 +81,9 @@ celerybeat.pid
 # 日志
 backend/logs/
 
+# build.ps1 构建前暂存的场景包副本（仓库根 agent-scenarios 才是事实源）
+backend/agent-scenarios/
+
 # Alembic
 backend/migrations/versions/*.pyc
 node_modules
