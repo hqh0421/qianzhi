@@ -144,8 +144,14 @@ class AgentEventStorePostgresTests(unittest.TestCase):
                         conversation_id=conversation_id,
                     )
                 )
+                # 按本用例的会话计数。断言全表行数在复用的集成库上必然失败
+                # （历史运行留下的行还在），会让门禁变成"只能在全新库上跑"。
                 self.assertEqual(
-                    await session.scalar(select(func.count()).select_from(AgentRunEvent)),
+                    await session.scalar(
+                        select(func.count())
+                        .select_from(AgentRunEvent)
+                        .where(AgentRunEvent.conversation_id == conversation_id)
+                    ),
                     2,
                 )
 

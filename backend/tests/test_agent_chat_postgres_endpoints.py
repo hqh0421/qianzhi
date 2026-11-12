@@ -99,7 +99,20 @@ async def _run_native_public_endpoint_gate(monkeypatch):
     actor_id = str(uuid4())
     schema = f"qz_endpoint_{uuid4().hex}"
     database_url = agent.settings.database_url
-    engine = create_async_engine(database_url, pool_pre_ping=True)
+    # 全链路隔离在这个 schema 里：迁移会把同名表建在 public，若这里不换
+    # search_path，create_all 落到 public 变成空操作，而收尾的 drop_all 会真的
+    # 去删 public 里的业务表（且被 workflow_checkpoints 的外键挡住，直接报错）。
+    # 换掉 search_path 之后，create_all / 查询 / 收尾的 DROP SCHEMA CASCADE 都在
+    # 同一个隔离 schema 内完成，public 一行不动。
+    bootstrap = create_async_engine(database_url, pool_pre_ping=True)
+    async with bootstrap.begin() as connection:
+        await connection.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
+    await bootstrap.dispose()
+    engine = create_async_engine(
+        database_url,
+        pool_pre_ping=True,
+        connect_args={"server_settings": {"search_path": schema}},
+    )
     create_session = async_sessionmaker(engine, expire_on_commit=False)
     persistence = PostgresAgentPersistence(
         database_url.replace("postgresql+asyncpg://", "postgresql://", 1),
@@ -249,7 +262,8 @@ async def _run_native_public_endpoint_gate(monkeypatch):
             assert streamed_replay["hasMore"] is True
             assert streamed_replay["nextCursor"] is not None
     finally:
+        # 只清隔离 schema：drop_all 走 metadata 顺序，删不掉没登记在 metadata 里
+        # 的 workflow_checkpoints 外键。
         async with engine.begin() as connection:
             await connection.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-            await connection.run_sync(lambda sync: Base.metadata.drop_all(sync, tables=list(reversed(tables))))
         await engine.dispose()

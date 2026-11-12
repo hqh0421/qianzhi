@@ -20,6 +20,13 @@ FROM dependencies AS builder
 COPY frontend frontend
 
 ENV NEXT_TELEMETRY_DISABLED=1
+
+# 明鉴评测入口（FR-19）：NEXT_PUBLIC_* 由 Next 在**构建期**内联进客户端包，
+# 运行时再 docker run -e 是无效的——面板会静默隐藏入口。因此这里必须声明
+# ARG，值由 scripts/build.ps1 -MingjianBaseUrl 传入；未传则留空，面板隐藏入口。
+ARG NEXT_PUBLIC_MINGJIAN_BASE_URL=
+ENV NEXT_PUBLIC_MINGJIAN_BASE_URL=${NEXT_PUBLIC_MINGJIAN_BASE_URL}
+
 RUN pnpm --filter @qianzhi/frontend build
 
 FROM node:22-alpine AS runner

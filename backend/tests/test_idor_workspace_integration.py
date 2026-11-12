@@ -1,29 +1,29 @@
 """Real PostgreSQL IDOR matrix; opt in with QIANZHI_RUN_INTEGRATION_TESTS=1."""
 
 import asyncio
-from datetime import UTC, datetime, timedelta
 import hashlib
 import os
 import unittest
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.config import settings
 from app.api.v1.conversation import _require_workspace_workflow
-from app.api.v1.identity import list_invitations, revoke_invitation
-from app.core.agent.tools.registry import create_default_agent_tool_registry
+from app.api.v1.identity import WorkspaceContext, list_invitations, revoke_invitation
+from app.config import settings
 from app.core.agent.subagent import _auto_validate_workflow
+from app.core.agent.tools.registry import create_default_agent_tool_registry
 from app.core.file_system.service import FileService
 from app.core.workflow import load_workflow_for_run
 from app.models.conversation import Conversation
 from app.models.identity import User, Workspace, WorkspaceInvitation, WorkspaceMember
 from app.models.knowledge import KnowledgeBase
 from app.models.model_config import ModelConfig
-from app.models.workspace_file import WorkspaceFile
 from app.models.workflow import Workflow
+from app.models.workspace_file import WorkspaceFile
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.repositories.model_repository import ModelConfigRepository
@@ -208,10 +208,12 @@ class WorkspaceIdorIntegrationTests(unittest.TestCase):
                     await identity_service.require_member(session, user_a_id, workspace_b)
                 self.assertEqual(denied.exception.status_code, 403)
                 with self.assertRaises(HTTPException) as invitation_list_denied:
-                    await list_invitations(workspace_b, user_a, session)
+                    await list_invitations(workspace_b, user_a, WorkspaceContext(workspace_a, user_a), session)
                 self.assertEqual(invitation_list_denied.exception.status_code, 403)
                 with self.assertRaises(HTTPException) as invitation_revoke_denied:
-                    await revoke_invitation(workspace_b, invitation_id, user_a, session)
+                    await revoke_invitation(
+                        workspace_b, invitation_id, user_a, WorkspaceContext(workspace_a, user_a), session
+                    )
                 self.assertEqual(invitation_revoke_denied.exception.status_code, 403)
                 b_workflow = await workflow_repo.get(workflow_id, tenant_id=workspace_b)
                 self.assertIsNotNone(b_workflow)
@@ -231,7 +233,9 @@ class WorkspaceIdorIntegrationTests(unittest.TestCase):
                 await session.execute(delete(Conversation).where(Conversation.id == conversation_id))
                 await session.execute(delete(Workflow).where(Workflow.id == workflow_id))
                 await session.execute(delete(WorkspaceInvitation).where(WorkspaceInvitation.id == invitation_id))
-                await session.execute(delete(WorkspaceMember).where(WorkspaceMember.workspace_id.in_([workspace_a, workspace_b])))
+                await session.execute(
+                    delete(WorkspaceMember).where(WorkspaceMember.workspace_id.in_([workspace_a, workspace_b]))
+                )
                 await session.execute(delete(Workspace).where(Workspace.id.in_([workspace_a, workspace_b])))
                 await session.execute(delete(User).where(User.id.in_([user_a_id, user_b_id])))
                 await session.commit()

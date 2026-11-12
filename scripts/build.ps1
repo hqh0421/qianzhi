@@ -23,6 +23,7 @@
 #   .\scripts\build.ps1 -Version v2.4 -Push         # + push to registry
 #   .\scripts\build.ps1                             # local build, tag dev-<sha>
 #   .\scripts\build.ps1 -Only backend,web -Version v2.4 -Push
+#   .\scripts\build.ps1 -Version v2.4 -MingjianBaseUrl http://mingjian.example.com
 #   .\scripts\build.ps1 -SkipBuild -Only backend -Push -Version v2.4
 #   .\scripts\build.ps1 -Version v2.4 -DryRun       # print resolved plan only
 #
@@ -37,7 +38,10 @@ param(
     [switch]$SkipBuild,
     [string[]]$Only = @(),
     [switch]$AllowDowngrade,
-    [switch]$DryRun
+    [switch]$DryRun,
+    # 明鉴前端基址（FR-19）：形如 http://mingjian.example.com。NEXT_PUBLIC_*
+    # 在构建期被内联进客户端包，只能在构建时传入；留空则不显示评测详情入口。
+    [string]$MingjianBaseUrl = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -477,6 +481,14 @@ foreach ($key in $images.Keys) {
     $buildArgs = @("build", "--provenance=false", "-f", (Join-Path $root $image.Dockerfile), "-t", $image.LocalImage)
     if ($key -eq "backend" -or $key -eq "web") {
         $buildArgs += @("--build-arg", "APP_VERSION=$imageTag")
+    }
+    if ($key -eq "web") {
+        if ($MingjianBaseUrl) {
+            $buildArgs += @("--build-arg", "NEXT_PUBLIC_MINGJIAN_BASE_URL=$MingjianBaseUrl")
+            Write-Host "  MingJian entry: $MingjianBaseUrl" -ForegroundColor DarkGray
+        } else {
+            Write-Host "  MingJian entry: disabled (-MingjianBaseUrl not set)" -ForegroundColor Yellow
+        }
     }
     if ($NoCache) {
         $buildArgs += "--no-cache"
