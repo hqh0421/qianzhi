@@ -1,0 +1,28 @@
+# v2 后端质量门禁流水线（Gitee Go）
+# 前置：仓库需开通 Gitee Go（设置 → 治理 → Gitee Go），免费额度 200 分钟/月。
+# 门禁本体在 scripts/ci-gate.sh，本文件只负责触发与运行环境。
+# 注：pythonVersion 字段若与 Gitee Go 运行时镜像的可用版本不符，
+# scripts/ci-gate.sh 内的 uv 会按锁文件自举 >=3.12 解释器兜底。
+version: '1.0'
+name: backend-gate
+displayName: v2 后端质量门禁
+triggers:
+  push:
+    branches:
+      # 只守 v2 主线；edu_v1 等分支不归本目录管
+      precise:
+      - v2
+stages:
+  - stage: gate
+    displayName: alembic + pytest + 增量 ruff
+    strategy: fast
+    trigger: auto
+    steps:
+      - step: build@python
+        name: run_ci_gate
+        displayName: ci-gate.sh
+        pythonVersion: '3.12'
+        commands:
+          # 清华源加速 uv 安装（uv 自身不进锁文件）
+          - pip install uv -i https://pypi.tuna.tsinghua.edu.cn/simple
+          - bash scripts/ci-gate.sh

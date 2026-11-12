@@ -83,7 +83,9 @@ class Settings(BaseSettings):
     agent_runtime_schema: str = "qianzhi_agent_runtime"
     agent_native_approval_modes: str = Field(
         default="risk_only",
-        description="Native 链路支持的审批模式（逗号分隔，首个为降级兜底）。当前仅实现 risk_only；扩展新模式后在此登记，前端选项即可同步放开。",
+        # Native 链路支持的审批模式（逗号分隔，首个为降级兜底）。
+        # 当前仅实现 risk_only；扩展新模式后在此登记，前端选项即可同步放开。
+        description="Native 审批模式（逗号分隔，首个为降级兜底）；当前仅 risk_only，扩展后在此登记。",
     )
     agent_native_max_concurrent_runs: int = Field(default=32, gt=0, le=1024)
     agent_native_capacity_wait_seconds: float = Field(default=1, ge=0, le=30)
