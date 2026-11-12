@@ -137,10 +137,10 @@ async def resolve_judge_model(
 
 def default_judge_caller(model: ModelConfig) -> JudgeCaller:
     """把模型配置包成 judge 调用器。导入放函数内，避免测试环境加载供应商依赖。"""
-    from app.core.agent.subagent import _call_subagent_model
+    from app.core.model.single_call import call_model_once
 
     async def _call(messages: Sequence[dict[str, Any]]) -> tuple[str, int]:
-        content, tokens, _, _ = await _call_subagent_model(
+        content, tokens, _, _ = await call_model_once(
             list(messages), model.model, model, tools=None
         )
         return content, int(tokens.get("total") or 0)

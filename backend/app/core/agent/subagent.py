@@ -53,8 +53,7 @@ from app.core.agent.subagent_tooling import (
 )
 from app.core.agent.tool_safety import approval_key, requires_confirmation
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
-from app.core.model.openai_provider import create_provider
-from app.core.model.provider import resolve_thinking_level
+from app.core.model.single_call import call_model_once
 from app.core.nodes import create_default_node_registry
 from app.core.workflow.lint import lint_workflow
 from app.core.workflow.planner import GraphPlanner, WorkflowValidationError
@@ -1545,47 +1544,10 @@ async def _call_subagent_model(
     model_config: Any,
     tools: list[dict] | None = None,
 ) -> tuple[str, dict[str, int], list[dict] | None, str | None]:
-    """调用模型，返回 (content, tokens, tool_calls, finish_reason)。"""
-    thinking_level = resolve_thinking_level(model_config=model_config)
-    if model_config and model_config.provider_id != "mock" and model_config.api_key.strip():
-        provider = create_provider(
-            model_config.provider_id,
-            model_config.base_url,
-            model_config.api_key,
-            is_full_url=getattr(model_config, "is_full_url", False),
-        )
-        response = await provider.chat_completion(
-            model=model_name,
-            messages=messages,
-            temperature=model_config.temperature,
-            max_tokens=model_config.max_tokens,
-            tools=tools,
-            thinking_level=thinking_level,
-        )
-        return (
-            response.text,
-            {
-                "prompt": response.input_tokens,
-                "completion": response.output_tokens,
-                "total": response.input_tokens + response.output_tokens,
-            },
-            response.tool_calls,
-            response.finish_reason,
-        )
+    """调用模型，返回 (content, tokens, tool_calls, finish_reason)。
 
-    provider = create_provider("mock", "local://mock", "")
-    response = await provider.chat_completion(
-        model=model_name,
-        messages=messages,
-        thinking_level=thinking_level,
-    )
-    return (
-        response.text,
-        {
-            "prompt": response.input_tokens,
-            "completion": response.output_tokens,
-            "total": response.input_tokens + response.output_tokens,
-        },
-        response.tool_calls,
-        response.finish_reason,
-    )
+    B 类解耦（Legacy 退役 Phase 1）：实现已上移
+    :mod:`app.core.model.single_call`（``call_model_once``）。此转发仅为
+    兼容本模块内部调用与既有测试的 monkeypatch 目标，随 Legacy 退役移除。
+    """
+    return await call_model_once(messages, model_name, model_config, tools)

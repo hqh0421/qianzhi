@@ -65,6 +65,8 @@
 把 `_call_subagent_model` 抽成 model 层的单次调用（形如 `app/core/model/single_call.py`），`acceptance.py` 与 `harness_judge_service.py` 改引用。
 完成标志：这两处不再 import `app.core.agent.subagent`。
 
+> **已完成（2026-11-12）**：实现上移 `app/core/model/single_call.py::call_model_once`；`acceptance.py` 与 `harness_judge_service.py` 已不再从 subagent 引入 B 类函数。口径说明：`SubAgentResult` 属 A 类定义，按 §1 保留在 `subagent.py` 作两条链路唯一事实源，故 acceptance 对 subagent 的导入只剩 A 类。`subagent._call_subagent_model` 现为别名转发，供 Legacy 循环内部与既有测试的 monkeypatch 目标使用，随 Phase 5 一并移除。
+
 **Phase 2 — Native 补"独立子代理运行"入口**
 现在 Native 只有工作台对话级入口（`run_native_workspace_agent`），没有"给定定义 + 任务，跑一次子代理"的接口。
 以 `GraphRuntime` 包一个薄入口，供实验执行器与独立运行使用。

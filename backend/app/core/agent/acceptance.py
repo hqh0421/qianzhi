@@ -7,10 +7,12 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from app.core.agent.subagent import SubAgentResult, _call_subagent_model
+from app.core.agent.subagent import SubAgentResult
+from app.core.model.single_call import call_model_once
 
-
-_ERROR_MARKERS = re.compile(r"(?:NullPointer|Traceback \(most recent call last\)|未处理的异常|internal server error)", re.I)
+_ERROR_MARKERS = re.compile(
+    r"(?:NullPointer|Traceback \(most recent call last\)|未处理的异常|internal server error)", re.I
+)
 
 
 @dataclass
@@ -76,7 +78,7 @@ async def cognitive_review(
         },
         {"role": "user", "content": json.dumps(payload, ensure_ascii=False, default=str)},
     ]
-    content, tokens, _, _ = await _call_subagent_model(
+    content, tokens, _, _ = await call_model_once(
         messages,
         getattr(model_config, "model", "mock-agent"),
         model_config,
