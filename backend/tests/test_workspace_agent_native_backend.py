@@ -17,6 +17,7 @@ from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutio
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunResponse
 from app.services.workspace_agent.native_runtime_service import run_native_workspace_agent
 from app.services.workspace_agent.runtime_service import run_workspace_agent_runtime
+from app.services.workspace_agent.step_budget import MAX_WORKSPACE_AGENT_STEPS
 
 
 class Input(BaseModel):
@@ -339,3 +340,94 @@ def test_native_workspace_backend_budget_exhaustion_returns_graceful_response(mo
 
 async def _release_noop(_session):
     return None
+
+
+def test_native_workspace_checkpoint_identity_is_independent_of_run_budget(monkeypatch) -> None:
+    """同一会话换不同预算的 prompt 不得撞 checkpoint 身份校验（2026-11-12 灰度实测缺陷）。
+
+    binding 以 definition 为原料：resolve_workspace_agent_max_steps 按消息内容
+    逐轮调档（同会话 12 步 → 10 步），烤进 definition 会让第二轮直接
+    PermissionError("host revision has changed")。definition 必须持天花板
+    常量，实际预算走 context.step_budget_override。
+    """
+    captured: list[tuple[object, object]] = []
+    run_contexts: list[object] = []
+    registry = AgentToolRegistry()
+    registry.register(_tool("search_tools"))
+    registry.register(_tool("load_tool_detail"))
+    subagents = SubAgentRegistry()
+
+    async def load_registry(**kwargs):
+        return registry
+
+    class FakeRuntime:
+        async def run(self, messages, *, context):
+            run_contexts.append(context)
+            return GraphRunResult(
+                "succeeded",
+                {"messages": [AIMessage(content="ok")]},
+                (),
+                thread_id="thread-1",
+            )
+
+    def create_agent(definition, **kwargs):
+        captured.append((definition, kwargs))
+        return FakeRuntime()
+
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.load_agent_tool_registry",
+        load_registry,
+    )
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.create_default_subagent_registry",
+        lambda: subagents,
+    )
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.create_native_agent",
+        create_agent,
+    )
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.release_transaction_before_external_wait",
+        _release_noop,
+    )
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.agent_native_runtime_resources",
+        SimpleNamespace(persistence=SimpleNamespace(checkpointer=object())),
+    )
+
+    def _run(max_steps: int):
+        return asyncio.run(
+            run_native_workspace_agent(
+                workspace_id="w1",
+                conversation_id="conv-budget-stability",
+                actor_user_id="u1",
+                system_prompt="fixed profile",
+                history_messages=[],
+                user_message=f"分析这个任务 {max_steps}",
+                max_steps=max_steps,
+                model_config=SimpleNamespace(model="test-model"),
+                session=None,
+                progress_callback=None,
+                abort_signal=None,
+                approval_mode="risk_only",
+                approval_id=None,
+                approval_decision=None,
+                approved_tool_call_keys=set(),
+                approval_feedback=None,
+                execution_strategy="react",
+            )
+        )
+
+    _run(12)
+    _run(10)
+
+    assert len(captured) == 2
+    definition_first, _ = captured[0]
+    definition_second, _ = captured[1]
+    # definition 逐轮一致（binding 稳定的充要条件），预算不进 checkpoint 身份。
+    assert definition_first.model_dump() == definition_second.model_dump()
+    assert definition_first.max_steps == MAX_WORKSPACE_AGENT_STEPS
+    # 实际预算经 context 注入，且与请求值一致。
+    assert len(run_contexts) == 2
+    assert run_contexts[0].step_budget_override == 12
+    assert run_contexts[1].step_budget_override == 10

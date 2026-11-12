@@ -60,6 +60,17 @@ def get_session_maker() -> async_sessionmaker[AsyncSession]:
     return _session_maker
 
 
+def ensure_configured() -> None:
+    """幂等初始化：Celery 任务、脚本等没有 lifespan 的入口直接调用。
+
+    API 进程由启动钩子显式 configure()（fail-closed 语义保留），任务类入口
+    没有启动钩子——2026-11-12 灰度实测 harness 优化任务在 worker 内撞
+    "Session factory not configured"，此助手即为该类入口的统一入口。
+    """
+    if _engine is None:
+        configure()
+
+
 async def close_session_safely(session: AsyncSession | None) -> None:
     """Finish returning a connection even when an AnyIO request scope is cancelled.
 
@@ -119,6 +130,10 @@ class SessionFactory:
     @staticmethod
     def configure(engine=None):
         configure(engine)
+
+    @staticmethod
+    def ensure_configured():
+        ensure_configured()
 
     @staticmethod
     def get_session_maker() -> async_sessionmaker[AsyncSession]:

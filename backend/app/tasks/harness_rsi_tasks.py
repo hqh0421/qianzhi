@@ -49,6 +49,9 @@ async def _run_experiment(
     from app.services import harness_experiment_service as service
     from app.services.harness_experiment_executor import CaseRequest, SubagentCaseExecutor
 
+    # worker 没有 API 进程的启动钩子，任务入口自行幂等初始化（灰度 2026-11-12 缺陷）。
+    session_factory.ensure_configured()
+
     processed = 0
     final_status = "unknown"
     while processed < max_runs:
@@ -112,6 +115,9 @@ async def _run_optimization(
     from uuid import uuid4
 
     from app.db.session_factory import session_factory
+
+    # worker 没有 API 进程的启动钩子，任务入口自行幂等初始化（灰度 2026-11-12 缺陷）。
+    session_factory.ensure_configured()
     from app.models.harness_optimization import (
         PHASE_CANDIDATES,
         PHASE_COMPLETED,

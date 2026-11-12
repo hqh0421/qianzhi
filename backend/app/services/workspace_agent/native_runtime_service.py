@@ -35,6 +35,7 @@ from app.libs.logging import get_logger
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunResponse
 from app.services.agent_event_store import PostgresAgentEventStore
 from app.services.agent_native_runtime_resources import agent_native_runtime_resources
+from app.services.workspace_agent.step_budget import MAX_WORKSPACE_AGENT_STEPS
 
 logger = get_logger("service.workspace_agent.native")
 
@@ -137,11 +138,16 @@ async def run_native_workspace_agent(
     )
     deferred_names = tuple(tool.name for tool in deferred_main_tools)
     tool_names = (*upfront_names, *deferred_names)
+    # checkpoint 身份（binding）以 definition 为原料：预算是 run 级旋钮、随消息
+    # 内容逐轮变化（resolve_workspace_agent_max_steps 按 intent 调档），烤进
+    # definition 会让同一会话第二轮就撞 "host revision has changed"。因此
+    # definition 只留天花板常量，每轮实际预算经 context.step_budget_override
+    # 注入（_resolve_step_budget 单点收紧 min(天花板, 本轮值)）。
     definition = AgentDefinition(
         name="workspace_supervisor",
         system_prompt=system_prompt,
         tools=tool_names,
-        max_steps=max_steps,
+        max_steps=MAX_WORKSPACE_AGENT_STEPS,
         execution_mode=execution_strategy,
     )
     persistence = agent_native_runtime_resources.persistence
@@ -196,6 +202,8 @@ async def run_native_workspace_agent(
         progress_callback=progress_callback,
         abort_signal=abort_signal,
         event_store=PostgresAgentEventStore(session_factory.create_session),
+        # 本轮实际预算（definition 只持天花板，见上方 definition 处的说明）。
+        step_budget_override=max_steps,
     )
     if approval_id:
         if approval_decision is None:
