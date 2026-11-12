@@ -56,11 +56,13 @@ async def create_experiment(
     actor_id: str | None = None,
     include_holdout: bool = False,
     experiment_id: str | None = None,
+    allow_baseline_only: bool = False,
 ) -> tuple[HarnessExperiment, ExperimentPlan]:
     """建实验并入队全部 run。holdout 默认被剔除（FR-11），剔除结果记在 task_set。
 
     `experiment_id` 供一键编排指定：候选 ID 由 `experimentId + spec` 派生，
     提案阶段与实验落库必须用同一个 ID，否则"第几轮改了什么"对不上账。
+    `allow_baseline_only` 仅 FR-18 编排的基线测量阶段使用（见 build_plan）。
     """
 
     candidate_ids = [str(item.get("candidateId") or item.get("candidate_id") or "") for item in candidates]
@@ -69,6 +71,7 @@ async def create_experiment(
         candidate_ids=candidate_ids,
         budget_tokens=budget_tokens,
         include_holdout=include_holdout,
+        allow_baseline_only=allow_baseline_only,
     )
     if not baseline_spec:
         raise ValueError("baselineSpec 不能为空")

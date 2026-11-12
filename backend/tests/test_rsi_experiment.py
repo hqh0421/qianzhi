@@ -97,6 +97,15 @@ def test_plan_rejects_empty_candidates():
         build_plan(cases=CASES, candidate_ids=[], budget_tokens=500)
 
 
+def test_plan_allows_baseline_only_for_orchestration_measurement_phase():
+    """FR-18 一键编排的基线测量阶段：语义是跑基线轨迹，不是对比实验（灰度 2026-11-12）。"""
+    plan = build_plan(cases=CASES, candidate_ids=[], budget_tokens=500, allow_baseline_only=True)
+
+    assert plan.variants == ("baseline",)
+    # holdout 默认剔除：total_runs = 保留 case 数（c1、c2，h1 被剔除）
+    assert plan.total_runs == 2 == len(plan.cases)
+
+
 def test_plan_rejects_reserved_baseline_name():
     with pytest.raises(ExperimentPlanError, match="baseline"):
         build_plan(cases=CASES, candidate_ids=["baseline"], budget_tokens=500)

@@ -151,7 +151,12 @@ def build_plan(
     candidate_ids: Sequence[str],
     budget_tokens: int,
     include_holdout: bool = False,
+    allow_baseline_only: bool = False,
 ) -> ExperimentPlan:
+    """`allow_baseline_only` 供 FR-18 一键编排的基线测量阶段使用：该阶段语义是
+    「把基线跑出真实轨迹供提案归因」，不是对比实验；对比实验路径（含公开 API）
+    默认仍强制 ≥1 候选，本参数不许从外部请求面透传。
+    """
     if budget_tokens <= 0:
         raise ExperimentPlanError("budgetTokens 必须为正数：没有预算上限的实验不允许启动")
     if budget_tokens > MAX_BUDGET_TOKENS:
@@ -166,7 +171,7 @@ def build_plan(
             raise ExperimentPlanError("candidateIds 不能包含保留名 baseline")
         if candidate_id not in unique_candidates:
             unique_candidates.append(candidate_id)
-    if not unique_candidates:
+    if not unique_candidates and not allow_baseline_only:
         raise ExperimentPlanError("至少需要 1 个候选：只有基线的实验不构成对比")
     if len(unique_candidates) > MAX_CANDIDATES_PER_EXPERIMENT:
         raise ExperimentPlanError(f"候选数超过单实验上限 {MAX_CANDIDATES_PER_EXPERIMENT}")

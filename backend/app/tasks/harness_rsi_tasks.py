@@ -158,6 +158,7 @@ async def _run_optimization(
             candidates=[],
             budget_tokens=baseline_budget,
             actor_id=actor_id,
+            allow_baseline_only=True,
         )
         await optimization.update_optimization(
             session, optimization_id, baseline_experiment_id=baseline.id
