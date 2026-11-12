@@ -103,6 +103,42 @@ async def test_postgres_store_keeps_safe_deadline_terminal_metadata() -> None:
 
 
 @pytest.mark.asyncio
+async def test_postgres_store_keeps_cache_metrics_with_unknown_rate() -> None:
+    """缓存三元组必须原样落库，包括 ``cache_hit_rate=None``。
+
+    这些字段曾在白名单外被静默丢弃，导致「供应商没上报」与「白名单漏字段」
+    在库里表现一致（都是空 detail），灰度 2026-11-12 因此误判。
+    """
+    session = WriteSession()
+    store = PostgresAgentEventStore(lambda: session)
+    event = NativeAgentEvent(
+        type="run",
+        phase="completed",
+        status="succeeded",
+        run_id="run-cache",
+        sequence=5,
+        detail={
+            "cache_read_tokens": 0,
+            "cache_hit_rate": None,
+            "cache_usage_reported": False,
+            "environment": {"tokens": 1},
+        },
+    )
+
+    await store.append(
+        event,
+        context=AgentExecutionContext(workspace_id="w1", conversation_id="c1", actor_user_id="u1"),
+        thread_id="thread-hash",
+    )
+
+    detail = session.statements[0].compile().params["detail"]
+    assert detail["cache_read_tokens"] == 0
+    assert detail["cache_hit_rate"] is None
+    assert detail["cache_usage_reported"] is False
+    assert detail["environment"] == {"tokens": 1}
+
+
+@pytest.mark.asyncio
 async def test_postgres_store_rejects_unbound_context():
     store = PostgresAgentEventStore(lambda: WriteSession())
     event = NativeAgentEvent(type="run", phase="started", status="running", run_id="r", sequence=1)

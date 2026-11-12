@@ -51,21 +51,36 @@ def _ai(prompt: int, completion: int, cached: int = 0):
 class TestSumUsage:
     def test_accumulates_across_messages(self):
         totals = sum_usage([_ai(1000, 10, 900), _ai(500, 5, 200)])
-        assert totals == {"prompt": 1500, "completion": 15, "total": 1515, "cached": 1100}
+        assert totals == {
+            "prompt": 1500,
+            "completion": 15,
+            "total": 1515,
+            "cached": 1100,
+            "cached_reported": 2,
+        }
 
     def test_messages_without_usage_are_ignored(self):
         totals = sum_usage([HumanMessage(content="hi"), _ai(100, 1, 0)])
         assert totals["prompt"] == 100
 
-    def test_missing_details_counts_as_zero(self):
+    def test_missing_details_counts_as_zero_and_not_reported(self):
         message = AIMessage(
             content="x",
             usage_metadata={"input_tokens": 10, "output_tokens": 1, "total_tokens": 11},
         )
-        assert sum_usage([message])["cached"] == 0
+        totals = sum_usage([message])
+        assert totals["cached"] == 0
+        # 没有这个字段，就无法区分「命中 0 次」与「供应商没报」。
+        assert totals["cached_reported"] == 0
 
     def test_empty(self):
-        assert sum_usage([]) == {"prompt": 0, "completion": 0, "total": 0, "cached": 0}
+        assert sum_usage([]) == {
+            "prompt": 0,
+            "completion": 0,
+            "total": 0,
+            "cached": 0,
+            "cached_reported": 0,
+        }
 
 
 class TestHitRate:
@@ -81,3 +96,40 @@ class TestHitRate:
 
     def test_rounding(self):
         assert cache_hit_rate({"prompt": 3, "cached": 1}) == 0.3333
+
+
+class TestCacheDetail:
+    """run 完成事件里的缓存三元组：没调模型 / 未上报 / 真实比值，三态不可混。"""
+
+    def test_no_model_call_returns_empty_detail(self):
+        from app.core.agent.graph_runtime import _cache_detail
+
+        assert _cache_detail({"messages": [HumanMessage(content="hi")]}) == {}
+
+    def test_vendor_without_cache_fields_is_unknown_not_zero(self):
+        """小米 mimo 这类不回缓存字段的供应商：命中率必须是未知，不是 0。
+
+        灰度 2026-11-12 把空 detail 归因成「供应商未回字段」，实际是落库白名单
+        丢了字段；两者都要能分辨，所以这里同时锁住「未知」的表达方式。
+        """
+        from app.core.agent.graph_runtime import _cache_detail
+
+        message = AIMessage(
+            content="x",
+            usage_metadata={"input_tokens": 1200, "output_tokens": 30, "total_tokens": 1230},
+        )
+        assert _cache_detail({"messages": [message]}) == {
+            "cache_read_tokens": 0,
+            "cache_hit_rate": None,
+            "cache_usage_reported": False,
+        }
+
+    def test_reported_vendor_yields_ratio(self):
+        from app.core.agent.graph_runtime import _cache_detail
+
+        detail = _cache_detail({"messages": [_ai(1000, 10, 900)]})
+        assert detail == {
+            "cache_read_tokens": 900,
+            "cache_hit_rate": 0.9,
+            "cache_usage_reported": True,
+        }

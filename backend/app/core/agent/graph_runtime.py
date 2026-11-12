@@ -101,14 +101,25 @@ class HostModelBoundary(Middleware):
 def _cache_detail(state: dict) -> dict:
     """本次运行的缓存命中情况，随 run 完成事件上报。
 
-    没有输入 token 时返回空 dict 而不是 0：0 会被读成「缓存完全没命中」，而那种
-    情况通常意味着前缀被动态值污染，是必须排查的故障，不能和「没调用模型」混为一谈。
+    三种状态必须可区分，任意两种混在一起都会让成本排查走进歧路：
+
+    - **没有输入 token**：返回空 dict。真的没调用模型，与「命中率低」无关；
+    - **有输入但供应商没回缓存字段**：``cache_usage_reported=False`` 且
+      ``cache_hit_rate=None``。这是「算不出」，不是「0 命中」；
+    - **有输入且有上报**：给真实比值，0.0 就是真的全没命中，需要排查前缀污染。
+
+    此前第二种情况被压成 0.0，与第三种无法区分；而小米 mimo 这类不回缓存字段的
+    供应商恰恰属于第二种（灰度 2026-11-12 实测）。
     """
     totals = sum_usage(state.get("messages") or [])
-    rate = cache_hit_rate(totals)
-    if rate is None:
+    if totals["prompt"] <= 0:
         return {}
-    return {"cache_read_tokens": totals["cached"], "cache_hit_rate": rate}
+    reported = totals["cached_reported"] > 0
+    return {
+        "cache_read_tokens": totals["cached"],
+        "cache_hit_rate": cache_hit_rate(totals) if reported else None,
+        "cache_usage_reported": reported,
+    }
 
 
 def _resolve_step_budget(host):

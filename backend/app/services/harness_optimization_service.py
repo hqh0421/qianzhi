@@ -296,6 +296,21 @@ def baseline_health(observations: Sequence[TraceObservation]) -> str:
     return "healthy"
 
 
+def no_change_label(*, executed: int, planned: int) -> str:
+    """基线无失败样本时的结论摘要。必须带上覆盖率。
+
+    预算截断时只有部分用例真实跑完（灰度 2026-11-12：12 例任务集里 1 例成功、
+    11 例因预算截断跳过），此时的「未发现失败样本」字面上没错，但读者会当成
+    「12 例全过」。结论要经得起复核，就得把分母和下一步动作一起写出来。
+    """
+    if planned > 0 and executed < planned:
+        return (
+            f"基线 {planned} 例中预算内完成 {executed} 例，未发现失败样本；"
+            f"其余 {planned - executed} 例因预算截断未执行，可调增预算后重试"
+        )
+    return f"基线 {executed} 例未发现失败样本，本轮无需优化"
+
+
 async def collect_report_summary(
     session: AsyncSession, *, workspace_id: str, experiment_id: str
 ) -> tuple[str, str, list[str]]:

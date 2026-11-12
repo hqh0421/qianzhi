@@ -11,12 +11,16 @@ from typing import Any, Iterable
 
 
 def sum_usage(messages: Iterable[Any]) -> dict[str, int]:
-    """把消息序列上的 usage_metadata 累加成四项计数。
+    """把消息序列上的 usage_metadata 累加成计数。
 
     口径一律为「跨轮累计」：prompt 与 cached 同源，相除即命中率。缺字段按 0
     计，不做推断——推断出来的命中率比没有更糟。
+
+    ``cached_reported`` 记的是「有多少条消息真的带了缓存字段」，不是缓存数。
+    没有它就无法区分「命中 0 次」与「供应商根本没报」：前者是前缀被动态值
+    污染（必须排查），后者只是没法算。这两种情况在成本面板上必须分开。
     """
-    totals = {"prompt": 0, "completion": 0, "total": 0, "cached": 0}
+    totals = {"prompt": 0, "completion": 0, "total": 0, "cached": 0, "cached_reported": 0}
     for message in messages:
         usage = getattr(message, "usage_metadata", None) or {}
         prompt = int(usage.get("input_tokens") or 0)
@@ -25,6 +29,8 @@ def sum_usage(messages: Iterable[Any]) -> dict[str, int]:
         totals["completion"] += completion
         totals["total"] += int(usage.get("total_tokens") or prompt + completion)
         details = usage.get("input_token_details") or {}
+        if "cache_read" in details:
+            totals["cached_reported"] += 1
         totals["cached"] += int(details.get("cache_read") or 0)
     return totals
 
@@ -34,6 +40,10 @@ def cache_hit_rate(totals: dict[str, int]) -> float | None:
 
     返回 0 会让「这次没调用模型」和「缓存完全没命中」看起来一样，而后者是需要
     排查的故障信号。
+
+    只看这两个数，不看 ``cached_reported``：本函数是纯比值，调用方要区分「未上报」
+    时自行判断 ``cached_reported == 0`` 并把命中率记为未知。把它们混进来会让
+    「(1000, 900) → 0.9」这种不带上报信息的入参也返回 None。
     """
     prompt = int(totals.get("prompt") or 0)
     if prompt <= 0:

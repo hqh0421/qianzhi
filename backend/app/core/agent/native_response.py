@@ -42,7 +42,10 @@ def map_native_run_response(result: GraphRunResult, *, model: str) -> AgentRunti
     call_arguments: dict[str, tuple[str, dict[str, Any]]] = {}
     tool_calls: list[AgentRuntimeToolCall] = []
     errors: list[str] = []
-    tokens = sum_usage(messages)
+    totals = sum_usage(messages)
+    # 对外 tokens 契约固定四项。``cached_reported`` 是内部用来区分「未上报」与
+    # 「0 命中」的计数，不属于用量本身；直接透传会让响应体悄悄多出一个键。
+    tokens = {key: totals[key] for key in ("prompt", "completion", "total", "cached")}
     content = ""
 
     for message in messages:

@@ -18,6 +18,10 @@ from app.models.conversation import Conversation
 
 logger = get_logger("agent.event_store")
 
+#: run 完成事件里允许落库的缓存指标字段。三件一起放行才有意义：光有命中率、
+#: 没有「是否上报」，读的人还是分不清 0.0 是故障还是没数据。
+_CACHE_DETAIL_KEYS = ("cache_read_tokens", "cache_hit_rate", "cache_usage_reported")
+
 
 class PostgresAgentEventStore:
     """Append each event in its own short transaction via an existing session factory."""
@@ -66,6 +70,14 @@ def _safe_event_detail(event: NativeAgentEvent) -> dict[str, Any]:
             for key in ("deadline_ms", "reason")
             if event.detail.get(key) is not None
         }
+        # 缓存指标是整数/浮点计数，与 environment 同属「只含消费量」的元数据。
+        # 它们此前不在白名单里，被静默丢弃，落库 detail 恒为空——于是「供应商没上报
+        # 缓存字段」和「白名单漏了字段」表现完全一样，灰度 2026-11-12 就误判成了前者。
+        # 这里用 ``key in`` 而不是判空，是因为 cache_hit_rate=None 本身是有效信息
+        # （表示未上报）；过滤掉它，落库又回到「不知道空的是哪一种」。
+        for key in _CACHE_DETAIL_KEYS:
+            if key in event.detail:
+                detail[key] = event.detail[key]
         if isinstance(prompt, dict):
             detail["prompt"] = {key: prompt[key] for key in ("content_hash", "chars") if key in prompt}
         environment = event.detail.get("environment")

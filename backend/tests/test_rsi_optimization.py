@@ -134,6 +134,28 @@ def test_baseline_health_classification():
     assert service.baseline_health([TraceObservation("c1"), TraceObservation("c2")]) == "unhealthy"
 
 
+def test_no_change_label_states_coverage():
+    """结论必须带分母：1/12 与 12/12 都叫「未发现失败样本」，但证据强度差一个量级。"""
+    partial = service.no_change_label(executed=1, planned=12)
+    assert "1" in partial and "12" in partial
+    assert "预算截断" in partial
+    # 建议了下一步动作，客户不用猜「那我该怎么办」。
+    assert "调增预算" in partial
+
+    complete = service.no_change_label(executed=12, planned=12)
+    assert "12 例未发现失败样本" in complete
+    assert "预算截断" not in complete
+
+    # 计划数缺失（老数据）时退回简洁口径，不编一个分母出来。
+    assert service.no_change_label(executed=3, planned=0) == "基线 3 例未发现失败样本，本轮无需优化"
+
+
+def test_no_change_label_fits_column_width():
+    """DB 列是 String(100)，长任务集（三位数）也不能被截断。"""
+    label = service.no_change_label(executed=3, planned=200)
+    assert len(label) <= 100
+
+
 def test_user_response_exposes_operator_flag():
     from app.services.identity_service import user_response
 

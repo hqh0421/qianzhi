@@ -188,14 +188,18 @@ async def _run_optimization(
         observations = await optimization.observations_from_baseline(session, baseline.id)
         health = optimization.baseline_health(observations)
         if health == "no_failures":
-            # 没有失败样本时提案器的归因规则必然全拒；如实给结论，不硬造候选烧预算
+            # 没有失败样本时提案器的归因规则必然全拒；如实给结论，不硬造候选烧预算。
+            # 文案带上覆盖率：预算截断时只有部分用例真实跑完，只说「未发现失败样本」
+            # 会让读者当成全部跑过（灰度 2026-11-12 实际是 1/12）。
             await optimization.update_optimization(
                 session,
                 optimization_id,
                 status=STATUS_SUCCEEDED,
                 phase=PHASE_COMPLETED,
                 recommendation="no_change",
-                recommendation_label="基线未发现失败样本，本轮无需优化",
+                recommendation_label=optimization.no_change_label(
+                    executed=len(observations), planned=baseline_plan.total_runs
+                ),
                 eligible_candidate_ids=[],
             )
             logger.info("harness_rsi.optimization_no_change optimization=%s", optimization_id)
