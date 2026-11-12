@@ -236,9 +236,16 @@ async def update_optimization(
 async def observations_from_baseline(
     session: AsyncSession, experiment_id: str
 ) -> list[TraceObservation]:
-    """把真实跑出来的基线 run 转成提案器输入。不成功即 fail，不编造归因素材。"""
-    from app.core.agent.rsi.experiment import RUN_SUCCEEDED
+    """把真实跑出来的基线 run 转成提案器输入。不成功即 fail，不编造归因素材。
 
+    `skipped`（预算截断）与 queued/running 不是失败样本：预算截断说明单个 run
+    的成本超过了阶段预算，混进观察会把「成本口径」误判成「执行器故障」，触发
+    失败率过半的熔断（灰度 2026-11-12 实测：1 成功 + 11 skipped 被判 8% 通过率）。
+    提案素材只取真实执行到终态的 run。
+    """
+    from app.core.agent.rsi.experiment import RUN_FAILED, RUN_SUCCEEDED
+
+    executed = {RUN_SUCCEEDED, RUN_FAILED}
     runs = (
         await session.execute(
             select(HarnessExperimentRun).where(
@@ -257,6 +264,7 @@ async def observations_from_baseline(
             else (),
         )
         for run in runs
+        if run.status in executed
     ]
     if not observations:
         raise OptimizationUnavailableError("基线实验没有执行记录，无法生成候选")

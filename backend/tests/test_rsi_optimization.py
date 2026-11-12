@@ -77,6 +77,22 @@ async def test_observations_from_baseline_uses_real_runs():
 
 
 @pytest.mark.asyncio
+async def test_observations_exclude_budget_skipped_runs():
+    """预算截断（skipped）不是失败样本（灰度 2026-11-12：1 成功 + 11 skipped 曾被判 8% 通过率）。"""
+    rows = [
+        SimpleNamespace(case_id="c1", status="succeeded", error_message="", output_excerpt="基线输出"),
+        SimpleNamespace(case_id="c2", status="skipped", error_message="", output_excerpt=""),
+        SimpleNamespace(case_id="c3", status="queued", error_message="", output_excerpt=""),
+        SimpleNamespace(case_id="c4", status="failed", error_message="真实失败", output_excerpt=""),
+    ]
+    observations = await service.observations_from_baseline(_session_with_rows(rows), "exp-1")
+    assert [item.case_id for item in observations] == ["c1", "c4"]
+    assert [item.outcome for item in observations] == ["pass", "fail"]
+    assert observations[1].findings
+    assert len(observations[1].findings[0]) <= 200
+
+
+@pytest.mark.asyncio
 async def test_observations_without_runs_fails_closed():
     with pytest.raises(OptimizationUnavailableError):
         await service.observations_from_baseline(_session_with_rows([]), "exp-1")
