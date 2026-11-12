@@ -44,13 +44,9 @@ logger = get_logger("main")
 
 
 async def start_agent_runtime_resources() -> bool:
-    """Start Native-only resources and propagate readiness failures."""
-    if settings.agent_runtime_backend == "legacy":
-        logger.warning("Workspace Agent runtime: legacy (explicit rollback mode)")
-        return False
-
+    """Start Native runtime resources and propagate readiness failures."""
     await agent_native_runtime_resources.start()
-    logger.info("Workspace Agent runtime: native; persistence initialized")
+    logger.info("Workspace Agent runtime: persistence initialized")
     return True
 
 

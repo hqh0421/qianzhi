@@ -17,25 +17,21 @@ from app.core.agent.postgres_persistence import (
 )
 from app.core.agent.prompt_policies import is_subagent_clarification_request
 from app.core.agent.runtime import (
-    AgentRuntime,
     _attach_integration_tools_to_workflow_subagent,
     _attach_workflow_tools_to_subagent,
     _collect_citations_from_tool_calls,
 )
 from app.core.agent.subagent import run_subagent
 from app.core.agent.subagent_strategy import resolve_subagent_execution_strategy
-from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent_runtime import (
     AgentRuntimeMessage,
-    AgentRuntimeRunRequest,
     AgentRuntimeRunResponse,
     AgentRuntimeToolCall,
 )
 from app.services.workspace_agent.route_models import WorkspaceAgentRouteDecision
 from app.services.workspace_agent.routing_service import route_workspace_agent_request
 from app.services.workspace_agent.step_budget import resolve_workspace_agent_max_steps
-from app.services.workspace_agent.tool_policy import build_workspace_agent_tool_configs
 
 logger = get_logger("service.workspace_agent.runtime")
 
@@ -206,7 +202,6 @@ async def _run_specialist_fast_path(
 async def run_workspace_agent_runtime(
     *,
     workspace_id: str | None,
-    workflow_id: str | None = None,
     conversation_id: str | None,
     system_prompt: str,
     history_messages: list[AgentRuntimeMessage],
@@ -290,57 +285,28 @@ async def run_workspace_agent_runtime(
             max_steps,
             effective_max_steps,
         )
-    runtime_request = AgentRuntimeRunRequest(
-        workspaceId=workspace_id,
-        workflowId=workflow_id,
-        conversationId=conversation_id,
-        messages=[
-            AgentRuntimeMessage(role="system", content=system_prompt),
-            *history_messages,
-            AgentRuntimeMessage(role="user", content=user_message),
-        ],
-        tools=build_workspace_agent_tool_configs(),
-        maxSteps=effective_max_steps,
-        executionMode=supervisor_strategy.selected,
-        approvalMode=approval_mode,
-        approvedToolCallKeys=approved_tool_call_keys or set(),
-        approvalDecision=approval_decision,
-        approvalFeedback=approval_feedback,
-    )
     try:
-        if settings.agent_runtime_backend == "native":
-            from app.services.workspace_agent.native_runtime_service import run_native_workspace_agent
+        from app.services.workspace_agent.native_runtime_service import run_native_workspace_agent
 
-            response = await run_native_workspace_agent(
-                workspace_id=workspace_id,
-                conversation_id=conversation_id,
-                actor_user_id=trusted_actor_id,
-                system_prompt=system_prompt,
-                history_messages=history_messages,
-                user_message=user_message,
-                max_steps=effective_max_steps,
-                model_config=model_config,
-                session=session,
-                progress_callback=progress_callback,
-                abort_signal=abort_signal,
-                approval_mode=approval_mode,
-                approval_id=approval_id,
-                approval_decision=approval_decision,
-                approved_tool_call_keys=approved_tool_call_keys or set(),
-                approval_feedback=approval_feedback,
-                execution_strategy=supervisor_strategy.selected,
-            )
-        else:
-            response = await AgentRuntime().run(
-                runtime_request,
-                model_config=model_config,
-                session=session,
-                tool_session_factory=session_factory.create_session,
-                progress_callback=progress_callback,
-                abort_signal=abort_signal,
-                approval_state_id=approval_id,
-                trusted_actor_id=trusted_actor_id,
-            )
+        response = await run_native_workspace_agent(
+            workspace_id=workspace_id,
+            conversation_id=conversation_id,
+            actor_user_id=trusted_actor_id,
+            system_prompt=system_prompt,
+            history_messages=history_messages,
+            user_message=user_message,
+            max_steps=effective_max_steps,
+            model_config=model_config,
+            session=session,
+            progress_callback=progress_callback,
+            abort_signal=abort_signal,
+            approval_mode=approval_mode,
+            approval_id=approval_id,
+            approval_decision=approval_decision,
+            approved_tool_call_keys=approved_tool_call_keys or set(),
+            approval_feedback=approval_feedback,
+            execution_strategy=supervisor_strategy.selected,
+        )
     except AbortError:
         response = _aborted_response(abort_signal, model_config)
     except AgentCapacityExceededError as exc:

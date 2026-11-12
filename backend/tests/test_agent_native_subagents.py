@@ -367,3 +367,103 @@ def test_native_subagent_budget_exhaustion_degrades_to_tool_result() -> None:
     assert payload["needs_continuation"] is True
     # 子代理在熔断前确实执行了若干次工具调用（护栏只限制模型调用数）。
     assert 0 < len(executions) < 10
+
+
+class DelegatingLoopModel(BaseChatModel):
+    """父级按参数委派一次；子代理永续循环，用工具执行次数观测生效预算。"""
+
+    bound_names: tuple[str, ...] = ()
+    delegate_max_steps: int | None = None
+
+    @property
+    def _llm_type(self):
+        return "native-subagent-budget-test"
+
+    def bind_tools(self, tools, **kwargs):
+        return self.model_copy(update={"bound_names": tuple(tool.name for tool in tools)})
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        if self.bound_names == ("research",):
+            has_tool_result = any(message.type == "tool" for message in messages)
+            if has_tool_result:
+                answer = AIMessage(content="supervisor done")
+            else:
+                args: dict = {"task": "继续查证"}
+                if self.delegate_max_steps is not None:
+                    args["max_steps"] = self.delegate_max_steps
+                answer = AIMessage(
+                    content="",
+                    tool_calls=[{"id": "delegate-1", "name": "research", "args": args}],
+                )
+        elif self.bound_names == ("web_search",):
+            answer = AIMessage(
+                content="",
+                tool_calls=[{"id": f"search-{len(messages)}", "name": "web_search", "args": {"query": "more"}}],
+            )
+        else:
+            raise AssertionError(f"unexpected tool scope: {self.bound_names}")
+        return ChatResult(generations=[ChatGeneration(message=answer)])
+
+
+@pytest.mark.parametrize(
+    ("requested", "definition_max", "expected_model_calls"),
+    [
+        # ① 预测值在定义范围内 → 直接生效
+        (3, 8, 3),
+        # ② 预测值大于定义值 → 收紧为定义值（不能放宽）
+        (50, 4, 4),
+        # ③ 非法值钳位：0 → 1；999 → 钳 50 后再被定义值收紧
+        (0, 6, 1),
+        (999, 6, 6),
+    ],
+)
+def test_native_delegation_max_steps_prediction_only_tightens_budget(
+    requested: int,
+    definition_max: int,
+    expected_model_calls: int,
+) -> None:
+    """委派 max_steps 预测（v1 行为回归）：钳 1~50、非法回落默认、只能收紧。"""
+    executions = []
+    registry = _registry(executions)
+    specs = build_native_subagent_specs(
+        [
+            SubAgentDefinition(
+                "research",
+                "Research facts",
+                "Be precise",
+                ["web_search"],
+                concurrency_mode="read_only",
+                max_steps=definition_max,
+            )
+        ],
+        registry,
+    )
+    agent = create_native_agent(
+        AgentDefinition(name="supervisor", tools=("research",), max_steps=12),
+        model=DelegatingLoopModel(delegate_max_steps=requested),
+        tools=[],
+        subagents=specs,
+        checkpointer=InMemorySaver(),
+        revision="supervisor-budget-v1",
+    )
+    signal = AbortSignal()
+    signal.set_deadline(30)
+    result = asyncio.run(
+        agent.run(
+            [{"role": "user", "content": "核验版本"}],
+            context=AgentExecutionContext(
+                workspace_id="w1",
+                conversation_id=f"c-budget-{requested}",
+                actor_user_id="u1",
+                abort_signal=signal,
+            ),
+        )
+    )
+
+    assert result.status == "succeeded"
+    delegated = [message for message in result.state["messages"] if message.type == "tool"]
+    payload = json.loads(delegated[-1].content)
+    # 子代理永续循环必然以预算耗尽收场；工具执行次数 = 生效的模型调用预算。
+    assert payload["reason"] == "budget_exhausted"
+    assert payload["needs_continuation"] is True
+    assert len(executions) == expected_model_calls

@@ -155,7 +155,6 @@ async def _run_native_public_endpoint_gate(monkeypatch):
     monkeypatch.setattr(agent, "current_workspace_id", lambda: workspace_id)
     monkeypatch.setattr(agent.session_factory, "create_session", create_session)
     monkeypatch.setattr(agent.ModelConfigService, "get_config", get_config)
-    monkeypatch.setattr("app.services.workspace_agent.runtime_service.settings.agent_runtime_backend", "native")
     monkeypatch.setattr("app.services.workspace_agent.native_runtime_service.load_agent_tool_registry", load_registry)
     monkeypatch.setattr(
         "app.services.workspace_agent.native_runtime_service.create_default_subagent_registry",

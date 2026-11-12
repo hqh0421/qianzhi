@@ -132,10 +132,6 @@ def test_native_approval_resume_rebuilds_profile_for_checkpoint_binding(monkeypa
         "app.services.agent_chat_handlers.workspace_agent_handler.run_workspace_agent_runtime",
         run_runtime,
     )
-    monkeypatch.setattr(
-        "app.services.agent_chat_handlers.workspace_agent_handler.settings.agent_runtime_backend",
-        "native",
-    )
 
     asyncio.run(
         handle_workspace_agent_chat(
@@ -293,7 +289,6 @@ def test_workspace_agent_creates_and_scopes_a_new_workflow(monkeypatch):
         )
     )
 
-    assert captured["workflow_id"] == "wf_new"
     assert captured["saveTenant"] == "workspace-new"
     assert captured["loadedWorkflowId"] == "wf_new"
     assert response.workflow_id == "wf_new"

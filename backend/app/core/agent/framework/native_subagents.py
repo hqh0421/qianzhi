@@ -20,6 +20,12 @@ from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
 
 class NativeSubAgentInput(BaseModel):
     task: str = Field(min_length=1, description="Bounded task for this specialist")
+    # 委派步数预测（v1 行为回归）：主智能体预测该子任务所需模型步数。
+    # 非法值在 execute 里按 Legacy 语义回落默认预算，schema 层不做范围拦截。
+    max_steps: int | None = Field(
+        default=None,
+        description="预计该子任务所需模型步数（1~50）。仅用于收紧子代理默认预算，不会放宽。",
+    )
 
 
 @dataclass(frozen=True)
@@ -91,6 +97,15 @@ def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> HostTool:
         # 入参契约与 schema 同源：少一个必填字段应该在进入子代理之前就失败，
         # 而不是让子代理拿着空任务跑一轮。
         task = NativeSubAgentInput(task=task).task
+        # 委派步数预测：钳位语义照抄 Legacy（runtime.py 钳 1~50，非法值回落
+        # 默认预算；"只能收紧"的 min 在 _resolve_step_budget 单点收口）。
+        raw_max_steps = payload.get("max_steps")
+        step_budget_override = None
+        if raw_max_steps is not None:
+            try:
+                step_budget_override = max(1, min(50, int(raw_max_steps)))
+            except (ValueError, TypeError):
+                step_budget_override = None
         if spec.definition.name not in host.definition.tools:
             raise PermissionError(f"Subagent outside definition scope: {spec.definition.name}")
         child_context = replace(
@@ -98,6 +113,7 @@ def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> HostTool:
             thread_scope_id=digest(
                 ["qianzhi-native-subagent-v1", host.thread_id, qianzhi_call_id, spec.definition.name, task]
             ),
+            step_budget_override=step_budget_override,
         )
         result = None
         try:

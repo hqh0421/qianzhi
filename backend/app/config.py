@@ -1,4 +1,3 @@
-from typing import Literal
 from urllib.parse import urlparse
 
 from pydantic import Field, model_validator
@@ -94,8 +93,6 @@ class Settings(BaseSettings):
     # 历史压缩触发比例：可用输入预算 = 模型 context_window - max_tokens，
     # 估算输入超过该预算的此比例时，把早期轮次压成确定性摘录。0 表示关闭。
     agent_harness_compaction_ratio: float = Field(default=0.8, ge=0, le=1)
-    # Native is the V2 default; deployments can explicitly select Legacy for rollback.
-    agent_runtime_backend: Literal["legacy", "native"] = "native"
     # Per-run environment resource quotas (file ops / write bytes / network calls)
     # enforced inside AgentToolRegistry.execute before any tool side effect.
     agent_environment_quota_enabled: bool = False

@@ -57,6 +57,10 @@ class AgentExecutionContext:
     progress_callback: Any = None
     abort_signal: Any = None
     event_store: Any = None
+    # 委派方预测的子代理模型步数预算（原生子代理专用）。None 表示使用 definition
+    # 的默认预算；有值时只能收紧默认预算，收紧语义单点收口在
+    # graph_runtime._resolve_step_budget，任何调用方都放大不了。
+    step_budget_override: int | None = None
 
 
 class AgentEvent(BaseModel):

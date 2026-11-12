@@ -38,7 +38,7 @@ def _tool(name: str, *, category: str = "system", deferred: bool = False) -> Age
     )
 
 
-def test_workspace_runtime_uses_explicit_native_backend(monkeypatch) -> None:
+def test_workspace_runtime_always_uses_native_backend(monkeypatch) -> None:
     captured = {}
 
     async def run_native(**kwargs):
@@ -51,16 +51,10 @@ def test_workspace_runtime_uses_explicit_native_backend(monkeypatch) -> None:
             structured={"native": True},
         )
 
-    class LegacyMustNotRun:
-        async def run(self, *args, **kwargs):
-            raise AssertionError("legacy runtime should not run")
-
-    monkeypatch.setattr("app.services.workspace_agent.runtime_service.settings.agent_runtime_backend", "native")
     monkeypatch.setattr(
         "app.services.workspace_agent.native_runtime_service.run_native_workspace_agent",
         run_native,
     )
-    monkeypatch.setattr("app.services.workspace_agent.runtime_service.AgentRuntime", LegacyMustNotRun)
 
     result = asyncio.run(
         run_workspace_agent_runtime(
@@ -84,14 +78,16 @@ def test_workspace_runtime_uses_explicit_native_backend(monkeypatch) -> None:
     assert 0 < captured["abort_signal"].remaining_seconds <= 600.001
 
 
-def test_workspace_runtime_maps_legacy_deadline_to_public_aborted_response(monkeypatch) -> None:
-    class DeadlineLegacy:
-        async def run(self, *args, abort_signal, **kwargs):
-            abort_signal.abort("deadline_exceeded")
-            raise AbortError("deadline_exceeded", "legacy_model")
+def test_workspace_runtime_maps_deadline_to_public_aborted_response(monkeypatch) -> None:
+    async def run_native(**kwargs):
+        abort_signal = kwargs["abort_signal"]
+        abort_signal.abort("deadline_exceeded")
+        raise AbortError("deadline_exceeded", "native_model")
 
-    monkeypatch.setattr("app.services.workspace_agent.runtime_service.settings.agent_runtime_backend", "legacy")
-    monkeypatch.setattr("app.services.workspace_agent.runtime_service.AgentRuntime", DeadlineLegacy)
+    monkeypatch.setattr(
+        "app.services.workspace_agent.native_runtime_service.run_native_workspace_agent",
+        run_native,
+    )
 
     result = asyncio.run(
         run_workspace_agent_runtime(
@@ -128,7 +124,6 @@ def test_workspace_runtime_maps_native_lease_rejection_to_public_failure(
     async def run_native(**kwargs):
         raise error
 
-    monkeypatch.setattr("app.services.workspace_agent.runtime_service.settings.agent_runtime_backend", "native")
     monkeypatch.setattr(
         "app.services.workspace_agent.native_runtime_service.run_native_workspace_agent",
         run_native,

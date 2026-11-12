@@ -187,10 +187,6 @@ def test_ambiguous_general_question_falls_back_to_supervisor() -> None:
 
 
 def test_knowledge_result_always_escalates_to_supervisor(monkeypatch) -> None:
-    monkeypatch.setattr(
-        "app.services.workspace_agent.runtime_service.settings.agent_runtime_backend",
-        "legacy",
-    )
     events: list[dict] = []
     captured_user_message: list[str] = []
     specialist_call = AgentRuntimeToolCall(
@@ -209,15 +205,14 @@ def test_knowledge_result_always_escalates_to_supervisor(monkeypatch) -> None:
             "escalationReason": "specialist_requires_supervisor_review",
         }
 
-    class FakeRuntime:
-        async def run(self, request, **_kwargs):
-            captured_user_message.append(request.messages[-1].content)
-            return AgentRuntimeRunResponse(
-                content="主智能体整理后的知识库答案",
-                status="succeeded",
-                model="test-model",
-                tokens={"prompt": 7, "completion": 11, "total": 18},
-            )
+    async def run_native(**kwargs):
+        captured_user_message.append(kwargs["user_message"])
+        return AgentRuntimeRunResponse(
+            content="主智能体整理后的知识库答案",
+            status="succeeded",
+            model="test-model",
+            tokens={"prompt": 7, "completion": 11, "total": 18},
+        )
 
     async def progress(event):
         events.append(event)
@@ -227,8 +222,8 @@ def test_knowledge_result_always_escalates_to_supervisor(monkeypatch) -> None:
         run_fast_path,
     )
     monkeypatch.setattr(
-        "app.services.workspace_agent.runtime_service.AgentRuntime",
-        FakeRuntime,
+        "app.services.workspace_agent.native_runtime_service.run_native_workspace_agent",
+        run_native,
     )
 
     result = asyncio.run(
@@ -257,10 +252,6 @@ def test_knowledge_result_always_escalates_to_supervisor(monkeypatch) -> None:
 
 
 def test_research_result_always_escalates_to_supervisor(monkeypatch) -> None:
-    monkeypatch.setattr(
-        "app.services.workspace_agent.runtime_service.settings.agent_runtime_backend",
-        "legacy",
-    )
     events: list[dict] = []
     captured_user_message: list[str] = []
     specialist_call = AgentRuntimeToolCall(
@@ -279,22 +270,21 @@ def test_research_result_always_escalates_to_supervisor(monkeypatch) -> None:
             "escalationReason": "specialist_requires_supervisor_review",
         }
 
-    class FakeRuntime:
-        async def run(self, request, **_kwargs):
-            captured_user_message.append(request.messages[-1].content)
-            return AgentRuntimeRunResponse(
-                content="审核后的完整结论",
-                status="succeeded",
-                model="test-model",
-                tokens={"prompt": 7, "completion": 11, "total": 18},
-                toolCalls=[
-                    AgentRuntimeToolCall(
-                        name="research",
-                        result={"ok": True, "summary": "补充证据"},
-                    )
-                ],
-                citations=[AgentCitation(title="补充来源", url="https://example.com/other")],
-            )
+    async def run_native(**kwargs):
+        captured_user_message.append(kwargs["user_message"])
+        return AgentRuntimeRunResponse(
+            content="审核后的完整结论",
+            status="succeeded",
+            model="test-model",
+            tokens={"prompt": 7, "completion": 11, "total": 18},
+            toolCalls=[
+                AgentRuntimeToolCall(
+                    name="research",
+                    result={"ok": True, "summary": "补充证据"},
+                )
+            ],
+            citations=[AgentCitation(title="补充来源", url="https://example.com/other")],
+        )
 
     async def progress(event):
         events.append(event)
@@ -304,8 +294,8 @@ def test_research_result_always_escalates_to_supervisor(monkeypatch) -> None:
         run_fast_path,
     )
     monkeypatch.setattr(
-        "app.services.workspace_agent.runtime_service.AgentRuntime",
-        FakeRuntime,
+        "app.services.workspace_agent.native_runtime_service.run_native_workspace_agent",
+        run_native,
     )
 
     result = asyncio.run(

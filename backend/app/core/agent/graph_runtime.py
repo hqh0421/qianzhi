@@ -112,11 +112,19 @@ def _cache_detail(state: dict) -> dict:
 
 
 def _resolve_step_budget(host):
-    """按定义的工具集推导任务形状与预算，同一运行内只算一次。"""
+    """按定义的工具集推导任务形状与预算，同一运行内只算一次。
+
+    委派方可经 ``context.step_budget_override`` 传入预测步数，但只能收紧：
+    先钳到 ≥1，再与 definition.max_steps 取 min——预算放大永远不在这里发生。
+    """
     if host.step_budget is None:
+        max_steps = host.definition.max_steps
+        override = host.context.step_budget_override
+        if override is not None:
+            max_steps = min(max_steps, max(1, int(override)))
         host.step_budget = plan_step_budget(
             task_class=classify_task(host.definition.tools, has_tools=bool(host.definition.tools)),
-            max_steps=host.definition.max_steps,
+            max_steps=max_steps,
         )
     return host.step_budget
 

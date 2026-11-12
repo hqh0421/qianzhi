@@ -1,6 +1,6 @@
 # Agent 运行时收敛专项：只保留 Native 引擎（未闭环台账）
 
-> 状态：**待执行**（2026-11-11 决策定版，本轮未动代码）
+> 状态：**任务一、任务二已完成**（2026-11-12）；**任务三仍待执行**（后续单独立项）
 > 决策依据见本文末尾；执行环境：v2 分支任意机器，本文件为唯一执行清单。
 
 ## 1. 背景与决策
@@ -18,6 +18,10 @@ v2 当前并存两套 agent 引擎，由 `AGENT_RUNTIME_BACKEND` 开关分流（
 > **后续补充（2026-11-11）**：上表末条「图编排是框架原生能力」只解释了当时为何选 Native，不代表要长期绑定上游。同期已决定**逐步收回执行内核**（复用、发布节奏、缓存字节序、挂起语义都要自主可控），见[去 LangGraph 依赖](../tech/agent/LANGGRAPH_DECOUPLING.md)。两条决策不冲突：先收敛到单一引擎，再把该引擎的内核换成自己的。Phase 0 边界层已落地，双引擎收敛不需要等待内核替换完成。
 
 ## 2. 任务一：工作台对话链路收敛 native-only（本轮做）
+
+> **已完成（2026-11-12）**：`AGENT_RUNTIME_BACKEND` 开关全仓清零（config/main/runtime_service/handler + compose + 两处 .env.example + 6 个测试文件同步改写，全量 pytest 1250 passed）。两处勘误：
+> 1. 原 spec 说 handler 169 行分支删除——已按 spec 落地（native 提示词构建改为无条件路径）。
+> 2. **退役文档 §2.1 调用点 3 的评估有误**：`runtime_service.py` 的 specialist 快路径 `run_subagent`（约 120 行）**并不在开关后面**——native/legacy 都会走。本次只删了回滚开关，快路径行为未动；它是遗留的 C 类调用点，归入后续退役阶段处理。
 
 删除对话入口的 legacy 分支与回滚开关，工作台对话只走 native。
 
@@ -44,6 +48,12 @@ v2 当前并存两套 agent 引擎，由 `AGENT_RUNTIME_BACKEND` 开关分流（
 - 通用 Agent API：`backend/app/api/v1/agent.py`（第 25 行导入；`/runtime/run` 第 347 行、`/runtime/resume` 第 425 行）
 
 ## 3. 任务二：Native 委派补 max_steps 预测步数（方案 A，本轮做）
+
+> **已完成（2026-11-12）**。落地形态与原 spec 的文件指认略有出入，以实际为准：
+> - 预算收紧语义**单点收口**在 `graph_runtime._resolve_step_budget`：`context.step_budget_override` 有值时 `min(definition.max_steps, max(1, override))`，任何调用方都放大不了；
+> - `AgentExecutionContext` 新增 `step_budget_override: int | None`（contracts.py），委派工具 `NativeSubAgentInput.max_steps`（1~50 描述、schema 不做范围拦截）在 `native_subagents.execute` 按 Legacy 语义解析：`max(1, min(50, int(raw)))`，非法值回落默认预算；
+> - 不需要按调用重建子代理 runtime——override 经 child_context 注入，预建 runtime 直接生效，interrupt 续跑沿用同一预算；
+> - 测试：`test_agent_native_subagents.py` 参数化 4 例（3→3 / 50→定义值 / 0→1 / 999→50 再被定义值收紧）。
 
 恢复 Legacy 已有的"委派时预测子代理步数"能力（v1 行为），用户明确要求。
 
