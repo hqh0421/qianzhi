@@ -23,8 +23,8 @@ DEFAULT_MAX_RUNS_PER_TASK = 200
 # 分钟级每 run，全局限时（soft 240s/hard 300s）是知识任务的口径，套在编排任务上
 # 会在第一轮基线中途被打断（灰度 2026-11-12 实测 SoftTimeLimitExceeded）。
 # 真正的经济上限是 budget_tokens；这里的时限只是防泄漏的保险丝。
-_HARNESS_TASK_SOFT_TIME_LIMIT = 6000  # 100 分钟
-_HARNESS_TASK_TIME_LIMIT = 6600  # 110 分钟
+_HARNESS_TASK_SOFT_TIME_LIMIT = 14400  # 4 小时
+_HARNESS_TASK_TIME_LIMIT = 16200  # 4.5 小时
 
 
 @celery_app.task(
