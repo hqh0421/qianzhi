@@ -38,8 +38,8 @@ from app.libs.logging import configure_stdio_utf8, get_logger, setup_logging
 from app.services.agent_event_store import agent_event_retention_loop
 from app.services.agent_native_runtime_resources import agent_native_runtime_resources
 from app.services.harness_reaper_service import harness_reaper_loop
-from app.services.outbox_reconcile_service import run_outbox_reconcile_loop
 from app.services.object_storage_service import ObjectStorageService
+from app.services.outbox_reconcile_service import run_outbox_reconcile_loop
 from app.services.workflow_schedule_service import scheduler_loop
 
 logger = get_logger("main")

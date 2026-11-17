@@ -182,7 +182,9 @@ async def tool_schema_and_factory():
     adapter = adapt_tool(tool, AgentToolRegistry())
     assert "qianzhi_call_id" not in json.dumps(to_openai_tool(adapter))
     try:
-        create_native_agent(AgentDefinition(), model=None, tools=[tool], checkpointer=InMemoryCheckpointStore(), revision="v1")
+        create_native_agent(
+            AgentDefinition(), model=None, tools=[tool], checkpointer=InMemoryCheckpointStore(), revision="v1"
+        )
     except ValueError:
         pass
     else:

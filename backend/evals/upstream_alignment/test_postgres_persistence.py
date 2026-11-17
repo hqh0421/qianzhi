@@ -11,14 +11,6 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from importlib.metadata import PackageNotFoundError, version
-
-
-def _optional_version(name: str) -> str | None:
-    """已摘除的上游包返回 None（缺席本身是要记录的事实），不抛错。"""
-    try:
-        return version(name)
-    except PackageNotFoundError:
-        return None
 from pathlib import Path
 from uuid import uuid4
 
@@ -30,6 +22,15 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from app.core.agent.postgres_admission_queue import AdmissionClaimLostError, AdmissionTicketConflictError
 from app.core.agent.postgres_persistence import PostgresAgentPersistence
+
+
+def _optional_version(name: str) -> str | None:
+    """已摘除的上游包返回 None（缺席本身是要记录的事实），不抛错。"""
+    try:
+        return version(name)
+    except PackageNotFoundError:
+        return None
+
 
 ROOT = Path(__file__).resolve().parent
 
@@ -91,7 +92,10 @@ def database():
               "database": conninfo_to_dict(dsn).get("dbname"),
               # 18/FR-1 后上游包已从生产环境摘除：包清单记录 psycopg（租约/账本数据面）
               # 与「上游缺席」事实本身，不再对已不存在的上游包取 version。
-              "packages": {name: _optional_version(name) for name in ("psycopg", "langgraph-checkpoint-postgres", "langgraph")},
+              "packages": {
+                  name: _optional_version(name)
+                  for name in ("psycopg", "langgraph-checkpoint-postgres", "langgraph")
+              },
               "source_sha256": {name: hashlib.sha256((ROOT.parents[1] / name).read_bytes()).hexdigest() for name in (
                   "app/core/agent/postgres_persistence.py", "app/core/agent/graph_runtime.py",
                   "app/core/agent/framework/host_tools.py", "app/core/agent/postgres_admission_queue.py",

@@ -51,7 +51,12 @@ async def reconcile_pending_outbox(persistence) -> dict[str, int]:
                             "outbox reconcile skipped non-json result execution=%s", row["execution_key"]
                         )
                         continue
-                    if not isinstance(payload, dict) or not isinstance(payload.get("ok"), bool) or "summary" not in payload:
+                    valid = (
+                        isinstance(payload, dict)
+                        and isinstance(payload.get("ok"), bool)
+                        and "summary" in payload
+                    )
+                    if not valid:
                         continue
                     await lease.reconcile(
                         row["execution_key"],
