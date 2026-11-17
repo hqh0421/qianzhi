@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -58,13 +59,58 @@ def _state_payload(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _state_from_payload(payload: dict[str, Any]) -> dict[str, Any]:
+# ---------------------------------------------------------------------------
+# 快照 payload 版本迁移链（18/FR-8，借鉴 LangGraph serializer 的版本头做法，
+# 只取模式不取码）：payload 携带 schema_version，读端维护 {vN→vN+1} converter
+# 链逐级升级后使用（懒升级——内存形态即新版本，写路径自然落新版本）；
+# 高于当前版本的快照 fail-closed 拒读并给出运维动作。
+# 约定：converter 必须是纯函数（payload in → payload out），禁止带 IO；
+# 首个真实 converter 在 v3 形态出现时登记，v1→v2 的历史迁移作为机制演练样本。
+# ---------------------------------------------------------------------------
+
+SnapshotConverter = Callable[[dict[str, Any]], dict[str, Any]]
+
+#: {源版本: 升级到 源版本+1 的 converter}；断号即拒绝（不允许跨代跳迁）。
+SNAPSHOT_VERSION_CONVERTERS: dict[int, SnapshotConverter] = {
+    # 演练样本（v1→v2）：v1 的消息平铺在 state 内、无独立 messages 通道。
+    # 该形态从未在生产落库（v1 表结构未部署过），仅用于验证迁移链机制本身。
+    1: lambda payload: {
+        "schema_version": 2,
+        "messages": (payload.get("state") or {}).get("messages") or [],
+        "state": {key: value for key, value in (payload.get("state") or {}).items()},
+    },
+}
+
+
+def _upgrade_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """把 payload 逐级迁移到当前版本；断号/越版 fail-closed 并给出运维动作。"""
     version = int(payload.get("schema_version") or 0)
-    if version != SNAPSHOT_SCHEMA_VERSION:
+    if version > SNAPSHOT_SCHEMA_VERSION:
         raise ValueError(
-            f"Snapshot schema_version {version} != {SNAPSHOT_SCHEMA_VERSION}; "
-            "run the version migration before reading this snapshot"
+            f"Snapshot schema_version {version} is newer than this build ({SNAPSHOT_SCHEMA_VERSION}); "
+            "refusing to read a snapshot written by a newer kernel. "
+            "Operator action: roll back to the image that wrote it, or run the offline migrator."
         )
+    while version < SNAPSHOT_SCHEMA_VERSION:
+        converter = SNAPSHOT_VERSION_CONVERTERS.get(version)
+        if converter is None:
+            raise ValueError(
+                f"No snapshot converter registered for schema_version {version} -> {version + 1}; "
+                f"snapshot cannot cross a missing generation (current={SNAPSHOT_SCHEMA_VERSION}). "
+                "Operator action: restore the converter chain documented in AGENT_KERNEL_STABILITY_ROADMAP.md (FR-8)."
+            )
+        payload = converter(payload)
+        upgraded = int(payload.get("schema_version") or 0)
+        if upgraded != version + 1:
+            raise ValueError(
+                f"Snapshot converter for version {version} must emit version {version + 1}, got {upgraded}"
+            )
+        version = upgraded
+    return payload
+
+
+def _state_from_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    payload = _upgrade_payload(payload)
     messages = [message_from_snapshot(item) for item in payload.get("messages") or []]
     state = dict(payload.get("state") or {})
     state["messages"] = messages

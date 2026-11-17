@@ -99,6 +99,8 @@ class Settings(BaseSettings):
     # 历史压缩触发比例：可用输入预算 = 模型 context_window - max_tokens，
     # 估算输入超过该预算的此比例时，把早期轮次压成确定性摘录。0 表示关闭。
     agent_harness_compaction_ratio: float = Field(default=0.8, ge=0, le=1)
+    # 18/FR-9 内核观测开关：开启后内核事件镜像为 OTel GenAI spans（生产灰度窗口用）。
+    otel_enabled: bool = False
     # Per-run environment resource quotas (file ops / write bytes / network calls)
     # enforced inside AgentToolRegistry.execute before any tool side effect.
     agent_environment_quota_enabled: bool = False

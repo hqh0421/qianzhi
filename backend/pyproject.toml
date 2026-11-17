@@ -50,6 +50,8 @@ dependencies = [
     "openpyxl>=3.1.0,<4.0.0",
     "python-pptx>=0.6.21,<1.0.0",
     "trafilatura>=2.0.0,<3.0.0",
+    "opentelemetry-api>=1.45.2",
+    "opentelemetry-sdk>=1.45.2",
 ]
 
 [project.optional-dependencies]

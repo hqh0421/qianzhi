@@ -127,3 +127,6 @@
 - 2026-11-17 建文：对应模块 18 PRD 立项，FR-1~4 定为 v2.7 生产部署前置。
 - 2026-11-18 FR-1~4 全闭环：FR-1 `5e7d5dd3`（守卫反转+摘依赖+17 测试/2 示例移植，实测暴露修复内核 3 处挂起/恢复回归）；FR-2 五报告重生成+防漂移双向演练+2 缺陷修复（对账入口 aget_state 残留、PG 挂起旧 decision 遮蔽）；FR-3 四场景真实模型全过（`scripts/e2e_kernel_scenarios.py`，GLM 通道）+ 4 处生产级缺陷修复（死执行清理被 binding 挡死、恢复策略翻转、恢复装配不同源、运行时 schema provision 缺口——后者以 `app/core/agent/runtime_provision.py` 接入 migrations 服务）；FR-4 证据门 fail-closed（selftest 13/13，真实路径从拒绝走到放行）。harness 质量发现登记：plan_and_execute 恢复下弱模型不完成既有计划（v2.8+ 改善项）。
 - 2026-11-18 FR-5 落地：toxiproxy fault-lab（独立 compose + profile，默认栈零侵入）+ pg_drill（宕机/promote/断会话）九场景实测全过，出口语义对照表建文；三条软肋（裸 OperationalError 无降级映射、无 statement_timeout、latency 参数耦合）登记进 v2.8 改善面。
+- 2026-11-18 FR-7 落地：agent_tool_outbox 表 + execute_tool 在 effect 提交后立即回写 result + outbox_reconcile_service lifecycle 收敛器（result 形态校验，效应未知窗口保持人工）——真实 PG 门禁新增 exit 75 精确窗口用例，崩溃后无人工自动对账、效果恰记一次（19/19 绿）。
+- 2026-11-18 FR-8 落地：快照版本迁移链（_upgrade_payload 懒升级 + SNAPSHOT_VERSION_CONVERTERS 登记 + 断号/越版 fail-closed 带运维动作），演练 5 项（v1→v2 样本升版读 / 断号拒 / 越版拒 / 写路径恒新版本 / store 端到端）全过；首个真实 converter 待 v3 形态出现时登记。
+- 2026-11-18 FR-9 落地：opentelemetry api+sdk+semconv 依赖入列；app/core/agent/observability.py 集中映射层（内核事件→GenAI spans，属性遵循 semantic-conventions-genai Development 口径），HostInvocation.emit 挂镜像点，settings.otel_enabled 默认关零开销；验收 3 项（关闭零 span / 开启命名断言 / 异常吞掉不打断内核）。OTLP exporter 与灰度窗口留 v2.9 生产灰度阶段接线。

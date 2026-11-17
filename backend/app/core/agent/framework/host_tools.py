@@ -74,6 +74,10 @@ class HostInvocation:
             detail=detail or {},
         )
         self.events.append(event)
+        # 18/FR-9：OTel GenAI 语义镜像（开关关闭时零开销直返）。
+        from app.core.agent.observability import observe_kernel_event
+
+        observe_kernel_event(event_type, phase, status, name=name, detail=event.detail)
         if self.context.event_store is not None:
             await self.context.event_store.append(event, context=self.context, thread_id=self.thread_id)
         callback = self.context.progress_callback
