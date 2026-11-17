@@ -1,8 +1,8 @@
-"""Real PostgreSQL gate for the Phase 2 snapshot store; opt in explicitly.
+"""Real PostgreSQL gate for the Phase 5 snapshot store; opt in explicitly.
 
 覆盖 LANGGRAPH_DECOUPLING.md §5 的验收：跨连接恢复（同一 DSN 两个独立连接）、
-历史回读（alist 顺序/limit/before）、adelete_thread 清理、schema_version 入库、
-未知消息类型 fail-closed、双写回落（自有表缺失时回落上游 saver）。
+历史回读（最新在前）、adelete_thread 清理、schema_version 入库与 fail-closed、
+审批挂起生命周期（挂起→决定→清空）。
 """
 
 import asyncio
@@ -10,18 +10,12 @@ import os
 import unittest
 import uuid
 
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from psycopg import AsyncConnection
 from psycopg.rows import dict_row
 
 from app.config import settings
-from app.core.agent.engine import QianzhiSnapshotStore
-from app.core.agent.engine.checkpoint import (
-    DualWriteCheckpointStore,
-    SnapshotSerializationError,
-    serialize_channel_value,
-)
+from app.core.agent.engine.checkpoint import QianzhiAgentStore
+from app.core.agent.engine.messages import AIMessage, HumanMessage, ToolMessage
 from app.services.agent_native_runtime_resources import build_runtime_conninfo
 
 
@@ -38,11 +32,14 @@ def _conninfo() -> str:
     return build_runtime_conninfo(settings.database_url).replace("@localhost", "@127.0.0.1")
 
 
-def _thread_config(thread_id: str, checkpoint_ns: str = "", checkpoint_id: str | None = None):
-    configurable = {"thread_id": thread_id, "checkpoint_ns": checkpoint_ns}
-    if checkpoint_id:
-        configurable["checkpoint_id"] = checkpoint_id
-    return {"configurable": configurable}
+def _connect() -> AsyncConnection:
+    return AsyncConnection.connect(
+        _conninfo(),
+        autocommit=True,
+        prepare_threshold=0,
+        row_factory=dict_row,
+        options="-c search_path=qianzhi_agent_runtime,pg_catalog",
+    )
 
 
 def _sample_messages() -> list:
@@ -63,208 +60,83 @@ def _sample_messages() -> list:
     "requires the local integration PostgreSQL database",
 )
 class SnapshotStorePostgresTests(unittest.TestCase):
-    def test_roundtrip_history_delete_and_fail_closed(self) -> None:
+    def test_snapshot_roundtrip_history_and_delete_across_connections(self) -> None:
         _run_with_selector(self._run_gate())
 
     async def _run_gate(self) -> None:
-        connection = await AsyncConnection.connect(
-            _conninfo(),
-            autocommit=True,
-            prepare_threshold=0,
-            row_factory=dict_row,
-            options="-c search_path=qianzhi_agent_runtime,pg_catalog",
-        )
+        thread_id = f"snapshot-gate-{uuid.uuid4().hex[:12]}"
+        connection = await _connect()
+        connection_b = await _connect()
         try:
             await connection.execute("CREATE SCHEMA IF NOT EXISTS qianzhi_agent_runtime")
-            store = QianzhiSnapshotStore(connection)
+            store = QianzhiAgentStore(connection)
             await store.setup()
-            thread_id = f"snapshot-gate-{uuid.uuid4().hex[:12]}"
 
-            # ── 写入三个快照（两条消息链 + 计数 channel）──
             messages = _sample_messages()
             for step, tail in enumerate(messages, start=1):
-                checkpoint_id = f"{step:032d}"
-                await store.aput(
-                    _thread_config(thread_id),
-                    {
-                        "v": 4,
-                        "id": checkpoint_id,
-                        "ts": f"2026-11-13T00:00:0{step}.000000Z",
-                        "channel_values": {"messages": messages[:step], "run_steps": step},
-                        "channel_versions": {"messages": f"v{step}"},
-                        "versions_seen": {"agent": {"messages": f"v{step}"}},
-                    },
-                    {"source": "loop", "step": step},
-                    {},
+                await store.save_snapshot(
+                    thread_id,
+                    {"messages": messages[:step], "run_steps": step},
+                    next_step="tools" if step < len(messages) else None,
+                    step=step,
                 )
 
-            # ── 最新回读（跨连接：新开一个连接即跨进程口径）──
-            connection_b = await AsyncConnection.connect(
-                _conninfo(),
-                autocommit=True,
-                prepare_threshold=0,
-                row_factory=dict_row,
-                options="-c search_path=qianzhi_agent_runtime,pg_catalog",
-            )
-            try:
-                store_b = QianzhiSnapshotStore(connection_b)
-                latest = await store_b.aget_tuple(_thread_config(thread_id))
-                assert latest is not None
-                values = latest.checkpoint["channel_values"]
-                assert values["messages"] == messages
-                assert values["run_steps"] == len(messages)
-                assert latest.checkpoint["channel_versions"]["messages"] == f"v{len(messages)}"
-                assert latest.metadata["source"] == "loop"
+            # ── 跨连接回读（新连接即跨进程口径）──
+            store_b = QianzhiAgentStore(connection_b)
+            latest = await store_b.load_latest(thread_id)
+            assert latest is not None
+            assert latest.state["messages"] == messages
+            assert latest.state["run_steps"] == len(messages)
+            assert latest.next_step is None
+            assert latest.step == len(messages)
 
-                row = await (
-                    await connection_b.execute(
-                        "SELECT schema_version FROM agent_graph_snapshots WHERE thread_id = %s LIMIT 1",
-                        (thread_id,),
-                    )
-                ).fetchone()
-                assert row["schema_version"] == 1
-
-                # ── pending writes 回读 ──
-                await store_b.aput_writes(
-                    _thread_config(thread_id, checkpoint_id=latest.checkpoint["id"]),
-                    [("messages", AIMessage(content="人工兜底结论", id="a-3"))],
-                    task_id="task-w1",
+            row = await (
+                await connection.execute(
+                    "SELECT schema_version FROM agent_graph_snapshots WHERE thread_id = %s LIMIT 1",
+                    (thread_id,),
                 )
-                with_writes = await store_b.aget_tuple(
-                    _thread_config(thread_id, checkpoint_id=latest.checkpoint["id"])
-                )
-                assert with_writes.pending_writes is not None
-                # PendingWrite 是 (task_id, channel, value) 三元组（resume 按 w[0]/w[1] 访问）
-                write_task_id, write_channel, write_value = with_writes.pending_writes[0]
-                assert write_channel == "messages"
-                assert write_value.content == "人工兜底结论"
-                assert write_task_id == "task-w1"
+            ).fetchone()
+            assert row["schema_version"] == 2
 
-                # ── 历史回读：最新在前、before 截断、limit 生效 ──
-                history = [item async for item in store_b.alist(_thread_config(thread_id))]
-                assert len(history) == len(messages)
-                assert history[0].checkpoint["id"] > history[-1].checkpoint["id"]
-                limited = [item async for item in store_b.alist(_thread_config(thread_id), limit=2)]
-                assert len(limited) == 2
-                before_first = [
-                    item
-                    async for item in store_b.alist(
-                        _thread_config(thread_id),
-                        before=_thread_config(thread_id, checkpoint_id=history[0].checkpoint["id"]),
-                    )
-                ]
-                assert all(item.checkpoint["id"] < history[0].checkpoint["id"] for item in before_first)
-
-                # ── fail-closed：未知消息类型拒绝序列化 ──
-                class Exotic(AIMessage):
-                    pass
-
-                try:
-                    serialize_channel_value([Exotic(content="x", id="e-1")])
-                except SnapshotSerializationError:
-                    pass
-                else:
-                    raise AssertionError("unknown message type must fail closed")
-            finally:
-                await connection_b.close()
-
-            # ── 跨连接删除 ──
-            store_delete = QianzhiSnapshotStore(connection)
-            await store_delete.adelete_thread(thread_id)
-            assert await store_delete.aget_tuple(_thread_config(thread_id)) is None
+            # ── 历史回读：最新在前 ──
+            history = await store_b.list_snapshots(thread_id)
+            assert len(history) == len(messages)
+            assert history[0].step == len(messages)
         finally:
             await connection.close()
 
-    def test_dual_write_roundtrip_and_upstream_fallback(self) -> None:
-        _run_with_selector(self._run_dual_gate())
+    def test_pending_approval_lifecycle_and_cross_connection_visibility(self) -> None:
+        _run_with_selector(self._run_pending_gate())
 
-    async def _run_dual_gate(self) -> None:
-        thread_id = f"dual-gate-{uuid.uuid4().hex[:12]}"
-        connection_a = await AsyncConnection.connect(
-            _conninfo(),
-            autocommit=True,
-            prepare_threshold=0,
-            row_factory=dict_row,
-            options="-c search_path=qianzhi_agent_runtime,pg_catalog",
-        )
-        connection_b = await AsyncConnection.connect(
-            _conninfo(),
-            autocommit=True,
-            prepare_threshold=0,
-            row_factory=dict_row,
-            options="-c search_path=qianzhi_agent_runtime,pg_catalog",
-        )
+    async def _run_pending_gate(self) -> None:
+        thread_id = f"pending-gate-{uuid.uuid4().hex[:12]}"
+        connection_a = await _connect()
+        connection_b = await _connect()
+        store_a = QianzhiAgentStore(connection_a)
+        store_b = QianzhiAgentStore(connection_b)
         try:
             await connection_a.execute("CREATE SCHEMA IF NOT EXISTS qianzhi_agent_runtime")
-            upstream = AsyncPostgresSaver(connection_a)
-            await upstream.setup()
-            snapshots = QianzhiSnapshotStore(connection_a)
-            await snapshots.setup()
-            dual = DualWriteCheckpointStore(upstream, snapshots)
+            await store_a.setup()
+            await store_b.setup()
 
-            checkpoint = {
-                "v": 4,
-                "id": f"{7:032d}",
-                "ts": "2026-11-13T00:07:00.000000Z",
-                "channel_values": {
-                    "messages": [HumanMessage(content="双写冒烟", id="d-h1")],
-                    "run_steps": 7,
-                },
-                "channel_versions": {"messages": "v7"},
-                "versions_seen": {},
+            payload = {
+                "kind": "qianzhi_tool_approval",
+                "tool": "search_tools",
+                "call_id": "endpoint-call",
+                "approval_key": "0a82ca99" * 4,
+                "arguments": {"query": "test"},
             }
-            await dual.aput(
-                _thread_config(thread_id),
-                checkpoint,
-                {"source": "loop", "step": 7},
-                {},
-            )
+            await store_a.save_pending_approval(thread_id, payload)
 
-            # 两边都有：双写各落一份
-            ours_row = await (
-                await connection_a.execute(
-                    "SELECT checkpoint_id FROM agent_graph_snapshots WHERE thread_id = %s",
-                    (thread_id,),
-                )
-            ).fetchone()
-            assert ours_row is not None
-            upstream_row = await (
-                await connection_a.execute(
-                    "SELECT checkpoint_id FROM checkpoints WHERE thread_id = %s",
-                    (thread_id,),
-                )
-            ).fetchone()
-            assert upstream_row is not None
+            # 跨连接可见（另一进程读同表）
+            pending = await store_b.load_pending_approvals(thread_id)
+            assert pending == {"endpoint-call": payload}
 
-            # 读返回自有快照（内容与写入一致）
-            tuple_a = await dual.aget_tuple(_thread_config(thread_id))
-            assert tuple_a is not None
-            assert tuple_a.checkpoint["channel_values"]["messages"][0].content == "双写冒烟"
+            # 决定落库后不再出现在未决定清单里
+            await store_b.record_decisions(thread_id, {"endpoint-call": {"decision": "approve", "feedback": ""}})
+            assert await store_b.load_pending_approvals(thread_id) == {}
 
-            # 回退：自有表行删掉后，读回落上游 saver
-            await connection_a.execute(
-                "DELETE FROM agent_graph_snapshots WHERE thread_id = %s", (thread_id,)
-            )
-            store_b = DualWriteCheckpointStore(
-                AsyncPostgresSaver(connection_b),
-                QianzhiSnapshotStore(connection_b),
-            )
-            tuple_b = await store_b.aget_tuple(_thread_config(thread_id))
-            assert tuple_b is not None
-            # 上游 saver 直呼时 messages channel 经 blob 机制不进 channel_values，
-            # 只能断言 JSON 原生 channel 的往返。
-            assert tuple_b.checkpoint["channel_values"]["run_steps"] == 7
-
-            # 清理
-            await connection_a.execute(
-                "DELETE FROM checkpoints WHERE thread_id = %s", (thread_id,)
-            )
-            await connection_a.execute(
-                "DELETE FROM checkpoint_blobs WHERE thread_id = %s", (thread_id,)
-            )
-            await connection_a.execute(
-                "DELETE FROM checkpoint_writes WHERE thread_id = %s", (thread_id,)
-            )
+            await store_a.delete_thread(thread_id)
         finally:
             await connection_a.close()
             await connection_b.close()

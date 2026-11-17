@@ -8,18 +8,46 @@ import pytest
 
 pytest.importorskip("langchain", reason="Install the agent runtime dependencies to run native adapter tests")
 
-from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
+from app.core.agent.engine import InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.harness import create_native_agent
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 
 
-class Model(BaseChatModel):
+class _FakeChatModel:
+    """自研协议的桩模型：循环调 ainvoke；脚本化逻辑保留在 _generate。
+
+    类属性里的 list/dict/set 默认值会按实例深拷贝，避免多个用例共享同一个
+    可变默认（对齐原 pydantic 字段的行为）。
+    """
+
+    def __init__(self, **kwargs):
+        import copy
+
+        for name, default in vars(type(self)).items():
+            if name.startswith("_"):
+                continue
+            if isinstance(default, (list, dict, set)) and not callable(default):
+                setattr(self, name, copy.deepcopy(default))
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def model_copy(self, *, update=None, deep=False):
+        clone = object.__new__(type(self))
+        clone.__dict__.update(self.__dict__)
+        if update:
+            for key, value in update.items():
+                setattr(clone, key, value)
+        return clone
+
+    async def ainvoke(self, messages, **kwargs):
+        result = self._generate(messages)
+        return result.generations[0].message
+class Model(_FakeChatModel):
     @property
     def _llm_type(self):
         return "transaction-offline-model"
@@ -106,7 +134,7 @@ def make_executor(events, ok=True):
 
 
 def build_agent(events, *, persistence, ok=True):
-    checkpointer = InMemorySaver()
+    checkpointer = InMemoryCheckpointStore()
     return create_native_agent(
         AgentDefinition(name="tx-evaluation", tools=("tx_effect",), max_steps=5),
         model=Model(), tools=[AgentToolDefinition(
@@ -174,7 +202,7 @@ def test_durable_run_rejects_shared_session_and_accepts_factory_only():
 def test_base_mode_keeps_host_session_contract():
     sentinel = object()
     seen = {}
-    checkpointer = InMemorySaver()
+    checkpointer = InMemoryCheckpointStore()
 
     async def observing(payload, session):
         seen["session"] = session

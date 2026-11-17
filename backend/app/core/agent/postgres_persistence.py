@@ -13,11 +13,7 @@ from psycopg import AsyncConnection, InterfaceError, OperationalError, sql
 from psycopg.rows import dict_row
 
 from app.core.agent.abort import AbortSignal, await_with_abort
-from app.core.agent.engine import (
-    DualWriteCheckpointStore,
-    PostgresCheckpointStore,
-    QianzhiSnapshotStore,
-)
+from app.core.agent.engine import QianzhiAgentStore
 from app.core.agent.framework.host_tools import digest
 from app.core.agent.postgres_admission_queue import AdmissionTicketConflictError, PostgresAdmissionQueue
 from app.libs.logging import get_logger
@@ -208,120 +204,101 @@ class PostgresAgentPersistence:
         if self.checkpointer is not None:
             raise RuntimeError("Persistence resources are already open")
         async with await self._connect() as connection:
-            # 双写期上游 saver 与自有快照各持一条独立连接：两者会并发写（图调度
-            # 的 checkpoint 写与 pending writes 交错），共享连接会让上游的
-            # pipeline 模式与另一侧的查询互相踩踏（"failed to enter pipeline mode"）。
-            snapshots_connection = await self._connect()
-            try:
-                saver = PostgresCheckpointStore(connection)
-                snapshots = QianzhiSnapshotStore(snapshots_connection)
-                if setup:
-                    key = advisory_key([self.schema, "schema-migration"])
-                    await connection.execute("SELECT pg_advisory_lock(%s)", (key,))
-                    try:
-                        await connection.execute(
-                            sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(self.schema)),
-                        )
-                        await saver.setup()
-                        await snapshots.setup()
-                        await connection.execute(
-                            "CREATE TABLE IF NOT EXISTS agent_tool_executions ("
-                            "thread_id text NOT NULL, execution_key text NOT NULL, fingerprint text NOT NULL, "
-                            "tool_name text NOT NULL, status text NOT NULL CHECK (status IN ('started','completed')), "
-                            "result text, created_at timestamptz NOT NULL DEFAULT now(), "
-                            "updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (thread_id, execution_key))",
-                        )
-                        await connection.execute(
-                            "CREATE TABLE IF NOT EXISTS agent_tool_reconciliations ("
-                            "id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, thread_id text NOT NULL, "
-                            "execution_key text NOT NULL, actor text NOT NULL, evidence text NOT NULL, "
-                            "resolution text NOT NULL, result text, created_at timestamptz NOT NULL DEFAULT now())",
-                        )
-                        await connection.execute(
-                            "CREATE SEQUENCE IF NOT EXISTS agent_run_fencing_tokens AS BIGINT"
-                        )
-                        await connection.execute(
-                            "CREATE TABLE IF NOT EXISTS agent_run_leases ("
-                            "thread_id text PRIMARY KEY, fencing_token bigint NOT NULL, owner_id text NOT NULL, "
-                            "capacity_slot integer NOT NULL, acquired_at timestamptz NOT NULL DEFAULT now(), "
-                            "released_at timestamptz)"
-                        )
-                        await connection.execute(
-                            "CREATE TABLE IF NOT EXISTS agent_admission_tickets ("
-                            "ticket_id uuid PRIMARY KEY, tenant_id text NOT NULL, thread_id text NOT NULL, "
-                            "status text NOT NULL CHECK "
-                            "(status IN ('queued','claimed','completed','cancelled','expired')), "
-                            "claim_token uuid, claimed_by text, claim_expires_at timestamptz, "
-                            "created_at timestamptz NOT NULL DEFAULT now(), "
-                            "updated_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL, "
-                            "CHECK ((status = 'claimed') = (claim_token IS NOT NULL AND claimed_by IS NOT NULL "
-                            "AND claim_expires_at IS NOT NULL)))"
-                        )
-                        await connection.execute(
-                            "CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_admission_active_thread "
-                            "ON agent_admission_tickets (thread_id) WHERE status IN ('queued','claimed')"
-                        )
-                        await connection.execute(
-                            "CREATE INDEX IF NOT EXISTS ix_agent_admission_dispatch "
-                            "ON agent_admission_tickets (status, created_at, ticket_id)"
-                        )
-                        await connection.execute(
-                            "CREATE INDEX IF NOT EXISTS ix_agent_admission_tenant_status "
-                            "ON agent_admission_tickets (tenant_id, status)"
-                        )
-                        await connection.execute(
-                            "ALTER TABLE agent_tool_executions ADD COLUMN IF NOT EXISTS fencing_token bigint"
-                        )
-                        await connection.execute(
-                            "UPDATE agent_tool_executions SET fencing_token = 0 WHERE fencing_token IS NULL"
-                        )
-                        await connection.execute(
-                            "ALTER TABLE agent_tool_executions ALTER COLUMN fencing_token SET NOT NULL"
-                        )
-                    finally:
-                        await connection.execute("SELECT pg_advisory_unlock(%s)", (key,))
-                await self._validate_schema(connection, saver)
-                await self.admission_queue.start()
-                # Phase 2 双写期：上游 saver 是兼容退路，自有快照表是逐步成为事实源的
-                # 新路径（见 LANGGRAPH_DECOUPLING.md §5）。读优先自有表，缺失回落旧表。
-                self.checkpointer = DualWriteCheckpointStore(saver, snapshots)
+            # Phase 5 收口后只有一条连接、一个自有存储（QianzhiAgentStore）：
+            # 上游 saver 与双写包装已随 langgraph 依赖一起摘除（v2.7.1 未部署
+            # 生产、零存量生产会话，双写观察期提前结束，旧表择期清理）。
+            store = QianzhiAgentStore(connection)
+            if setup:
+                key = advisory_key([self.schema, "schema-migration"])
+                await connection.execute("SELECT pg_advisory_lock(%s)", (key,))
                 try:
-                    yield self
+                    await connection.execute(
+                        sql.SQL("CREATE SCHEMA IF NOT EXISTS {}").format(sql.Identifier(self.schema)),
+                    )
+                    await store.setup()
+                    await connection.execute(
+                        "CREATE TABLE IF NOT EXISTS agent_tool_executions ("
+                        "thread_id text NOT NULL, execution_key text NOT NULL, fingerprint text NOT NULL, "
+                        "tool_name text NOT NULL, status text NOT NULL CHECK (status IN ('started','completed')), "
+                        "result text, created_at timestamptz NOT NULL DEFAULT now(), "
+                        "updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (thread_id, execution_key))",
+                    )
+                    await connection.execute(
+                        "CREATE TABLE IF NOT EXISTS agent_tool_reconciliations ("
+                        "id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, thread_id text NOT NULL, "
+                        "execution_key text NOT NULL, actor text NOT NULL, evidence text NOT NULL, "
+                        "resolution text NOT NULL, result text, created_at timestamptz NOT NULL DEFAULT now())",
+                    )
+                    await connection.execute("CREATE SEQUENCE IF NOT EXISTS agent_run_fencing_tokens AS BIGINT")
+                    await connection.execute(
+                        "CREATE TABLE IF NOT EXISTS agent_run_leases ("
+                        "thread_id text PRIMARY KEY, fencing_token bigint NOT NULL, owner_id text NOT NULL, "
+                        "capacity_slot integer NOT NULL, acquired_at timestamptz NOT NULL DEFAULT now(), "
+                        "released_at timestamptz)"
+                    )
+                    await connection.execute(
+                        "CREATE TABLE IF NOT EXISTS agent_admission_tickets ("
+                        "ticket_id uuid PRIMARY KEY, tenant_id text NOT NULL, thread_id text NOT NULL, "
+                        "status text NOT NULL CHECK "
+                        "(status IN ('queued','claimed','completed','cancelled','expired')), "
+                        "claim_token uuid, claimed_by text, claim_expires_at timestamptz, "
+                        "created_at timestamptz NOT NULL DEFAULT now(), "
+                        "updated_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL, "
+                        "CHECK ((status = 'claimed') = (claim_token IS NOT NULL AND claimed_by IS NOT NULL "
+                        "AND claim_expires_at IS NOT NULL)))"
+                    )
+                    await connection.execute(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_agent_admission_active_thread "
+                        "ON agent_admission_tickets (thread_id) WHERE status IN ('queued','claimed')"
+                    )
+                    await connection.execute(
+                        "CREATE INDEX IF NOT EXISTS ix_agent_admission_dispatch "
+                        "ON agent_admission_tickets (status, created_at, ticket_id)"
+                    )
+                    await connection.execute(
+                        "CREATE INDEX IF NOT EXISTS ix_agent_admission_tenant_status "
+                        "ON agent_admission_tickets (tenant_id, status)"
+                    )
+                    await connection.execute(
+                        "ALTER TABLE agent_tool_executions ADD COLUMN IF NOT EXISTS fencing_token bigint"
+                    )
+                    await connection.execute(
+                        "UPDATE agent_tool_executions SET fencing_token = 0 WHERE fencing_token IS NULL"
+                    )
+                    await connection.execute(
+                        "ALTER TABLE agent_tool_executions ALTER COLUMN fencing_token SET NOT NULL"
+                    )
                 finally:
-                    self.checkpointer = None
-                    await self.admission_queue.close()
+                    await connection.execute("SELECT pg_advisory_unlock(%s)", (key,))
+            await self._validate_schema(connection, store)
+            await self.admission_queue.start()
+            self.checkpointer = store
+            try:
+                yield self
             finally:
-                await snapshots_connection.close()
+                self.checkpointer = None
+                await self.admission_queue.close()
 
-    async def _validate_schema(self, connection, saver) -> None:
-        """Fail startup when Alembic has not installed the pinned saver schema."""
-        try:
-            row = await (await connection.execute("SELECT max(v) AS version FROM checkpoint_migrations")).fetchone()
-            relations = await (
-                await connection.execute(
-                    "SELECT to_regclass('agent_tool_executions') AS executions, "
-                    "to_regclass('agent_tool_reconciliations') AS reconciliations, "
-                    "to_regclass('agent_run_leases') AS leases, "
-                    "to_regclass('agent_admission_tickets') AS admission_tickets, "
-                    "to_regclass('agent_run_fencing_tokens') AS fencing_tokens, "
-                    "to_regclass('agent_graph_snapshots') AS graph_snapshots, "
-                    "EXISTS (SELECT 1 FROM information_schema.columns "
-                    "WHERE table_schema = current_schema() AND table_name = 'agent_tool_executions' "
-                    "AND column_name = 'fencing_token' AND is_nullable = 'NO') AS tool_fencing_column"
-                )
-            ).fetchone()
-        except Exception as exc:
+    async def _validate_schema(self, connection, store) -> None:
+        """Fail startup when the runtime schema is not provisioned."""
+        relations = await (
+            await connection.execute(
+                "SELECT to_regclass('agent_tool_executions') AS executions, "
+                "to_regclass('agent_tool_reconciliations') AS reconciliations, "
+                "to_regclass('agent_run_leases') AS leases, "
+                "to_regclass('agent_admission_tickets') AS admission_tickets, "
+                "to_regclass('agent_run_fencing_tokens') AS fencing_tokens, "
+                "to_regclass('agent_graph_snapshots') AS graph_snapshots, "
+                "to_regclass('agent_pending_approvals') AS pending_approvals, "
+                "EXISTS (SELECT 1 FROM information_schema.columns "
+                "WHERE table_schema = current_schema() AND table_name = 'agent_tool_executions' "
+                "AND column_name = 'fencing_token' AND is_nullable = 'NO') AS tool_fencing_column"
+            )
+        ).fetchone()
+        if relations is None or not all(relations.values()):
             raise RuntimeError(
-                "Agent runtime persistence schema is missing; run Alembic upgrade before API startup"
-            ) from exc
-        expected = len(saver.MIGRATIONS) - 1
-        actual = int(row["version"]) if row and row["version"] is not None else -1
-        if actual < expected or not all(relations.values()):
-            raise RuntimeError(
-                "Agent runtime persistence schema is outdated (expected migration "
-                f"{expected}, found {actual}); agent_graph_snapshots requires one "
-                "provision run with setup=True; run Alembic upgrade and the runtime "
-                "schema provision before API startup"
+                "Agent runtime persistence schema is missing; run Alembic upgrade and the "
+                "runtime schema provision before API startup"
             )
 
     async def _try_capacity_slot(self, connection, thread_id):

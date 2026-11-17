@@ -17,14 +17,13 @@ import asyncio
 import json
 
 import pytest
-from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
 from app.core.agent.engine import (
     HostTool,
+    InMemoryCheckpointStore,
     LoopRequest,
     Middleware,
     StateUpdate,
@@ -43,6 +42,35 @@ from app.core.agent.tools.registry import (
 )
 
 
+class _FakeChatModel:
+    """自研协议的桩模型：循环调 ainvoke；脚本化逻辑保留在 _generate。
+
+    类属性里的 list/dict/set 默认值会按实例深拷贝，避免多个用例共享同一个
+    可变默认（对齐原 pydantic 字段的行为）。
+    """
+
+    def __init__(self, **kwargs):
+        import copy
+
+        for name, default in vars(type(self)).items():
+            if name.startswith("_"):
+                continue
+            if isinstance(default, (list, dict, set)) and not callable(default):
+                setattr(self, name, copy.deepcopy(default))
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def model_copy(self, *, update=None, deep=False):
+        clone = object.__new__(type(self))
+        clone.__dict__.update(self.__dict__)
+        if update:
+            for key, value in update.items():
+                setattr(clone, key, value)
+        return clone
+
+    async def ainvoke(self, messages, **kwargs):
+        result = self._generate(messages)
+        return result.generations[0].message
 class Query(BaseModel):
     query: str
 
@@ -91,7 +119,7 @@ def test_call_id_reaches_the_tool_through_scope_not_through_arguments():
 
     tool = HostTool(name="probe", description="probe", args_schema=Query, coroutine=execute)
 
-    class Model(BaseChatModel):
+    class Model(_FakeChatModel):
         @property
         def _llm_type(self):
             return "loop-contract"
@@ -121,7 +149,7 @@ def test_call_id_reaches_the_tool_through_scope_not_through_arguments():
         tools=[tool],
         system_prompt=None,
         middleware=(),
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
     )
     result = asyncio.run(
         loop.ainvoke({"messages": [{"role": "user", "content": "go"}]}, {"configurable": {"thread_id": "t1"}})
@@ -149,7 +177,7 @@ def test_results_are_paired_by_call_id_even_when_completion_order_differs():
     async def fast(arguments, scope):
         return f"fast:{arguments['query']}"
 
-    class Model(BaseChatModel):
+    class Model(_FakeChatModel):
         @property
         def _llm_type(self):
             return "loop-pairing"
@@ -184,7 +212,7 @@ def test_results_are_paired_by_call_id_even_when_completion_order_differs():
         ],
         system_prompt=None,
         middleware=(),
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
     )
     result = asyncio.run(
         loop.ainvoke({"messages": [{"role": "user", "content": "go"}]}, {"configurable": {"thread_id": "t2"}})
@@ -197,7 +225,7 @@ def test_results_are_paired_by_call_id_even_when_completion_order_differs():
 # -------------------------------------------------------------------- 提示词与状态
 
 
-class _Recorder(BaseChatModel):
+class _Recorder(_FakeChatModel):
     seen: list = []
 
     @property
@@ -218,7 +246,7 @@ def test_system_prompt_is_sent_once_and_never_stored_in_state():
         AgentDefinition(name="sys", system_prompt="固定人设"),
         model=model,
         tools=[],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="loop-sys-v1",
     )
     result = asyncio.run(agent.run([{"role": "user", "content": "go"}], context=_context()))
@@ -248,7 +276,7 @@ def test_hooks_never_see_the_loop_owned_system_prompt():
         model=model,
         tools=[],
         hooks=(Spy(),),
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="loop-spy-v1",
     )
     asyncio.run(agent.run([{"role": "user", "content": "go"}], context=_context()))
@@ -296,7 +324,7 @@ def test_unknown_tool_is_rejected_instead_of_silently_dropped():
     而现场已经离开出错的那一步了。
     """
 
-    class Loose(BaseChatModel):
+    class Loose(_FakeChatModel):
         @property
         def _llm_type(self):
             return "loop-loose"
@@ -323,7 +351,7 @@ def test_unknown_tool_is_rejected_instead_of_silently_dropped():
         tools=[],
         system_prompt=None,
         middleware=(),
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
     )
     with pytest.raises(ValueError, match="unknown tool"):
         asyncio.run(
@@ -343,7 +371,7 @@ def test_tool_state_updates_land_before_the_next_model_call():
             state={"todos": [{"content": "记一笔", "status": "in_progress"}]},
         )
 
-    class Model(BaseChatModel):
+    class Model(_FakeChatModel):
         observed: list = []
 
         @property
@@ -373,7 +401,7 @@ def test_tool_state_updates_land_before_the_next_model_call():
         model=model,
         tools=[],
         middleware=(_NoteMiddleware(write),),
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="loop-state-v1",
     )
     result = asyncio.run(agent.run([{"role": "user", "content": "go"}], context=_context()))

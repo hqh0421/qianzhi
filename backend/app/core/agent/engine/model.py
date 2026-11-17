@@ -1,26 +1,32 @@
-"""模型层基类与流式结果类型（Phase 1 自研）。
+"""模型层协议（Phase 1b 自研）。
 
-Phase 1 的目标是**反转**这层适配：现在是把千智 ``ModelProvider`` 包成一个上游
-``BaseChatModel`` 才能塞进图里；自研内核之后，``ModelProvider`` 直接就是内核的
-模型接口，``model_adapter`` 只剩「读 ModelConfig → 造 provider」的配置映射。
+内核接受的最小模型接口：``bind_tools(tools)`` 返回一个绑定了工具的克隆，
+``ainvoke(messages)`` 吃自有消息列表、返回一条自有 ``AIMessage``。不再经过任何
+上游 ``BaseChatModel``——报文字节由 ``engine/wire.py`` 决定，provider 调用由
+``framework/model_adapter.py`` 直接落到千智 provider 层。
+
+``bind_tools`` 之所以在协议里而不在模型实现里：工具绑定会改变后续请求的字节
+（工具 schema 进请求体），绑定行为属于模型契约的一部分，循环只负责「把当轮
+工具集告诉模型」。
 """
 
 from __future__ import annotations
 
-from typing import AsyncIterator
+from abc import ABC, abstractmethod
+from typing import Sequence
 
-from langchain_core.language_models import BaseChatModel
-from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+from app.core.agent.engine.messages import AIMessage, BaseMessage
 
-__all__ = [
-    "ChatGeneration",
-    "ChatGenerationChunk",
-    "ChatModelBase",
-    "ChatResult",
-]
+__all__ = ["ChatModelBase"]
 
-#: 内核接受的最小模型接口。Phase 1 会替换为只要求 ``achat()`` 的协议。
-ChatModelBase = BaseChatModel
 
-#: Phase 1 的流式接口形状，提前声明便于替换实现时对齐签名。
-StreamOf = AsyncIterator[ChatGenerationChunk]
+class ChatModelBase(ABC):
+    """内核的最小模型契约：绑工具 + 异步调用。"""
+
+    @abstractmethod
+    def bind_tools(self, tools: Sequence[Any]) -> "ChatModelBase":
+        """返回绑定了当轮工具集的模型实例。实现应保持不可变语义（克隆）。"""
+
+    @abstractmethod
+    async def ainvoke(self, messages: list[BaseMessage]) -> AIMessage:
+        """调用模型，返回一条完整的自有 ``AIMessage``（含 usage 元数据）。"""

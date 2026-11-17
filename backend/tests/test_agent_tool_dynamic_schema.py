@@ -1,14 +1,13 @@
 import asyncio
 
 import pytest
-from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, ConfigDict
 
 pytest.importorskip("langchain", reason="Install the agent runtime dependencies to run native adapter tests")
 
+from app.core.agent.engine import InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.host_tools import adapt_tool
 from app.core.agent.harness import create_native_agent
@@ -16,6 +15,35 @@ from app.core.agent.native_response import map_native_run_response
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 
 
+class _FakeChatModel:
+    """自研协议的桩模型：循环调 ainvoke；脚本化逻辑保留在 _generate。
+
+    类属性里的 list/dict/set 默认值会按实例深拷贝，避免多个用例共享同一个
+    可变默认（对齐原 pydantic 字段的行为）。
+    """
+
+    def __init__(self, **kwargs):
+        import copy
+
+        for name, default in vars(type(self)).items():
+            if name.startswith("_"):
+                continue
+            if isinstance(default, (list, dict, set)) and not callable(default):
+                setattr(self, name, copy.deepcopy(default))
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def model_copy(self, *, update=None, deep=False):
+        clone = object.__new__(type(self))
+        clone.__dict__.update(self.__dict__)
+        if update:
+            for key, value in update.items():
+                setattr(clone, key, value)
+        return clone
+
+    async def ainvoke(self, messages, **kwargs):
+        result = self._generate(messages)
+        return result.generations[0].message
 class DynamicInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -77,7 +105,7 @@ def test_native_adapter_rejects_unsafe_dynamic_schema(schema, message) -> None:
 def test_native_graph_executes_tool_with_dynamic_schema_and_injected_call_id() -> None:
     executions = []
 
-    class Model(BaseChatModel):
+    class Model(_FakeChatModel):
         @property
         def _llm_type(self):
             return "dynamic-schema-offline-model"
@@ -112,7 +140,7 @@ def test_native_graph_executes_tool_with_dynamic_schema_and_injected_call_id() -
         AgentDefinition(name="dynamic-agent", tools=("dynamic_search",), max_steps=3),
         model=Model(),
         tools=[definition],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="dynamic-schema-v1",
     )
     result = asyncio.run(
@@ -135,7 +163,7 @@ def test_native_graph_executes_tool_with_dynamic_schema_and_injected_call_id() -
 
 
 def test_dynamic_schema_change_updates_checkpoint_binding() -> None:
-    class Model(BaseChatModel):
+    class Model(_FakeChatModel):
         @property
         def _llm_type(self):
             return "binding-model"
@@ -162,7 +190,7 @@ def test_dynamic_schema_change_updates_checkpoint_binding() -> None:
             AgentDefinition(name="dynamic-agent", tools=("dynamic_search",), max_steps=3),
             model=Model(),
             tools=[_definition(schema)],
-            checkpointer=InMemorySaver(),
+            checkpointer=InMemoryCheckpointStore(),
             revision="dynamic-schema-v1",
         )
 

@@ -5,19 +5,47 @@ import pytest
 
 pytest.importorskip("langchain_core", reason="Install the agent runtime dependencies to run native adapter tests")
 
-from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
 from app.core.agent.abort import AbortSignal
+from app.core.agent.engine import InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.harness import create_native_agent
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 
 
-class Model(BaseChatModel):
+class _FakeChatModel:
+    """自研协议的桩模型：循环调 ainvoke；脚本化逻辑保留在 _generate。
+
+    类属性里的 list/dict/set 默认值会按实例深拷贝，避免多个用例共享同一个
+    可变默认（对齐原 pydantic 字段的行为）。
+    """
+
+    def __init__(self, **kwargs):
+        import copy
+
+        for name, default in vars(type(self)).items():
+            if name.startswith("_"):
+                continue
+            if isinstance(default, (list, dict, set)) and not callable(default):
+                setattr(self, name, copy.deepcopy(default))
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def model_copy(self, *, update=None, deep=False):
+        clone = object.__new__(type(self))
+        clone.__dict__.update(self.__dict__)
+        if update:
+            for key, value in update.items():
+                setattr(clone, key, value)
+        return clone
+
+    async def ainvoke(self, messages, **kwargs):
+        result = self._generate(messages)
+        return result.generations[0].message
+class Model(_FakeChatModel):
     fail: bool = False
     request_tool: bool = False
 
@@ -60,7 +88,7 @@ async def test_success_events_have_stable_sequence_and_match_result():
         AgentDefinition(name="events"),
         model=Model(),
         tools=[],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="v1",
     )
     result = await agent.run([{"role": "user", "content": "go"}], context=context(emitted))
@@ -95,7 +123,7 @@ async def test_event_store_is_awaited_before_progress_delivery():
         AgentDefinition(name="events"),
         model=Model(),
         tools=[],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="v1",
     )
     result = await agent.run([{"role": "user", "content": "go"}], context=context(progress, event_store=Store()))
@@ -125,7 +153,7 @@ async def test_approval_and_tool_events_map_to_platform_statuses(tool_ok, tool_s
                 requires_approval=True,
             )
         ],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="v1",
     )
     pending = await agent.run([{"role": "user", "content": "go"}], context=context(emitted))
@@ -162,7 +190,7 @@ async def test_public_native_approval_is_scope_and_key_bound():
                 requires_approval=True,
             )
         ],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="v1",
     )
     active_context = context([])
@@ -217,7 +245,7 @@ async def test_public_native_rejection_preserves_feedback_without_execution():
                 requires_approval=True,
             )
         ],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="v1",
     )
     active_context = AgentExecutionContext(workspace_id="w", conversation_id="reject", actor_user_id="u")
@@ -242,7 +270,7 @@ async def test_model_failure_always_emits_failed_terminal_event():
         AgentDefinition(name="events"),
         model=Model(fail=True),
         tools=[],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="v1",
     )
     with pytest.raises(RuntimeError, match="model failed"):
@@ -264,7 +292,7 @@ async def test_cancel_maps_to_aborted_terminal_event():
         AgentDefinition(name="events"),
         model=Model(),
         tools=[],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="v1",
     )
     result = await agent.run([{"role": "user", "content": "go"}], context=context(emitted, Signal()))
@@ -281,7 +309,7 @@ async def test_request_deadline_cancels_native_graph_and_emits_aborted_terminal_
         AgentDefinition(name="deadline-events"),
         model=Model(),
         tools=[],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="v1",
     )
 

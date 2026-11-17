@@ -5,9 +5,9 @@ import pytest
 pytest.importorskip("langchain_core", reason="Install the agent runtime dependencies to run native adapter tests")
 
 from langchain_core.messages import AIMessage, HumanMessage
-from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
+from app.core.agent.engine import InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.model_adapter import create_chat_model, model_config_fingerprint
 from app.core.agent.harness import create_native_agent
@@ -119,7 +119,7 @@ async def test_model_config_runs_through_native_agent_harness():
         model_config=config(),
         model_provider=provider,
         tools=[],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="test-v1",
     )
 

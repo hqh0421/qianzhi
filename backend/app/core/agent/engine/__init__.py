@@ -35,12 +35,7 @@ LangGraph：图的调度、checkpoint、interrupt/resume、middleware 钩子都�
    ``Command``、``ToolRuntime``、``AgentMiddleware``）不得出现在本包之外。
 """
 
-from app.core.agent.engine.checkpoint import (
-    DualWriteCheckpointStore,
-    InMemoryCheckpointStore,
-    PostgresCheckpointStore,
-    QianzhiSnapshotStore,
-)
+from app.core.agent.engine.checkpoint import InMemoryAgentStore, InMemoryCheckpointStore, QianzhiAgentStore
 from app.core.agent.engine.hooks import (
     INSERTABLE_ROLES,
     HarnessHook,
@@ -49,10 +44,14 @@ from app.core.agent.engine.hooks import (
     apply_hooks,
     apply_patch,
 )
-from app.core.agent.engine.loop import AgentLoop, GraphCommand, LoopState, build_agent_loop
+from app.core.agent.engine.loop import AgentLoop, LoopState, build_agent_loop
+from app.core.agent.engine.suspend import (
+    SuspendApproval,
+    reset_execution_context,
+    set_execution_context,
+)
 from app.core.agent.engine.messages import (
     AIMessage,
-    AIMessageChunk,
     BaseMessage,
     HumanMessage,
     SystemMessage,
@@ -70,34 +69,29 @@ from app.core.agent.engine.middleware import (
     collect_after_model,
     collect_tools,
 )
-from app.core.agent.engine.model import ChatGeneration, ChatGenerationChunk, ChatModelBase, ChatResult
+from app.core.agent.engine.model import ChatModelBase
 from app.core.agent.engine.suspend import execution_identity, request_approval
 from app.core.agent.engine.tools import HostTool
 
 __all__ = [
     "AIMessage",
-    "AIMessageChunk",
     "AgentLoop",
     "BaseMessage",
-    "ChatGeneration",
-    "ChatGenerationChunk",
     "ChatModelBase",
-    "ChatResult",
-    "DualWriteCheckpointStore",
-    "GraphCommand",
     "HarnessHook",
     "HookPatch",
     "HostTool",
     "HumanMessage",
     "INSERTABLE_ROLES",
+    "InMemoryAgentStore",
     "InMemoryCheckpointStore",
     "LoopRequest",
     "LoopState",
     "Middleware",
     "ModelCall",
     "ModelOutcome",
-    "PostgresCheckpointStore",
-    "QianzhiSnapshotStore",
+    "QianzhiAgentStore",
+    "SuspendApproval",
     "StateUpdate",
     "SystemMessage",
     "ToolMessage",
@@ -110,6 +104,8 @@ __all__ = [
     "collect_tools",
     "execution_identity",
     "request_approval",
+    "reset_execution_context",
+    "set_execution_context",
     "to_openai_messages",
     "to_openai_tool",
 ]

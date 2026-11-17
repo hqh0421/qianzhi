@@ -2,13 +2,12 @@ import asyncio
 import json
 
 import pytest
-from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
 from app.core.agent.abort import AbortSignal
+from app.core.agent.engine import InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.native_subagents import build_native_subagent_specs
 from app.core.agent.harness import create_native_agent
@@ -17,11 +16,32 @@ from app.core.agent.subagent import SubAgentDefinition
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 
 
+class _FakeChatModel:
+    """自研协议的桩模型：循环调 ainvoke；脚本化逻辑保留在 _generate。
+
+    类属性里的 list/dict/set 默认值会按实例深拷贝，避免多个用例共享同一个
+    可变默认（对齐原 pydantic 字段的行为）。
+    """
+
+    def __init__(self, **kwargs):
+        import copy
+
+        for name, default in vars(type(self)).items():
+            if name.startswith("_"):
+                continue
+            if isinstance(default, (list, dict, set)) and not callable(default):
+                setattr(self, name, copy.deepcopy(default))
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    async def ainvoke(self, messages, **kwargs):
+        result = self._generate(messages)
+        return result.generations[0].message
 class Query(BaseModel):
     query: str
 
 
-class SupervisorModel(BaseChatModel):
+class SupervisorModel(_FakeChatModel):
     bound_names: tuple[str, ...] = ()
 
     @property
@@ -56,7 +76,7 @@ class SupervisorModel(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=answer)])
 
 
-class ApprovalSupervisorModel(BaseChatModel):
+class ApprovalSupervisorModel(_FakeChatModel):
     bound_names: tuple[str, ...] = ()
     replay_parent_tool: bool = False
 
@@ -132,7 +152,7 @@ def test_native_supervisor_delegates_to_isolated_first_level_subagent() -> None:
         model=SupervisorModel(),
         tools=[],
         subagents=specs,
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="supervisor-v1",
     )
     sentinel_session = object()
@@ -204,7 +224,7 @@ def test_native_supervisor_projects_and_resumes_nested_subagent_approval(
         model=ApprovalSupervisorModel(),
         tools=[],
         subagents=specs,
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="supervisor-approval-v1",
     )
     context = AgentExecutionContext(workspace_id="w1", conversation_id="c1", actor_user_id="u1")
@@ -260,7 +280,7 @@ def test_native_subagent_reuses_completed_child_checkpoint_on_parent_tool_replay
         model=ApprovalSupervisorModel(replay_parent_tool=True),
         tools=[],
         subagents=specs,
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="supervisor-replay-v1",
     )
     context = AgentExecutionContext(workspace_id="w1", conversation_id="replay", actor_user_id="u1")
@@ -280,7 +300,7 @@ def test_native_subagent_reuses_completed_child_checkpoint_on_parent_tool_replay
     assert executions == ["change"]
 
 
-class LoopingChildModel(BaseChatModel):
+class LoopingChildModel(_FakeChatModel):
     """子代理永不收敛：每轮都继续发起工具调用，直到命中步数护栏。"""
 
     bound_names: tuple[str, ...] = ()
@@ -336,7 +356,7 @@ def test_native_subagent_budget_exhaustion_degrades_to_tool_result() -> None:
         model=LoopingChildModel(),
         tools=[],
         subagents=specs,
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="supervisor-v1",
     )
     signal = AbortSignal()
@@ -369,7 +389,7 @@ def test_native_subagent_budget_exhaustion_degrades_to_tool_result() -> None:
     assert 0 < len(executions) < 10
 
 
-class DelegatingLoopModel(BaseChatModel):
+class DelegatingLoopModel(_FakeChatModel):
     """父级按参数委派一次；子代理永续循环，用工具执行次数观测生效预算。"""
 
     bound_names: tuple[str, ...] = ()
@@ -443,7 +463,7 @@ def test_native_delegation_max_steps_prediction_only_tightens_budget(
         model=DelegatingLoopModel(delegate_max_steps=requested),
         tools=[],
         subagents=specs,
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="supervisor-budget-v1",
     )
     signal = AbortSignal()

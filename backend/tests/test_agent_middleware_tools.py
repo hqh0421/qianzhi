@@ -9,17 +9,36 @@
 import asyncio
 
 import pytest
-from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
-from app.core.agent.engine import HostTool, Middleware, StateUpdate, ToolMessage
+from app.core.agent.engine import HostTool, InMemoryCheckpointStore, Middleware, StateUpdate, ToolMessage
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.harness import create_native_agent
 
 
+class _FakeChatModel:
+    """自研协议的桩模型：循环调 ainvoke；脚本化逻辑保留在 _generate。
+
+    类属性里的 list/dict/set 默认值会按实例深拷贝，避免多个用例共享同一个
+    可变默认（对齐原 pydantic 字段的行为）。
+    """
+
+    def __init__(self, **kwargs):
+        import copy
+
+        for name, default in vars(type(self)).items():
+            if name.startswith("_"):
+                continue
+            if isinstance(default, (list, dict, set)) and not callable(default):
+                setattr(self, name, copy.deepcopy(default))
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    async def ainvoke(self, messages, **kwargs):
+        result = self._generate(messages)
+        return result.generations[0].message
 class Todos(BaseModel):
     todos: list[dict]
 
@@ -50,7 +69,7 @@ class PlanToolMiddleware(Middleware):
         )
 
 
-class TodoModel(BaseChatModel):
+class TodoModel(_FakeChatModel):
     bound_names: tuple[str, ...] = ()
 
     @property
@@ -89,7 +108,7 @@ def test_native_middleware_tool_must_be_declared_and_persists_state() -> None:
         model=TodoModel(),
         tools=[],
         middleware=(middleware,),
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="planner-v1",
     )
 
@@ -108,7 +127,7 @@ def test_native_middleware_tool_rejects_undeclared_or_conflicting_scope() -> Non
             model=TodoModel(),
             tools=[],
             middleware=(middleware,),
-            checkpointer=InMemorySaver(),
+            checkpointer=InMemoryCheckpointStore(),
             revision="planner-v1",
         )
     with pytest.raises(ValueError, match="must be unique"):
@@ -117,13 +136,13 @@ def test_native_middleware_tool_rejects_undeclared_or_conflicting_scope() -> Non
             model=TodoModel(),
             tools=[middleware.tools[0]],
             middleware=(middleware,),
-            checkpointer=InMemorySaver(),
+            checkpointer=InMemoryCheckpointStore(),
             revision="planner-v1",
         )
 
 
 def test_native_middleware_tool_contract_change_invalidates_checkpoint() -> None:
-    saver = InMemorySaver()
+    saver = InMemoryCheckpointStore()
     definition = AgentDefinition(name="planner", tools=("write_todos",), max_steps=3)
     first = create_native_agent(
         definition,

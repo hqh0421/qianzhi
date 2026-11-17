@@ -11,6 +11,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from app.config import settings
+from app.core.agent.engine import InMemoryCheckpointStore
 from app.core.agent.environment_quota import (
     EnvironmentQuota,
     RunResourceBudget,
@@ -19,6 +20,35 @@ from app.core.agent.environment_quota import (
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 
 
+class _FakeChatModel:
+    """自研协议的桩模型：循环调 ainvoke；脚本化逻辑保留在 _generate。
+
+    类属性里的 list/dict/set 默认值会按实例深拷贝，避免多个用例共享同一个
+    可变默认（对齐原 pydantic 字段的行为）。
+    """
+
+    def __init__(self, **kwargs):
+        import copy
+
+        for name, default in vars(type(self)).items():
+            if name.startswith("_"):
+                continue
+            if isinstance(default, (list, dict, set)) and not callable(default):
+                setattr(self, name, copy.deepcopy(default))
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    def model_copy(self, *, update=None, deep=False):
+        clone = object.__new__(type(self))
+        clone.__dict__.update(self.__dict__)
+        if update:
+            for key, value in update.items():
+                setattr(clone, key, value)
+        return clone
+
+    async def ainvoke(self, messages, **kwargs):
+        result = self._generate(messages)
+        return result.generations[0].message
 class LooseInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -210,17 +240,15 @@ async def _stub_policy(session, workspace_id):
 def test_native_factory_attaches_budget_to_execution_registry():
     pytest.importorskip("langchain_core", reason="Install the agent runtime dependencies to run native adapter tests")
 
-    from langchain_core.language_models import BaseChatModel
     from langchain_core.messages import AIMessage
     from langchain_core.outputs import ChatGeneration, ChatResult
-    from langgraph.checkpoint.memory import InMemorySaver
 
     from app.core.agent.framework import AgentDefinition, AgentExecutionContext
     from app.core.agent.harness import create_native_agent
 
     record: list = []
 
-    class Model(BaseChatModel):
+    class Model(_FakeChatModel):
         @property
         def _llm_type(self):
             return "quota-native-test"
@@ -254,7 +282,7 @@ def test_native_factory_attaches_budget_to_execution_registry():
         AgentDefinition(name="quota-native", tools=("file_read",)),
         model=TwoCallModel(),
         tools=[make_tool("file_read", record, result_size=100)],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="quota-v1",
         resource_budget=budget,
     )
@@ -342,10 +370,8 @@ def test_legacy_response_exposes_environment_quota(monkeypatch):
 def test_native_terminal_event_and_whitelist_carry_usage():
     pytest.importorskip("langchain_core", reason="Install the agent runtime dependencies to run native adapter tests")
 
-    from langchain_core.language_models import BaseChatModel
     from langchain_core.messages import AIMessage
     from langchain_core.outputs import ChatGeneration, ChatResult
-    from langgraph.checkpoint.memory import InMemorySaver
 
     from app.core.agent.framework import AgentDefinition, AgentExecutionContext
     from app.core.agent.harness import create_native_agent
@@ -353,7 +379,7 @@ def test_native_terminal_event_and_whitelist_carry_usage():
 
     record: list = []
 
-    class Model(BaseChatModel):
+    class Model(_FakeChatModel):
         @property
         def _llm_type(self):
             return "usage-native-test"
@@ -376,7 +402,7 @@ def test_native_terminal_event_and_whitelist_carry_usage():
         AgentDefinition(name="usage-native", tools=("file_read",)),
         model=Model(),
         tools=[make_tool("file_read", record, result_size=100)],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="usage-v1",
         resource_budget=budget,
     )
@@ -393,7 +419,7 @@ def test_native_terminal_event_and_whitelist_carry_usage():
         AgentDefinition(name="usage-bare", tools=("file_read",)),
         model=Model(),
         tools=[make_tool("file_read", record, result_size=100)],
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="usage-v1",
     )
     bare_result = run(bare.run([{"role": "user", "content": "go"}], context=context))

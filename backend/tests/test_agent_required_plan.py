@@ -2,12 +2,11 @@ import asyncio
 from typing import ClassVar
 
 import pytest
-from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
+from app.core.agent.engine import InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.required_plan import RequiredPlanMiddleware
 from app.core.agent.harness import create_native_agent
@@ -15,6 +14,27 @@ from app.core.agent.native_response import map_native_run_response
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 
 
+class _FakeChatModel:
+    """自研协议的桩模型：循环调 ainvoke；脚本化逻辑保留在 _generate。
+
+    类属性里的 list/dict/set 默认值会按实例深拷贝，避免多个用例共享同一个
+    可变默认（对齐原 pydantic 字段的行为）。
+    """
+
+    def __init__(self, **kwargs):
+        import copy
+
+        for name, default in vars(type(self)).items():
+            if name.startswith("_"):
+                continue
+            if isinstance(default, (list, dict, set)) and not callable(default):
+                setattr(self, name, copy.deepcopy(default))
+        for key, value in kwargs.items():
+            setattr(self, key, value)
+
+    async def ainvoke(self, messages, **kwargs):
+        result = self._generate(messages)
+        return result.generations[0].message
 class EmptyInput(BaseModel):
     pass
 
@@ -46,7 +66,7 @@ def _execution_tool(
     )
 
 
-class CompletingPlanModel(BaseChatModel):
+class CompletingPlanModel(_FakeChatModel):
     bound_names: tuple[str, ...] = ()
     observed: ClassVar[list[tuple[str, ...]]] = []
 
@@ -269,7 +289,7 @@ def _agent(
             )
         ],
         middleware=(RequiredPlanMiddleware(),),
-        checkpointer=saver or InMemorySaver(),
+        checkpointer=saver or InMemoryCheckpointStore(),
         revision="required-plan-v1",
     )
 
@@ -320,7 +340,7 @@ def test_plan_mode_requires_guard_and_guard_is_rejected_for_react() -> None:
     common = {
         "model": CompletingPlanModel(),
         "tools": [_execution_tool([])],
-        "checkpointer": InMemorySaver(),
+        "checkpointer": InMemoryCheckpointStore(),
         "revision": "required-plan-v1",
     }
     with pytest.raises(ValueError, match="requires exactly one"):
@@ -342,7 +362,7 @@ def test_plan_mode_requires_guard_and_guard_is_rejected_for_react() -> None:
 
 
 def test_new_user_turn_resets_completed_plan_state() -> None:
-    saver = InMemorySaver()
+    saver = InMemoryCheckpointStore()
     executions: list[str] = []
     first = _agent(CompletingPlanModel(), saver=saver, executions=executions)
     asyncio.run(first.run([{"role": "user", "content": "first task"}], context=_context()))

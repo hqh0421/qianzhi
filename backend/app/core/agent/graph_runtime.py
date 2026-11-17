@@ -11,11 +11,10 @@ from weakref import WeakValueDictionary
 from app.core.agent.abort import AbortError
 from app.core.agent.engine import (
     AIMessage,
-    GraphCommand,
     LoopRequest,
-    LoopState,
     Middleware,
     ModelOutcome,
+    SuspendApproval,
     SystemMessage,
     build_agent_loop,
 )
@@ -32,11 +31,6 @@ from app.core.agent.usage import cache_hit_rate, sum_usage
 
 # Same-process exclusion also covers separately constructed Harness objects sharing a saver.
 _thread_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
-
-
-class BoundAgentState(LoopState):
-    qianzhi_binding: str
-    qianzhi_model_calls: int
 
 
 class HostModelBoundary(Middleware):
@@ -177,13 +171,13 @@ class GraphRuntime:
         self.persistence = persistence
         self.resource_budget = resource_budget
         self.binding = digest({"definition": definition.model_dump(), "revision": revision, "tools": tool_fingerprint})
-        self._graph = build_agent_loop(
+        self._store = checkpointer
+        self._loop = build_agent_loop(
             model=model,
             tools=tools,
             system_prompt=definition.system_prompt or None,
             middleware=[*middleware, HostModelBoundary()],
             hooks=hooks,
-            state_schema=BoundAgentState,
             checkpointer=checkpointer,
         )
 
@@ -217,6 +211,23 @@ class GraphRuntime:
         if snapshot.values and snapshot.values.get("qianzhi_binding") != self.binding:
             raise PermissionError("Checkpoint Agent definition or host revision has changed")
 
+    async def _load_state_view(self, thread_id: str):
+        """读取会话状态视图：values + 待执行节点 + 未决定审批。
+
+        ``__interrupt__`` 键只存在于返回视图（供 ``state.get("__interrupt__")``
+        的消费方），不持久化——挂起状态的事实源是挂起表。
+        """
+        from types import SimpleNamespace
+
+        stored = await self._store.load_latest(thread_id)
+        pending_payloads = await self._store.load_pending_approvals(thread_id)
+        suspended = tuple(SuspendApproval(payload) for payload in pending_payloads.values())
+        values = dict(stored.state) if stored else {}
+        if suspended:
+            values = {**values, "__interrupt__": suspended}
+        nexts = (stored.next_step,) if stored and stored.next_step else ()
+        return SimpleNamespace(values=values, next=nexts, interrupts=suspended)
+
     async def run(self, messages, *, context: AgentExecutionContext):
         return await self._invoke(messages, context=context, decisions=None)
 
@@ -240,7 +251,7 @@ class GraphRuntime:
             raise PermissionError("Approval does not belong to this authenticated Agent thread")
         if decision not in {"approve", "reject"}:
             raise ValueError("Native approval decision must be approve or reject")
-        snapshot = await self._graph.aget_state(config)
+        snapshot = await self._load_state_view(config["configurable"]["thread_id"])
         self._validate_snapshot(snapshot)
         pending = {item.id: item for item in snapshot.interrupts}
         if not pending:
@@ -266,7 +277,7 @@ class GraphRuntime:
     async def current_result(self, *, context: AgentExecutionContext) -> GraphRunResult | None:
         """Read an authenticated child result so a parent tool replay stays idempotent."""
         config = self._config(context)
-        snapshot = await self._graph.aget_state(config)
+        snapshot = await self._load_state_view(config["configurable"]["thread_id"])
         self._validate_snapshot(snapshot)
         if not snapshot.values:
             return None
@@ -275,11 +286,11 @@ class GraphRuntime:
         return GraphRunResult(status, snapshot.values, interruptions, thread_id=config["configurable"]["thread_id"])
 
     async def _clear_dead_execution(self, thread_id: str) -> None:
-        """清空中途死亡运行遗留的半程图状态（checkpoint/writes/blobs）。
+        """清空中途死亡运行遗留的半程状态（快照与待审批行）。
 
         信任值注入与防伪造护栏不受影响；等待审批的线程不得调用本方法。
         """
-        await self.persistence.checkpointer.adelete_thread(thread_id)
+        await self._store.delete_thread(thread_id)
 
     async def _invoke(self, messages, *, context, decisions, retry=False):
         config = self._config(context)
@@ -299,22 +310,22 @@ class GraphRuntime:
                 if self.persistence
                 else None
             )
-            snapshot = await self._graph.aget_state(config)
-            self._validate_snapshot(snapshot)
-            pending = {item.id: item for item in snapshot.interrupts}
+            state_view = await self._load_state_view(thread_id)
+            self._validate_snapshot(state_view)
+            pending = {item.id: item for item in state_view.interrupts}
             if retry:
-                if pending or not snapshot.next:
+                if pending or not state_view.next:
                     raise ValueError("Retry requires a failed task without pending approvals")
                 value = None
             elif decisions is None:
-                if snapshot.next and not pending:
+                if state_view.next and not pending:
                     # 上一次运行中途死亡（异常/取消/断连）会留下半程执行状态；对新消息
                     # 自动清理陈旧图状态并按新消息全新开始，而不是让会话永久卡死。等待
                     # 审批的线程（有 pending interrupt）不在此列，仍要求先走审批恢复。
                     # 能走到这里说明没有其他活跃运行（租约已在本方法入口排队获取）。
                     await self._clear_dead_execution(thread_id)
-                    snapshot = await self._graph.aget_state(config)
-                if snapshot.next:
+                    state_view = await self._load_state_view(thread_id)
+                if state_view.next:
                     raise ValueError("该会话存在等待审批的未完成执行：请先处理上方审批卡片，或新建会话")
                 value = {"messages": messages, "qianzhi_binding": self.binding}
                 if self.definition.execution_mode == "plan_and_execute":
@@ -323,7 +334,7 @@ class GraphRuntime:
                             "todos": [],
                             "qianzhi_plan_replans": 0,
                             "qianzhi_plan_start_message_index": len(
-                                snapshot.values.get("messages", [])
+                                state_view.values.get("messages", [])
                             ),
                         }
                     )
@@ -346,13 +357,13 @@ class GraphRuntime:
                         "approval_key": item["approval_key"],
                         "feedback": feedback,
                     }
-                value = GraphCommand(resume=payload)
+                value = {"qianzhi_resume_decisions": payload}
             host = HostInvocation(
                 context,
                 self.definition,
                 self.binding,
                 thread_id,
-                model_calls=snapshot.values.get("qianzhi_model_calls", 0),
+                model_calls=state_view.values.get("qianzhi_model_calls", 0),
                 persistence_lease=lease,
                 run_id=uuid4().hex,
             )
@@ -386,11 +397,11 @@ class GraphRuntime:
                         name=self.definition.name,
                         detail={"reason": getattr(context.abort_signal, "reason", "") or "cancelled"},
                     )
-                    aborted_snapshot = await self._graph.aget_state(config)
+                    aborted_view = await self._load_state_view(thread_id)
                     return GraphRunResult(
                         "aborted",
-                        aborted_snapshot.values or {},
-                        tuple(aborted_snapshot.interrupts),
+                        aborted_view.values or {},
+                        tuple(aborted_view.interrupts),
                         tuple(host.events),
                         run_id=host.run_id,
                         thread_id=thread_id,
@@ -423,9 +434,17 @@ class GraphRuntime:
             )
 
     async def _execute(self, value, config, abort_signal):
+        resume_decisions = (value or {}).get("qianzhi_resume_decisions")
+        if resume_decisions:
+            value = {key: item for key, item in value.items() if key != "qianzhi_resume_decisions"}
         if abort_signal is None:
-            return await self._graph.ainvoke(value, config, durability="sync")
-        invocation = asyncio.create_task(self._graph.ainvoke(value, config, durability="sync"))
+            return await self._loop.ainvoke(value, config, abort_signal=None)
+        replay_value = dict(value or {})
+        if resume_decisions is not None:
+            replay_value["qianzhi_resume_decisions"] = resume_decisions
+        invocation = asyncio.create_task(
+            self._loop.ainvoke(replay_value, config, abort_signal=abort_signal)
+        )
         cancellation = asyncio.create_task(abort_signal.wait())
         try:
             await asyncio.wait((invocation, cancellation), return_when=asyncio.FIRST_COMPLETED)
@@ -441,10 +460,17 @@ class GraphRuntime:
             await asyncio.gather(invocation, cancellation, return_exceptions=True)
 
     async def history(self, *, context: AgentExecutionContext):
+        from types import SimpleNamespace
+
         config = self._config(context)
-        snapshot = await self._graph.aget_state(config)
-        self._validate_snapshot(snapshot)
-        return [item async for item in self._graph.aget_state_history(config)]
+        thread_id = config["configurable"]["thread_id"]
+        view = await self._load_state_view(thread_id)
+        self._validate_snapshot(view)
+        snapshots = await self._store.list_snapshots(thread_id)
+        return [
+            SimpleNamespace(values=stored.state, next=(stored.next_step,) if stored.next_step else ())
+            for stored in snapshots
+        ]
 
     async def uncertain_tools(self, *, context: AgentExecutionContext):
         return await self._ledger_action(context, None)
