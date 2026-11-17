@@ -91,9 +91,67 @@ in_git_repo() {
   command -v git >/dev/null 2>&1 && git -C "$REPO_DIR" rev-parse --git-dir >/dev/null 2>&1
 }
 
+# ---------------------------------------------------------------------------
+# 内核证据门（18/FR-4，v2.7.x 起生效，fail-closed）
+#
+# 模块 18 立项口径：18/FR-1~3 证据齐备前，v2.7.x 不 push 阿里云、不部署生产。
+# 三证据位：
+#   ① 差分基线报告（18/FR-2）：latest-report.json 的 generated_at 晚于内核收口提交；
+#   ② 质量门禁证据（18/FR-1）：output/ci-gate-last-run.txt 最近一次 result=passed；
+#   ③ 四场景真实端到端（18/FR-3）：映射表 18/FR-3 行状态已回填为「已完成」。
+# 例外放行（应急口径，正常发版不要用）：KERNEL_GATE_EXCEPTION=1 且 GATE_APPROVER
+# 与 GATE_REASON 三者齐备，缺一即拒；例外不替代证据，发版收尾须人工补台账。
+# ---------------------------------------------------------------------------
+KERNEL_REPORT="$REPO_DIR/backend/evals/upstream_alignment/latest-report.json"
+KERNEL_GATE_EVIDENCE="$REPO_DIR/output/ci-gate-last-run.txt"
+KERNEL_MAPPING="$REPO_DIR/doc/product/00-版本与需求映射.md"
+KERNEL_CLOSURE_COMMIT="5e7d5dd3"
+
+# 返回值：0=证据齐备；1=缺证据（problems 数组内容即缺位清单）。
+kernel_gate() {
+  local report_file="$1" evidence_file="$2" mapping_file="$3" closure_commit="$4"
+  KERNEL_GATE_PROBLEMS=()
+
+  # 证据位①：差分基线报告新鲜度（报告必须晚于内核收口提交重新生成）
+  if [[ ! -f "$report_file" ]]; then
+    KERNEL_GATE_PROBLEMS+=("证据位① 缺失：找不到差分基线报告 $report_file（18/FR-2 未随仓库携带或未重跑）")
+  else
+    local report_iso report_epoch commit_epoch
+    report_iso="$(sed -n 's/.*"generated_at"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$report_file" | head -1)"
+    report_epoch="$(date -d "$report_iso" +%s 2>/dev/null || echo 0)"
+    commit_epoch="$(git -C "$REPO_DIR" log -1 --format=%ct "$closure_commit" 2>/dev/null || echo 0)"
+    if [[ -z "$report_iso" || "$report_epoch" -eq 0 || "$commit_epoch" -eq 0 ]]; then
+      KERNEL_GATE_PROBLEMS+=("证据位① 无法判定：差分基线报告 generated_at 或收口提交时间解析失败（report=$report_iso commit=$closure_commit）")
+    elif (( report_epoch <= commit_epoch )); then
+      KERNEL_GATE_PROBLEMS+=("证据位① 过期：差分基线报告生成时间（$report_iso）不晚于内核收口提交 $closure_commit——收口后必须重跑差分基线（18/FR-2）")
+    fi
+  fi
+
+  # 证据位②：质量门禁最近一次通过
+  if [[ ! -f "$evidence_file" ]]; then
+    KERNEL_GATE_PROBLEMS+=("证据位② 缺失：找不到 ci-gate 证据文件 $evidence_file（先本地跑 bash scripts/ci-gate.sh）")
+  else
+    local last_result
+    last_result="$(grep '^result=' "$evidence_file" 2>/dev/null | tail -1 || true)"
+    if [[ "$last_result" != "result=passed" ]]; then
+      KERNEL_GATE_PROBLEMS+=("证据位② 未过：ci-gate 最近一次结果为「${last_result:-未知}」，须全绿后再部署（18/FR-1）")
+    fi
+  fi
+
+  # 证据位③：四场景真实端到端已回填映射表
+  if [[ ! -f "$mapping_file" ]]; then
+    KERNEL_GATE_PROBLEMS+=("证据位③ 缺失：找不到版本映射表 $mapping_file")
+  elif ! grep -Eq '^\| 18/FR-3 .*\|[[:space:]]*已完成' "$mapping_file"; then
+    KERNEL_GATE_PROBLEMS+=("证据位③ 未回填：映射表 18/FR-3 行仍非「已完成」——四场景真实端到端（多轮/审批恢复/断连租约/预算吃穷）须先闭环并回填运行 ID（18/FR-3）")
+  fi
+
+  return $(( ${#KERNEL_GATE_PROBLEMS[@]} > 0 ? 1 : 0 ))
+}
+
+
 # 三向验证：自动推导拒 / 显式指定放行 / 同版本重复部署放行
 selftest() {
-  local failed=0
+  local failed=0 total=0
   run_case() {
     local name="$1" expected="$2" target="$3" current="$4" allow="${5:-0}"
     local rc=0
@@ -107,6 +165,7 @@ selftest() {
       failed=1
     fi
   }
+  total=$((total+7))
   run_case "版本倒退被拒" "fail" "v2.3" "v2.4"
   run_case "显式升级放行" "ok"   "v2.5" "v2.4"
   run_case "同版本重复部署放行" "ok" "v2.4" "v2.4"
@@ -114,11 +173,48 @@ selftest() {
   run_case "首次部署无基线放行" "ok" "v2.4" ""
   run_case "浮动 tag 不参与比较" "ok" "v1" "v2.4"
   run_case "补丁号比较" "fail" "v2.4.1" "v2.4.2"
+
+  # 内核证据门（18/FR-4）用例：注入临时证据文件，验证三证据位判定
+  local tmp evidence mapping fresh_report stale_report done_row
+  tmp="$(mktemp -d)"
+  fresh_report="$tmp/fresh.json"
+  stale_report="$tmp/stale.json"
+  evidence="$tmp/ci-gate.txt"
+  mapping="$tmp/mapping.md"
+  printf '{"generated_at": "%s"}\n' "$(date -Iseconds)" > "$fresh_report"
+  printf '{"generated_at": "2026-09-03T07:09:53+00:00"}\n' > "$stale_report"
+  printf 'result=passed\nfinished_at=%s\n' "$(date -Iseconds)" > "$evidence"
+  done_row='| 18/FR-3 新内核真实端到端四场景 | P0 | 运行 ID 回填 | 已完成：S1/S2/S3/S4 passed |'
+  gate_case() {
+    local name="$1" expected="$2" report="$3" gate_evidence="$4" gate_mapping="$5"
+    local rc=0
+    kernel_gate "$report" "$gate_evidence" "$gate_mapping" "HEAD" >/dev/null 2>&1 || rc=$?
+    local got="ok"
+    [[ "$rc" -ne 0 ]] && got="fail"
+    if [[ "$got" == "$expected" ]]; then
+      echo "PASS  $name（→ $got）"
+    else
+      echo "FAIL  $name（→ 期望 $expected，实际 $got；缺位：${KERNEL_GATE_PROBLEMS[*]}）"
+      failed=1
+    fi
+  }
+  printf '| 16/FR-9 x | P0 | y | 已完成 |\n%s\n' "$done_row" > "$mapping"
+  total=$((total+6))
+  gate_case "证据门：三证据齐备放行" "ok" "$fresh_report" "$evidence" "$mapping"
+  gate_case "证据门：报告过期被拒" "fail" "$stale_report" "$evidence" "$mapping"
+  gate_case "证据门：报告缺失被拒" "fail" "$tmp/missing.json" "$evidence" "$mapping"
+  gate_case "证据门：ci-gate 证据缺失被拒" "fail" "$fresh_report" "$tmp/no-evidence.txt" "$mapping"
+  printf 'result=failed\n' > "$tmp/ci-failed.txt"
+  gate_case "证据门：ci-gate 未绿被拒" "fail" "$fresh_report" "$tmp/ci-failed.txt" "$mapping"
+  printf '| 16/FR-9 x | P0 | y | 已完成 |\n' > "$mapping"
+  gate_case "证据门：四场景未回填被拒" "fail" "$fresh_report" "$evidence" "$mapping"
+  rm -rf "$tmp"
+
   if [[ "$failed" -ne 0 ]]; then
     echo "自测未通过" >&2
     return 1
   fi
-  echo "自测全部通过（7/7）"
+  echo "自测全部通过（$total 项，含内核证据门 6 项）"
 }
 
 if [[ "${1:-}" == "--selftest" ]]; then
@@ -174,6 +270,27 @@ if [[ -n "$TAG" ]]; then
   echo "==> 当前已部署 tag：${CURRENT_TAG:-未读取到}"
   assert_not_downgrade "$TAG" "$CURRENT_TAG"
   export APP_IMAGE_TAG="$TAG"
+fi
+
+echo "==> 内核证据门（18/FR-4）：核对收口/重基线/四场景三证据位"
+if kernel_gate "$KERNEL_REPORT" "$KERNEL_GATE_EVIDENCE" "$KERNEL_MAPPING" "$KERNEL_CLOSURE_COMMIT"; then
+  echo "    三证据位齐备：差分基线新鲜、ci-gate 全绿、四场景已回填"
+else
+  if [[ "${KERNEL_GATE_EXCEPTION:-0}" == "1" ]]; then
+    if [[ -n "${GATE_APPROVER:-}" && -n "${GATE_REASON:-}" ]]; then
+      echo "警告：内核证据门例外放行（拍板人=$GATE_APPROVER；理由=$GATE_REASON）" >&2
+      echo "      例外不替代证据：发版收尾必须把本条例外与理由补进 doc/product/00-版本与需求映射.md 台账" >&2
+    else
+      echo "错误：例外放行必须同时提供 KERNEL_GATE_EXCEPTION=1、GATE_APPROVER 与 GATE_REASON（缺一即拒）" >&2
+      printf '  - %s\n' "${KERNEL_GATE_PROBLEMS[@]}" >&2
+      exit 1
+    fi
+  else
+    echo "错误：内核证据门未过，部署被拒绝（18/FR-4 fail-closed）。缺位清单：" >&2
+    printf '  - %s\n' "${KERNEL_GATE_PROBLEMS[@]}" >&2
+    echo "      补齐证据后重试；确需例外放行：KERNEL_GATE_EXCEPTION=1 GATE_APPROVER=<拍板人> GATE_REASON=<理由> bash $0 $TAG" >&2
+    exit 1
+  fi
 fi
 
 echo "==> [1/4] 拉取 web、backend 镜像（worker 共用 backend 镜像）"
