@@ -188,14 +188,27 @@ class QianzhiAgentStore:
         return checkpoint_id
 
     async def load_latest(self, thread_id: str) -> StoredSnapshot | None:
-        row = await (
-            await self._connection.execute(
+        return await self._load_by_checkpoint(thread_id, None)
+
+    async def load_snapshot(self, thread_id: str, checkpoint_id: str) -> StoredSnapshot | None:
+        """按可寻址 id 加载单个快照（19/FR-5 时间旅行回放的读取入口）。"""
+        return await self._load_by_checkpoint(thread_id, checkpoint_id)
+
+    async def _load_by_checkpoint(self, thread_id: str, checkpoint_id: str | None) -> StoredSnapshot | None:
+        if checkpoint_id is None:
+            query = (
                 "SELECT thread_id, checkpoint_id, step, next_step, state_json, created_at "
                 "FROM agent_graph_snapshots WHERE thread_id = %s "
-                "ORDER BY step DESC, checkpoint_id DESC LIMIT 1",
-                (thread_id,),
+                "ORDER BY step DESC, checkpoint_id DESC LIMIT 1"
             )
-        ).fetchone()
+            params: tuple = (thread_id,)
+        else:
+            query = (
+                "SELECT thread_id, checkpoint_id, step, next_step, state_json, created_at "
+                "FROM agent_graph_snapshots WHERE thread_id = %s AND checkpoint_id = %s"
+            )
+            params = (thread_id, checkpoint_id)
+        row = await (await self._connection.execute(query, params)).fetchone()
         if row is None:
             return None
         return StoredSnapshot(
@@ -312,6 +325,13 @@ class InMemoryAgentStore:
     async def load_latest(self, thread_id: str) -> StoredSnapshot | None:
         rows = self.snapshots.get(thread_id)
         return rows[-1] if rows else None
+
+    async def load_snapshot(self, thread_id: str, checkpoint_id: str) -> StoredSnapshot | None:
+        """按可寻址 id 加载快照（19/FR-5 时间旅行回放读取入口）。"""
+        for row in reversed(self.snapshots.get(thread_id, [])):
+            if row.checkpoint_id == checkpoint_id:
+                return row
+        return None
 
     async def list_snapshots(self, thread_id: str, *, limit: int = 200) -> list[StoredSnapshot]:
         return list(reversed(self.snapshots.get(thread_id, [])[-limit:]))

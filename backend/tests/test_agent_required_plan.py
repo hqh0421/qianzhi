@@ -107,6 +107,11 @@ class CompletingPlanModel(_FakeChatModel):
             if isinstance(message, ToolMessage)
         ]
         if not tool_names:
+            # 收尾否决门的修正注解（PLAN-GATE，HumanMessage）会把 last_user 切片
+            # 前移到修正处——此时本轮已有计划历史，桩按「收尾」响应，让第二次
+            # premature 走 fail-closed（19/FR-1 语义：第一次修正、第二次拒绝）。
+            if any("PLAN-GATE" in str(getattr(m, "content", "")) for m in messages):
+                return AIMessage(content="修正后仍宣称完成")
             assert self.bound_names == ("write_todos",)
             message = AIMessage(
                 content="",
@@ -473,8 +478,8 @@ def test_completed_plan_step_is_frozen_and_each_step_needs_fresh_evidence() -> N
 
 def test_resume_replay_injects_plan_completion_guidance() -> None:
     """19/FR-1：审批恢复重放的第一模型步注入完成引导（不依赖用户 prompt 措辞）。"""
-    from app.core.agent.framework.required_plan import _with_resume_guidance
     from app.core.agent.engine import SystemMessage
+    from app.core.agent.framework.required_plan import _with_resume_guidance
 
     # 无既有 system 消息：直接给引导
     guidance = _with_resume_guidance(None)

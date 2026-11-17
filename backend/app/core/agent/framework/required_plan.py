@@ -21,6 +21,7 @@ from pydantic import BaseModel
 from app.core.agent.engine import (
     AIMessage,
     HostTool,
+    HumanMessage,
     LoopRequest,
     Middleware,
     StateUpdate,
@@ -260,11 +261,28 @@ class RequiredPlanMiddleware(Middleware):
             return None
         if not todos:
             raise RuntimeError("Plan-and-Execute cannot finish before creating a plan")
-        if not all(todo["status"] == "completed" for todo in todos):
-            raise RuntimeError("Plan-and-Execute cannot finish with incomplete todos")
-        if not any(_is_successful_execution_message(message) for message in messages):
-            raise RuntimeError("Plan-and-Execute cannot finish without execution evidence")
+        # 收尾判定（incomplete / 无证据）移交收尾否决门（finish_gate，19/FR-1）：
+        # 第一次提前收尾得到修正重试，第二次 fail-closed——主消息口径不变。
         return None
+
+    def finish_gate(self, state) -> dict[str, Any] | None:
+        """收尾否决门（19/FR-1）：第一次提前收尾注入修正，第二次 fail-closed。
+
+        消息优先级与原契约一致：incomplete todos 先于无证据。修正消息用
+        HumanMessage——历史尾部为 AI 文本时 ToolMessage 无前置 tool_call 会被
+        OpenAI 兼容 API 拒；user 角色合法且语义等价（harness 侧修正指令）。
+        """
+        messages = _run_messages(state)
+        todos = _current_todos(state)
+        if not todos:
+            return None  # 无计划收尾由 after_model 直接拒绝
+        if all(todo["status"] == "completed" for todo in todos):
+            if not any(_is_successful_execution_message(message) for message in messages):
+                raise RuntimeError("Plan-and-Execute cannot finish without execution evidence")
+            return None
+        if state.get("qianzhi_plan_finish_refusals"):
+            raise RuntimeError("Plan-and-Execute cannot finish with incomplete todos")
+        return _corrective_update(state)
 
 
 _RESUME_GUIDANCE = (
@@ -281,6 +299,21 @@ def _with_resume_guidance(system_message):
     if isinstance(existing, str) and existing:
         return SystemMessage(content=f"{existing}\n\n{_RESUME_GUIDANCE}")
     return SystemMessage(content=_RESUME_GUIDANCE)
+
+
+_GATE_NOTE = (
+    "PLAN-GATE: the task is NOT finished — the plan still has unfinished steps. "
+    "Continue executing the remaining steps now; call `write_todos` to update statuses "
+    "after each completed step, and give the final answer only when every todo is completed."
+)
+
+
+def _corrective_update(state) -> dict[str, Any]:
+    """收尾否决的修正载荷：PLAN-GATE 注解（HumanMessage，provider 合法）+ 拒绝计数。"""
+    return {
+        "messages": (HumanMessage(content=_GATE_NOTE),),
+        "qianzhi_plan_finish_refusals": int(state.get("qianzhi_plan_finish_refusals") or 0) + 1,
+    }
 
 
 def _with_contract(system_message):

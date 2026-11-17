@@ -123,6 +123,16 @@ class ToolScope:
 
 
 class Middleware:
+
+    def finish_gate(self, state: Mapping[str, Any]) -> dict[str, Any] | None:
+        """收尾否决门（19/FR-1）：模型收尾时给中间件一次「否决并修正」的机会。
+
+        返回状态更新即否决本次收尾（通常是修正提示），循环合并后回到 agent 步
+        继续；返回 None 正常收尾。内核不知道业务语义——次数裁决与 fail-closed
+        由实现方经 state 计数自管（步保险丝仍是最后兜底）。
+        """
+        return None
+
     """中间件基类：默认全部透传，子类只覆写需要的方法。
 
     用基类而非 Protocol，是为了让「只实现一个钩子」的中间件不必写四个空方法。
@@ -175,6 +185,21 @@ def _bind(
         return await item.awrap_model_call(request, inner)
 
     return call
+
+
+def collect_finish_gates(
+    middleware: Sequence[Middleware],
+    state: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """依次询问收尾否决门，返回第一个非空更新（无人否决返回 None）。"""
+    for item in tuple(middleware):
+        gate = getattr(item, "finish_gate", None)
+        if gate is None:
+            continue
+        update = gate(state)
+        if update:
+            return update
+    return None
 
 
 async def collect_after_model(

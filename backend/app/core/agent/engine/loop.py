@@ -38,6 +38,7 @@ from app.core.agent.engine.middleware import (
     ToolScope,
     build_model_chain,
     collect_after_model,
+    collect_finish_gates,
     collect_tools,
 )
 from app.core.agent.engine.suspend import SuspendApproval, reset_execution_context, set_execution_context
@@ -243,6 +244,19 @@ class AgentLoop:
             # 模型是否继续完成既有计划。写快照无害（下次全新运行不含此键）。
             state["qianzhi_resume_replay"] = True
             next_step = stored.next_step or "agent"
+        elif isinstance(value, dict) and "qianzhi_replay_from" in value:
+            # 时间旅行回放（19/FR-5，LangGraph time-travel 对齐）：从指定快照
+            # 重放，不注入审批决定——工具副作用由幂等账本把守（已执行的调用
+            # 重放时命中既有结果，不重复产生外部效果）。
+            replay_id = str(value["qianzhi_replay_from"] or "")
+            stored = await store.load_snapshot(thread_id, replay_id)
+            if stored is None:
+                raise ValueError(
+                    f"Replay snapshot not found: checkpoint_id={replay_id}. "
+                    "Operator action: pick a checkpoint_id from GraphRuntime.history()."
+                )
+            state = stored.state
+            next_step = stored.next_step or "agent"
         elif value is None:
             if stored is None:
                 raise ValueError("Retry requires an existing snapshot")
@@ -266,6 +280,14 @@ class AgentLoop:
                 step += 1
                 state["qianzhi_step"] = step
                 route = self._route(state)
+                if route is None:
+                    # 收尾否决门（19/FR-1）：中间件可否决收尾并注入修正。
+                    gate_update = collect_finish_gates(self.middleware, state)
+                    if gate_update:
+                        state = self._merge_state(state, gate_update)
+                        next_step = "agent"
+                        await store.save_snapshot(thread_id, state, next_step=next_step, step=step)
+                        continue
                 next_step = route or ""
                 await store.save_snapshot(thread_id, state, next_step=next_step, step=step)
                 if route is None:

@@ -287,6 +287,19 @@ class GraphRuntime:
         """Resume a failed graph task; completed tool nodes use the saved state."""
         return await self._invoke(None, context=context, decisions=None, retry=True)
 
+    async def replay_from(self, checkpoint_id: str, *, context: AgentExecutionContext):
+        """时间旅行回放（19/FR-5）：从指定快照重跑，副作用由幂等账本把守。
+
+        LangGraph time-travel 的自研对齐形态：审计/复诊场景下从任意历史
+        checkpoint 重放后续执行；已执行的调用命中账本既有结果，不重复产生
+        外部效果。
+        """
+        if not checkpoint_id:
+            raise ValueError("Replay requires a checkpoint_id (see GraphRuntime.history())")
+        return await self._invoke(
+            None, context=context, decisions=None, replay_from=checkpoint_id
+        )
+
     async def current_result(self, *, context: AgentExecutionContext) -> GraphRunResult | None:
         """Read an authenticated child result so a parent tool replay stays idempotent."""
         config = self._config(context)
@@ -305,7 +318,7 @@ class GraphRuntime:
         """
         await self._store.delete_thread(thread_id)
 
-    async def _invoke(self, messages, *, context, decisions, retry=False):
+    async def _invoke(self, messages, *, context, decisions, retry=False, replay_from: str | None = None):
         config = self._config(context)
         if self.persistence is not None and context.session is not None:
             raise ValueError("Durable tool executors must own their commit boundary; a shared session is unsupported")
@@ -325,7 +338,12 @@ class GraphRuntime:
             )
             state_view = await self._load_state_view(thread_id)
             pending = {item.id: item for item in state_view.interrupts}
-            if retry:
+            if replay_from:
+                # 时间旅行回放（19/FR-5）：不做死亡清理（回放对象是历史时点而非
+                # 当前状态），binding 照常校验；value 进循环由其按 checkpoint_id 取快照。
+                self._validate_snapshot(state_view)
+                value = {"qianzhi_replay_from": replay_from}
+            elif retry:
                 self._validate_snapshot(state_view)
                 if pending or not state_view.next:
                     raise ValueError("Retry requires a failed task without pending approvals")
