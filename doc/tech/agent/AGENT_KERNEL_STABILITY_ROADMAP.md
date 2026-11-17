@@ -70,7 +70,7 @@
 
 - 网络分区/延迟/断连：**toxiproxy**（独立容器，MPL-2.0；不修改其源码，进程边界隔离，无传染问题）。
 - DB 宕机/主从切换：compose `fault-lab` profile——双 postgres 容器流复制 + `docker stop` / promote 演练脚本；断会话继续复用既有 `pg_terminate_backend` 模式。
-- 出口语义对照表：每场景写明预期（拒绝/续跑/降级/reaper 收口），实测不符即缺陷，进台账。
+- 出口语义对照表：每场景写明预期（拒绝/续跑/降级/reaper 收口），实测不符即缺陷，进台账——**已落地**：[故障注入出口语义对照表](FAULT_INJECTION_EXIT_SEMANTICS.md)（2026-11-18 九场景实测，含三条已知软肋进 v2.8 改善面）。
 
 ### FR-6 多实例持续负载与 24h 长稳（v2.8）
 
@@ -126,3 +126,4 @@
 
 - 2026-11-17 建文：对应模块 18 PRD 立项，FR-1~4 定为 v2.7 生产部署前置。
 - 2026-11-18 FR-1~4 全闭环：FR-1 `5e7d5dd3`（守卫反转+摘依赖+17 测试/2 示例移植，实测暴露修复内核 3 处挂起/恢复回归）；FR-2 五报告重生成+防漂移双向演练+2 缺陷修复（对账入口 aget_state 残留、PG 挂起旧 decision 遮蔽）；FR-3 四场景真实模型全过（`scripts/e2e_kernel_scenarios.py`，GLM 通道）+ 4 处生产级缺陷修复（死执行清理被 binding 挡死、恢复策略翻转、恢复装配不同源、运行时 schema provision 缺口——后者以 `app/core/agent/runtime_provision.py` 接入 migrations 服务）；FR-4 证据门 fail-closed（selftest 13/13，真实路径从拒绝走到放行）。harness 质量发现登记：plan_and_execute 恢复下弱模型不完成既有计划（v2.8+ 改善项）。
+- 2026-11-18 FR-5 落地：toxiproxy fault-lab（独立 compose + profile，默认栈零侵入）+ pg_drill（宕机/promote/断会话）九场景实测全过，出口语义对照表建文；三条软肋（裸 OperationalError 无降级映射、无 statement_timeout、latency 参数耦合）登记进 v2.8 改善面。

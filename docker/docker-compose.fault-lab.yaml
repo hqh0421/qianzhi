@@ -1,0 +1,58 @@
+# =============================================================================
+# 故障演练实验室（18/FR-5）——独立 compose 文件 + profile 双保险，默认栈零侵入。
+#
+# 用法（在 docker/ 目录）：
+#   docker compose -f docker-compose.fault-lab.yaml --profile fault-lab up -d
+#   bash fault-lab/toxiproxy_scenarios.sh partition   # 网络分区/延迟注入
+#   bash fault-lab/pg_drill.sh stop-primary           # DB 宕机/主从演练
+#   docker compose -f docker-compose.fault-lab.yaml --profile fault-lab down
+#
+# 设计口径（doc/tech/agent/AGENT_KERNEL_STABILITY_ROADMAP.md FR-5）：
+#   - 故障注入一律用开源工具链（toxiproxy MPL-2.0 独立容器、官方 postgres 镜像），
+#     禁止自研断网/断库工具；
+#   - toxiproxy 挂 default 外部网络 → 同宿主 qianzhi 主栈容器可直接经
+#     toxiproxy:16123 访问被代理的 db；
+#   - 端口全部绑 127.0.0.1（沿 compose 加固惯例）并避开 Hyper-V 保留段
+#     8965-9064（bundle 文件先例）；
+#   - 演练完 down 即净，不留常驻。
+# =============================================================================
+
+services:
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    container_name: qianzhi-toxiproxy
+    command: ["--host", "0.0.0.0", "--port", "8474"]
+    ports:
+      - "127.0.0.1:8474:8474"   # REST API（场景脚本用）
+      - "127.0.0.1:16123:16123" # postgres 代理入口（宿主机视角的 DSN 指向这里）
+    networks:
+      - default                 # external: qianzhi 主栈网络，backend 容器可直连
+    restart: "no"
+
+  db-replica:
+    image: docker.1ms.run/pgvector/pgvector:pg16
+    container_name: qianzhi-db-replica
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 配置 POSTGRES_PASSWORD}
+    # 主从流复制演练：replica 由 pg_drill.sh promote 前经 pg_basebackup 建立或
+    # 直接做「同版本新主」演练（不依赖主栈数据卷）。这里只起空实例，
+    # promote 语义（fencing epoch 提升后旧会话 run_lease_lost）在 pg_drill.sh 验证。
+    ports:
+      - "127.0.0.1:15433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - default
+    restart: "no"
+
+networks:
+  default:
+    external: true
+    # 主栈网络名随 compose project 变化：本地灰度栈 qianzhi-v27-local →
+    # qianzhi-v27-local_default；生产按实际 project 名调整（可用
+    # `docker network ls | grep qianzhi` 查）。
+    name: qianzhi-v27-local_default
