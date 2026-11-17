@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-11T03:20:24.361702+00:00",
+  "generated_at": "2026-11-17T15:05:08.045015+00:00",
   "cases": [
     {
       "id": "approval_process_restart",
@@ -83,17 +83,17 @@
   ],
   "database": "qianzhi_alignment",
   "packages": {
-    "langgraph-checkpoint-postgres": "3.1.2",
     "psycopg": "3.3.5",
-    "langgraph": "1.2.11"
+    "langgraph-checkpoint-postgres": null,
+    "langgraph": null
   },
   "source_sha256": {
-    "app/core/agent/postgres_persistence.py": "ce8fab19851caba6e4f3e3e3f1b62449a60159f42eba8d1b61c814da778d535e",
-    "app/core/agent/langgraph_runtime.py": "a976bcf67a86e24606d335b0c0aaf696ea004bca50382c5e7c4e6fea6309af71",
-    "app/core/agent/framework/langchain_tools.py": "2a70150e9b89080376f32a676b0a1228c673443611a3ce6f37eb18a301a9923f",
-    "app/core/agent/postgres_admission_queue.py": "c920f9571c7ca38003c299ea69ea43931b4659a89ddb00b358b381a0cf53638f",
-    "evals/langchain_alignment/postgres_worker.py": "83840a6ea420ac24259379ffdb70f2c018ce903abe3e5a64c41c56556996888c"
+    "app/core/agent/postgres_persistence.py": "29bd6d7f590793439c2363e299e86cf0ae4d5c64ebd9aca72b68867125e4ee10",
+    "app/core/agent/graph_runtime.py": "319a906cdb53cb7af59eb916e6179be3643731081a8f3f0c224171367cf2a296",
+    "app/core/agent/framework/host_tools.py": "f09d6b6227a6c524331b6be91c3f9bf8a6fd0827d0573f7495f4e6c3c1cdd18c",
+    "app/core/agent/postgres_admission_queue.py": "3e701de5a6b9196e4e624b34c5bfab4f40d2159269cdb3137386982bce43d733",
+    "evals/upstream_alignment/postgres_worker.py": "bf52e627b26e72531769c3b36188378fc0a1f6dbbe174686e52c4e92d6bd73ed"
   },
-  "server_version": "17.11",
+  "server_version": "16.15 (Debian 16.15-1.pgdg12+2)",
   "test_schema_removed": true
 }

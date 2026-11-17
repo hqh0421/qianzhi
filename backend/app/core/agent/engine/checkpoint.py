@@ -196,10 +196,14 @@ class QianzhiAgentStore:
         call_id = str(payload.get("call_id") or "")
         if not call_id:
             raise ValueError("Pending approval payload requires call_id")
+        # 挂起表是队列，不是审计：同 call_id 的新挂起（崩溃重放重走审批闸门）必须
+        # 使上一轮的旧决定失效——曾只覆盖 payload_json、保留 decision_json，导致
+        # load_pending_approvals（只认 decision IS NULL）看不到新挂起，恢复方拿到
+        # 空 pending 直接 ValueError（2026-11-17 真实 PG 门禁实测暴露）。
         await self._connection.execute(
             "INSERT INTO agent_pending_approvals (thread_id, call_id, payload_json) "
             "VALUES (%s, %s, %s) ON CONFLICT (thread_id, call_id) DO UPDATE SET "
-            "payload_json = EXCLUDED.payload_json",
+            "payload_json = EXCLUDED.payload_json, decision_json = NULL, decided_at = NULL",
             (thread_id, call_id, json.dumps(payload, ensure_ascii=False)),
         )
 

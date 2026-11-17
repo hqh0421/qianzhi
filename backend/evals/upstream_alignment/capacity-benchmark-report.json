@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-09-11T03:20:07.812201+00:00",
+  "generated_at": "2026-11-17T15:14:57.412342+00:00",
   "profile": {
     "capacity_slots": 2,
     "concurrent_runs": 8,
@@ -10,16 +10,16 @@
   },
   "environment": {
     "database": "qianzhi_alignment",
-    "postgresql": "17.11",
+    "postgresql": "16.15 (Debian 16.15-1.pgdg12+2)",
     "os": "Windows",
-    "os_release": "11",
+    "os_release": "10",
     "logical_cpus": 16,
-    "python": "3.12.13"
+    "python": "3.12.12"
   },
   "source_sha256": {
-    "evals/benchmark_agent_capacity.py": "0c6158f5b29bdd1d5d1859b1013732fff13e06034b574503de48a61801f9015b",
-    "app/core/agent/postgres_persistence.py": "ce8fab19851caba6e4f3e3e3f1b62449a60159f42eba8d1b61c814da778d535e",
-    "app/core/agent/postgres_admission_queue.py": "c920f9571c7ca38003c299ea69ea43931b4659a89ddb00b358b381a0cf53638f"
+    "evals/benchmark_agent_capacity.py": "07b4cef6d74ac2cf9fc5a1c183a58e88400c6426479adfa3499e07d1f6807ce0",
+    "app/core/agent/postgres_persistence.py": "29bd6d7f590793439c2363e299e86cf0ae4d5c64ebd9aca72b68867125e4ee10",
+    "app/core/agent/postgres_admission_queue.py": "3e701de5a6b9196e4e624b34c5bfab4f40d2159269cdb3137386982bce43d733"
   },
   "metrics": {
     "offered_runs": 40,
@@ -28,26 +28,26 @@
     "rejected_runs": 30,
     "error_runs": 0,
     "rejection_rate": 0.75,
-    "elapsed_ms": 2105.815,
-    "completion_throughput_per_second": 4.749,
+    "elapsed_ms": 1969.568,
+    "completion_throughput_per_second": 5.077,
     "admission_wait_ms": {
-      "mean": 106.78,
-      "p50": 101.711,
-      "p95": 145.338,
-      "max": 145.338
+      "mean": 86.08,
+      "p50": 78.04,
+      "p95": 123.137,
+      "max": 123.137
     },
     "rejection_wait_ms": {
-      "mean": 196.367,
-      "p50": 188.0,
-      "p95": 203.0,
-      "max": 234.0
+      "mean": 209.533,
+      "p50": 204.0,
+      "p95": 234.0,
+      "max": 235.0
     },
     "peak_active_leases": 2,
     "connections": {
       "baseline": 3,
-      "peak": 6,
-      "peak_delta": 3,
-      "samples": 451
+      "peak": 7,
+      "peak_delta": 4,
+      "samples": 496
     },
     "errors": []
   },
@@ -81,7 +81,7 @@
       {
         "name": "connection_sampling_recorded",
         "passed": true,
-        "observed": 451,
+        "observed": 496,
         "expected_min": 1
       },
       {

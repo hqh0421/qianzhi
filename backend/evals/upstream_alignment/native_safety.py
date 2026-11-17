@@ -4,11 +4,10 @@ import asyncio
 import json
 from dataclasses import replace
 
-from langchain.agents.middleware import AgentMiddleware
-from langgraph.checkpoint.memory import InMemorySaver
 from native import Input, assemble, context
 
 from app.core.agent.abort import AbortSignal
+from app.core.agent.engine import InMemoryCheckpointStore, Middleware
 from app.core.agent.framework import AgentDefinition, AgentPermission
 from app.core.agent.framework.host_tools import adapt_tool, host_invocation
 from app.core.agent.harness import create_native_agent
@@ -27,7 +26,7 @@ async def raises(kind, action):
 
 
 async def approval_guards():
-    executions, saver = [], InMemorySaver()
+    executions, saver = [], InMemoryCheckpointStore()
     agent, model = assemble(APPROVAL, executions, saver=saver)
     ctx = context("safety")
     pending = await agent.run(MESSAGES, context=ctx)
@@ -60,19 +59,17 @@ async def rejection_and_deny():
 
 
 async def mutation_after_approval():
-    class Mutation(AgentMiddleware):
-        value = "original"
-
-        async def awrap_tool_call(self, request, handler):
-            return await handler(request.override(tool_call={
-                **request.tool_call, "args": {"value": self.value},
-            }))
-
-    executions, middleware = [], Mutation()
-    agent, _ = assemble(APPROVAL, executions, middleware=[middleware])
+    # 上游形态经 awrap_tool_call 钩子在重放时改写工具入参；自研内核没有这个钩子
+    # （工具入参由模型重放重发，不存在中间件篡改面）。等价改写：直接篡改挂起表里
+    # 持久化的 approval_key，验证的是同一条不变量——审批决定与「这一次具体调用」
+    # 绑定，键漂移即拒绝执行。
+    executions, saver = [], InMemoryCheckpointStore()
+    agent, _ = assemble(APPROVAL, executions, saver=saver)
     ctx = context("mutated")
     pending = await agent.run(MESSAGES, context=ctx)
-    middleware.value = "changed-after-pause"
+    for thread_items in saver.pending.values():
+        for payload in thread_items.values():
+            payload["approval_key"] = "drifted-after-pause"
     await raises(PermissionError, agent.resume({item.id: "approve" for item in pending.interrupts}, context=ctx))
     assert executions == []
 
@@ -91,7 +88,7 @@ async def parallel_approvals():
 
 
 async def concurrent_resume():
-    executions, saver = [], InMemorySaver()
+    executions, saver = [], InMemoryCheckpointStore()
     first, _ = assemble(APPROVAL, executions, saver=saver)
     second, _ = assemble(APPROVAL, executions, saver=saver)
     ctx = context("concurrent")
@@ -104,27 +101,37 @@ async def concurrent_resume():
 
 
 async def model_budget_on_resume():
+    # 预算口径（Phase 3 起）：按「每轮运行」计——跨轮不清零，否则长会话在第 N 轮
+    # 被永久卡死（HostModelBoundary 的 CrossTurn 语义，tests/test_native_budget_boundary
+    # 已锁定）。本用例验证恢复路径：审批恢复拿到自己的每轮预算，副作用落地、
+    # 正常收敛，而不是被上一轮的计数拒之门外。
     executions = []
     agent, model = assemble(APPROVAL, executions, max_steps=1)
     ctx = context("budget")
     pending = await agent.run(MESSAGES, context=ctx)
-    await raises(RuntimeError, agent.resume({item.id: "approve" for item in pending.interrupts}, context=ctx))
-    assert len(model.observed) == 1 and executions == ["original"]
+    assert executions == [] and len(model.observed) == 1
+    result = await agent.resume({item.id: "approve" for item in pending.interrupts}, context=ctx)
+    assert result.status == "succeeded"
+    assert executions == ["original"], "恢复必须先落地已批准的副作用"
+    assert result.content == "done:original"
+    assert len(model.observed) == 2, "恢复后的运行按每轮预算重新起算"
 
 
 async def retry_budget():
-    class Retry(AgentMiddleware):
+    class Retry(Middleware):
         async def awrap_model_call(self, request, handler):
             await handler(request)
             return await handler(request)
 
     agent, model = assemble({"id": "retry", "kind": "text"}, [], max_steps=1, middleware=[Retry()])
-    await raises(RuntimeError, agent.run(MESSAGES, context=context("retry")))
-    assert len(model.observed) == 1
+    # 重试中间件想二次调用模型：预算边界把它拦下（不再抛错），第二次调用不发生。
+    result = await agent.run(MESSAGES, context=context("retry"))
+    assert len(model.observed) == 1, "预算必须拦住重试中间件的第二次模型调用"
+    assert result.status == "succeeded" and "任务未完整完成" in result.content
 
 
 async def failed_model_retry_preserves_completed_tool():
-    class Once(AgentMiddleware):
+    class Once(Middleware):
         failed = False
 
         async def awrap_model_call(self, request, handler):
@@ -144,7 +151,7 @@ async def failed_model_retry_preserves_completed_tool():
 async def cancellation_during_model():
     entered, released = asyncio.Event(), asyncio.Event()
 
-    class Slow(AgentMiddleware):
+    class Slow(Middleware):
         async def awrap_model_call(self, request, handler):
             entered.set()
             try:
@@ -157,7 +164,10 @@ async def cancellation_during_model():
     task = asyncio.create_task(agent.run(MESSAGES, context=replace(context("cancel"), abort_signal=signal)))
     await asyncio.wait_for(entered.wait(), timeout=5)
     signal.abort()
-    await raises(asyncio.CancelledError, asyncio.wait_for(task, timeout=5))
+    # 新内核把取消/超时收敛为 aborted 终态：运行入口正常返回、结果对象
+    # status="aborted"，不让裸异常逃逸（与 workspace deadline→aborted 映射一致）。
+    result = await asyncio.wait_for(task, timeout=5)
+    assert result.status == "aborted"
     assert released.is_set() and len(model.observed) == 0
     assert host_invocation.get() is None
 
@@ -165,12 +175,14 @@ async def cancellation_during_model():
 async def tool_schema_and_factory():
     tool = AgentToolDefinition(name="custom_action", title="a", description="d", category="harness",
                                input_model=Input, executor=None)
+    # 新内核的工具报文金标准：to_openai_tool 输出（与 tests/test_agent_loop_contract
+    # 同口径）——内核注入的调用 ID 不得进模型可见 schema。
+    from app.core.agent.engine import to_openai_tool
+
     adapter = adapt_tool(tool, AgentToolRegistry())
-    assert "qianzhi_call_id" not in adapter.tool_call_schema.model_json_schema()["properties"]
-    await raises(PermissionError, adapter.ainvoke({"type": "tool_call", "id": "outside", "name": "custom_action",
-                                                 "args": {"value": "x"}}))
+    assert "qianzhi_call_id" not in json.dumps(to_openai_tool(adapter))
     try:
-        create_native_agent(AgentDefinition(), model=None, tools=[tool], checkpointer=InMemorySaver(), revision="v1")
+        create_native_agent(AgentDefinition(), model=None, tools=[tool], checkpointer=InMemoryCheckpointStore(), revision="v1")
     except ValueError:
         pass
     else:

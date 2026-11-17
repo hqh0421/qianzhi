@@ -73,6 +73,7 @@ uv.lock
 !backend/uv.lock
 !backend/runtimes/skill_runner/uv.lock
 !backend/evals/langchain_alignment/uv.lock
+!backend/evals/upstream_alignment/uv.lock
 
 # Celery
 celerybeat-schedule

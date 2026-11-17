@@ -11,36 +11,31 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import psycopg
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel
 from sqlalchemy import text
 
+from app.core.agent.engine import AIMessage
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.harness import create_native_agent
 from app.core.agent.postgres_persistence import PostgresAgentPersistence, PostgresRunLease
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 
 
-class Model(BaseChatModel):
-    tool: str = "persist_effect"
+class Model:
+    """自研协议桩（Phase 5 后内核只吃 bind_tools/ainvoke）。"""
 
-    @property
-    def _llm_type(self):
-        return "postgres-offline-model"
+    def __init__(self, tool: str = "persist_effect"):
+        self.tool = tool
 
     def bind_tools(self, tools, **kwargs):
         return self
 
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+    async def ainvoke(self, messages, **kwargs):
         if messages[-1].type == "tool":
-            answer = AIMessage(content="durably done")
-        else:
-            answer = AIMessage(content="", tool_calls=[{
-                "id": "fixed-model-call-id", "name": self.tool, "args": {"value": "one"},
-            }])
-        return ChatResult(generations=[ChatGeneration(message=answer)])
+            return AIMessage(content="durably done")
+        return AIMessage(content="", tool_calls=[{
+            "id": "fixed-model-call-id", "name": self.tool, "args": {"value": "one"},
+        }])
 
 
 class Input(BaseModel):
@@ -243,12 +238,19 @@ async def main(action, schema, conversation):
                 print(json.dumps({"status": "reconciled"}), flush=True)
                 return
             else:
-                history = await agent.history(context=ctx)
-                latest = history[0]
-                if latest.interrupts:
-                    result = await agent.resume({item.id: "approve" for item in latest.interrupts}, context=ctx)
+                # Phase 5 后恢复语义：挂起事实源是挂起表（经 current_result 暴露）；
+                # 审批决定不跨运行持久——崩溃重放时需要调用方重新供给决定。recover
+                # 因此是「重试 → 若因审批挂起则重喂批准」的两步，让审批闸门与幂等
+                # 账本按既定顺序把关（账本 uncertain 检查在批准之后、重复副作用之前）。
+                pending = await agent.current_result(context=ctx)
+                if pending is not None and pending.status == "waiting_approval":
+                    result = await agent.resume({item.id: "approve" for item in pending.interrupts}, context=ctx)
                 else:
                     result = await agent.retry(context=ctx)
+                    if result.status == "waiting_approval":
+                        result = await agent.resume(
+                            {item.id: "approve" for item in result.interrupts}, context=ctx
+                        )
             history = await agent.history(context=ctx)
             output = {"status": result.status, "history_count": len(history),
                       "interrupts": len(result.interrupts), "pid": os.getpid()}

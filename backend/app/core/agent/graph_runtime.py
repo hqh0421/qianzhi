@@ -467,7 +467,13 @@ class GraphRuntime:
         self._validate_snapshot(view)
         snapshots = await self._store.list_snapshots(thread_id)
         return [
-            SimpleNamespace(values=stored.state, next=(stored.next_step,) if stored.next_step else ())
+            SimpleNamespace(
+                values=stored.state,
+                next=(stored.next_step,) if stored.next_step else (),
+                # 自有快照的可寻址 id 与步号（对齐上游历史视图的 checkpoint_id 消费面）。
+                checkpoint_id=stored.checkpoint_id,
+                step=stored.step,
+            )
             for stored in snapshots
         ]
 
@@ -485,10 +491,12 @@ class GraphRuntime:
             raise ValueError("This Agent has no durable execution ledger")
         config = self._config(context)
         async with self.persistence.lease(config["configurable"]["thread_id"]) as lease:
-            snapshot = await self._graph.aget_state(config)
-            if not snapshot.values:
+            # Phase 5 后快照事实源是自有 store；这里曾残留上游 aget_state 调用，
+            # 使整个对账入口（uncertain_tools/reconcile）直接 AttributeError。
+            view = await self._load_state_view(config["configurable"]["thread_id"])
+            if not view.values:
                 raise ValueError("Reconciliation requires an existing bound Agent checkpoint")
-            self._validate_snapshot(snapshot)
+            self._validate_snapshot(view)
             if execution_key is None:
                 return await lease.uncertain_tools()
             return await lease.reconcile(execution_key, actor=context.actor_user_id, **resolution)
