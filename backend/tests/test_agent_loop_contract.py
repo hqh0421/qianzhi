@@ -17,11 +17,10 @@ import asyncio
 import json
 
 import pytest
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel
 
 from app.core.agent.engine import (
+    AIMessage,
     HostTool,
     InMemoryCheckpointStore,
     LoopRequest,
@@ -51,9 +50,18 @@ class _FakeChatModel:
 
     def __init__(self, **kwargs):
         import copy
+        import typing
 
+        # ClassVar 注解的类属性是跨用例共享的记录面（如 bind_tools 的 observed），
+        # 不按实例深拷贝——对齐 pydantic 时代 ClassVar 不进实例字段的语义。
+        class_vars = {
+            name
+            for klass in type(self).__mro__
+            for name, hint in (getattr(klass, "__annotations__", None) or {}).items()
+            if (isinstance(hint, str) and "ClassVar" in hint) or typing.get_origin(hint) is typing.ClassVar
+        }
         for name, default in vars(type(self)).items():
-            if name.startswith("_"):
+            if name.startswith("_") or name in class_vars:
                 continue
             if isinstance(default, (list, dict, set)) and not callable(default):
                 setattr(self, name, copy.deepcopy(default))
@@ -69,8 +77,9 @@ class _FakeChatModel:
         return clone
 
     async def ainvoke(self, messages, **kwargs):
-        result = self._generate(messages)
-        return result.generations[0].message
+        return self._generate(messages)
+
+
 class Query(BaseModel):
     query: str
 
@@ -129,17 +138,8 @@ def test_call_id_reaches_the_tool_through_scope_not_through_arguments():
 
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
             if not any(message.type == "tool" for message in messages):
-                return ChatResult(
-                    generations=[
-                        ChatGeneration(
-                            message=AIMessage(
-                                content="",
-                                tool_calls=[{"id": "call-9", "name": "probe", "args": {"query": "x"}}],
-                            )
-                        )
-                    ]
-                )
-            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="done"))])
+                return AIMessage( content="", tool_calls=[{"id": "call-9", "name": "probe", "args": {"query": "x"}}], )
+            return AIMessage(content="done")
 
     # 直接构造循环：这里要验的是「调用约定」，不需要完整的宿主定义校验。
     from app.core.agent.engine import build_agent_loop
@@ -187,20 +187,14 @@ def test_results_are_paired_by_call_id_even_when_completion_order_differs():
 
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
             if not any(message.type == "tool" for message in messages):
-                return ChatResult(
-                    generations=[
-                        ChatGeneration(
-                            message=AIMessage(
-                                content="",
-                                tool_calls=[
-                                    {"id": "a-slow", "name": "slow", "args": {"query": "1"}},
-                                    {"id": "b-fast", "name": "fast", "args": {"query": "2"}},
-                                ],
-                            )
-                        )
-                    ]
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {"id": "a-slow", "name": "slow", "args": {"query": "1"}},
+                        {"id": "b-fast", "name": "fast", "args": {"query": "2"}},
+                    ],
                 )
-            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="done"))])
+            return AIMessage(content="done")
 
     from app.core.agent.engine import build_agent_loop
 
@@ -237,7 +231,7 @@ class _Recorder(_FakeChatModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.seen.append(list(messages))
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="ok"))])
+        return AIMessage(content="ok")
 
 
 def test_system_prompt_is_sent_once_and_never_stored_in_state():
@@ -333,16 +327,7 @@ def test_unknown_tool_is_rejected_instead_of_silently_dropped():
             return self
 
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-            return ChatResult(
-                generations=[
-                    ChatGeneration(
-                        message=AIMessage(
-                            content="",
-                            tool_calls=[{"id": "x", "name": "ghost", "args": {}}],
-                        )
-                    )
-                ]
-            )
+            return AIMessage( content="", tool_calls=[{"id": "x", "name": "ghost", "args": {}}], )
 
     from app.core.agent.engine import build_agent_loop
 
@@ -383,17 +368,8 @@ def test_tool_state_updates_land_before_the_next_model_call():
 
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
             if not any(message.type == "tool" for message in messages):
-                return ChatResult(
-                    generations=[
-                        ChatGeneration(
-                            message=AIMessage(
-                                content="",
-                                tool_calls=[{"id": "n1", "name": "note", "args": {}}],
-                            )
-                        )
-                    ]
-                )
-            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="done"))])
+                return AIMessage( content="", tool_calls=[{"id": "n1", "name": "note", "args": {}}], )
+            return AIMessage(content="done")
 
     model = Model()
     agent = create_native_agent(

@@ -259,14 +259,14 @@ class TestDeliberateDivergence:
 class TestResidualUpstreamWarts:
     """上游留下的毛病：记录清楚「它在哪一层」，防止有人跑到 wire 里瞎修。"""
 
-    def test_dict_content_is_coerced_by_the_message_class_not_by_wire(self):
-        # dict 形式的 content 在 ToolMessage 构造时就被转成了 Python repr 字符串
-        # （"{'ok': True}"，既非 JSON 也不合法），根本到不了序列化层。本项目工具
-        # 一律返回 json.dumps 字符串，这条路径不成立；等 Phase 3 自研消息类时
-        # 一并修掉。断言现状是为了别让人误以为已经修好了。
+    def test_dict_content_survives_to_wire_as_valid_json(self):
+        # 上游时代这条路径的疣：dict content 在消息构造时就被转成 Python repr
+        # 字符串（"{'ok': True}"，既非 JSON 也不合法）。Phase 1b 自研消息类后
+        # content 原样保留，wire 层统一 json.dumps——坏味道已根治，这里锁定
+        # 新契约：消息对象不带 repr 化副作用，报文里是合法 JSON。
         message = ToolMessage(content={"ok": True}, tool_call_id="c1", name="t")
-        assert message.content == "{'ok': True}"
-        assert to_openai_messages([message])[0]["content"] == "{'ok': True}"
+        assert message.content == {"ok": True}
+        assert to_openai_messages([message])[0]["content"] == '{"ok": true}'
 
 
 class TestPrefixCacheInvariants:

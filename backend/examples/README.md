@@ -1,6 +1,6 @@
 # Harness 高码开发
 
-新增直接使用 LangChain/LangGraph 的可选高码路径：安装后端 `langchain` extra 后运行 `python -m examples.graph_harness`。示例覆盖原生图、工具审批恢复和状态历史，详见[原生适配技术方案](../../doc/tech/agent/NATIVE_GRAPH_RUNTIME.md)。它使用不同的原生结果/恢复协议，当前不是下面旧入口的无缝替代。
+自研内核（零上游，Phase 1b/2/4/5 落地）的最小示例：直接运行 `python -m examples.graph_harness`，覆盖原生执行循环、工具审批挂起/恢复与状态历史；`platform_environment` 演示按运行配额装配环境后端。内核实现见 `app/core/agent/engine/`，技术路线见[内核稳定性路线](../../doc/tech/agent/AGENT_KERNEL_STABILITY_ROADMAP.md)。
 
 从 backend 目录运行离线示例：
 

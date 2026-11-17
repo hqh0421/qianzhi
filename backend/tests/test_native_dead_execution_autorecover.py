@@ -12,10 +12,12 @@ from app.core.agent.graph_runtime import GraphRuntime
 
 
 class _FakeSaver:
+    """Phase 5 自有 store 契约：``delete_thread`` 清快照与待审批行。"""
+
     def __init__(self):
         self.deleted: list[str] = []
 
-    async def adelete_thread(self, thread_id: str) -> None:
+    async def delete_thread(self, thread_id: str) -> None:
         self.deleted.append(thread_id)
 
 
@@ -27,6 +29,7 @@ class _FakePersistence:
 def _bare_runtime(persistence) -> GraphRuntime:
     runtime = object.__new__(GraphRuntime)
     runtime.persistence = persistence
+    runtime._store = persistence.checkpointer
     return runtime
 
 

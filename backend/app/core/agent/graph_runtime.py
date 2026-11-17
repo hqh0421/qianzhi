@@ -434,14 +434,13 @@ class GraphRuntime:
             )
 
     async def _execute(self, value, config, abort_signal):
-        resume_decisions = (value or {}).get("qianzhi_resume_decisions")
-        if resume_decisions:
-            value = {key: item for key, item in value.items() if key != "qianzhi_resume_decisions"}
+        # ``qianzhi_resume_decisions`` 必须原样进循环：``ainvoke`` 以 value 里这个键
+        # 区分「全新运行」与「审批恢复重放」。曾在这里把键剥掉，无取消信号的恢复
+        # 会被当成全新运行重新规划、二次挂起（2026-11-17 deferred_tools 守卫实测
+        # 暴露）；下方带取消信号的分支本来就会把键带上，两条路径行为一致。
         if abort_signal is None:
             return await self._loop.ainvoke(value, config, abort_signal=None)
         replay_value = dict(value or {})
-        if resume_decisions is not None:
-            replay_value["qianzhi_resume_decisions"] = resume_decisions
         invocation = asyncio.create_task(
             self._loop.ainvoke(replay_value, config, abort_signal=abort_signal)
         )

@@ -1,6 +1,8 @@
 # 原生 Agent 的 PostgreSQL 持久执行
 
 > 2026-09-11｜状态：Native 已成为 V2 默认平台链；持久 admission ticket 已接入 Runtime，公共排队接口与数据库级故障治理继续推进。
+>
+> **⚠️ 部分过时（2026-11-17，18/FR-1）**：文中「复用上游 AsyncPostgresSaver」「对应 langgraph-checkpoint-postgres 3.1.2 migrations」的 checkpoint 形态已随 Phase 2/5 换成自有表 `agent_graph_snapshots` + `agent_pending_approvals`（`app/core/agent/engine/checkpoint.py`，运行时 schema 由 `setup()` 幂等自建）；上游 saver 依赖已从 pyproject 摘除。租约/fencing/admission ticket/幂等账本的口径不变。本文待按新内核重写（模块 18 FR-1 后置子项）。
 
 `PostgresAgentPersistence` 复用上游 AsyncPostgresSaver，同时提供跨进程运行互斥、工具执行账本和人工核对记录。图执行使用 `durability="sync"`，在推进下一步前等待检查点提交。宿主业务 session 不再承担原生图检查点的提交职责。
 

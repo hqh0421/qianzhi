@@ -7,14 +7,12 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.v1 import agent
+from app.core.agent.engine import AIMessage, ChatModelBase
 from app.core.agent.postgres_persistence import PostgresAgentPersistence
 from app.core.agent.subagent import SubAgentRegistry
 from app.core.agent.tools.registry import (
@@ -41,7 +39,7 @@ class _Input(BaseModel):
     query: str = ""
 
 
-class _ApprovalModel(BaseChatModel):
+class _ApprovalModel(ChatModelBase):
     @property
     def _llm_type(self):
         return "postgres-endpoint-gate"
@@ -49,15 +47,13 @@ class _ApprovalModel(BaseChatModel):
     def bind_tools(self, tools, **kwargs):
         return self
 
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+    async def ainvoke(self, messages, **kwargs):
         if any(message.type == "tool" for message in messages):
-            message = AIMessage(content="执行完成")
-        else:
-            message = AIMessage(
-                content="",
-                tool_calls=[{"id": "endpoint-call", "name": "search_tools", "args": {"query": "test"}}],
-            )
-        return ChatResult(generations=[ChatGeneration(message=message)])
+            return AIMessage(content="执行完成")
+        return AIMessage(
+            content="",
+            tool_calls=[{"id": "endpoint-call", "name": "search_tools", "args": {"query": "test"}}],
+        )
 
 
 def _registry():

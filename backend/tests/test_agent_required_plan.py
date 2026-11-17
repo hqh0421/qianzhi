@@ -2,11 +2,9 @@ import asyncio
 from typing import ClassVar
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel
 
-from app.core.agent.engine import InMemoryCheckpointStore
+from app.core.agent.engine import AIMessage, HumanMessage, InMemoryCheckpointStore, ToolMessage
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.required_plan import RequiredPlanMiddleware
 from app.core.agent.harness import create_native_agent
@@ -23,18 +21,37 @@ class _FakeChatModel:
 
     def __init__(self, **kwargs):
         import copy
+        import typing
 
+        # ClassVar 注解的类属性是跨用例共享的记录面（如 bind_tools 的 observed），
+        # 不按实例深拷贝——对齐 pydantic 时代 ClassVar 不进实例字段的语义。
+        class_vars = {
+            name
+            for klass in type(self).__mro__
+            for name, hint in (getattr(klass, "__annotations__", None) or {}).items()
+            if (isinstance(hint, str) and "ClassVar" in hint) or typing.get_origin(hint) is typing.ClassVar
+        }
         for name, default in vars(type(self)).items():
-            if name.startswith("_"):
+            if name.startswith("_") or name in class_vars:
                 continue
             if isinstance(default, (list, dict, set)) and not callable(default):
                 setattr(self, name, copy.deepcopy(default))
         for key, value in kwargs.items():
             setattr(self, key, value)
 
+
+    def model_copy(self, *, update=None, deep=False):
+        clone = object.__new__(type(self))
+        clone.__dict__.update(self.__dict__)
+        if update:
+            for key, value in update.items():
+                setattr(clone, key, value)
+        return clone
+
     async def ainvoke(self, messages, **kwargs):
-        result = self._generate(messages)
-        return result.generations[0].message
+        return self._generate(messages)
+
+
 class EmptyInput(BaseModel):
     pass
 
@@ -119,7 +136,7 @@ class CompletingPlanModel(_FakeChatModel):
             )
         else:
             message = AIMessage(content="verified result")
-        return ChatResult(generations=[ChatGeneration(message=message)])
+        return message
 
 
 class IncompletePlanModel(CompletingPlanModel):
@@ -130,7 +147,7 @@ class IncompletePlanModel(CompletingPlanModel):
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         if not any(isinstance(message, ToolMessage) for message in messages):
             return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="premature"))])
+        return AIMessage(content="premature")
 
 
 class NoPlanModel(CompletingPlanModel):
@@ -140,7 +157,7 @@ class NoPlanModel(CompletingPlanModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         assert self.bound_names == ("write_todos",)
-        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="skipped plan"))])
+        return AIMessage(content="skipped plan")
 
 
 class ReplanningModel(CompletingPlanModel):
@@ -187,10 +204,8 @@ class ReplanningModel(CompletingPlanModel):
                 "args": {"todos": [{"content": "方案 B", "status": "completed"}]},
             }
         else:
-            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="bounded"))])
-        return ChatResult(
-            generations=[ChatGeneration(message=AIMessage(content="", tool_calls=[call]))]
-        )
+            return AIMessage(content="bounded")
+        return AIMessage(content="", tool_calls=[call])
 
 
 class CompletedStepMutationModel(CompletingPlanModel):
@@ -258,10 +273,8 @@ class CompletedStepMutationModel(CompletingPlanModel):
                 },
             }
         else:
-            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="frozen"))])
-        return ChatResult(
-            generations=[ChatGeneration(message=AIMessage(content="", tool_calls=[call]))]
-        )
+            return AIMessage(content="frozen")
+        return AIMessage(content="", tool_calls=[call])
 
 
 def _agent(
@@ -365,10 +378,16 @@ def test_new_user_turn_resets_completed_plan_state() -> None:
     saver = InMemoryCheckpointStore()
     executions: list[str] = []
     first = _agent(CompletingPlanModel(), saver=saver, executions=executions)
-    asyncio.run(first.run([{"role": "user", "content": "first task"}], context=_context()))
+    first_result = asyncio.run(first.run([{"role": "user", "content": "first task"}], context=_context()))
     second = _agent(CompletingPlanModel(), saver=saver, executions=executions)
+    # 平台契约：每次 run 由调用方传全量历史（见 native_runtime_service），循环
+    # 自身每轮 fresh start。上一轮的已完成计划不得泄漏进本轮判定，
+    # 靠 qianzhi_plan_start_message_index 把切片起点压到本轮第一条消息。
     result = asyncio.run(
-        second.run([{"role": "user", "content": "second task"}], context=_context())
+        second.run(
+            [*first_result.state["messages"], {"role": "user", "content": "second task"}],
+            context=_context(),
+        )
     )
 
     assert result.status == "succeeded"

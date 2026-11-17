@@ -65,6 +65,16 @@ RUN set -eu; \
     test -f /app/migrations/env.py || { echo "FATAL: /app/migrations missing in production image" >&2; exit 1; }; \
     test -f /app/agent-scenarios/research/evals/tasks-v0.yaml || { echo "FATAL: /app/agent-scenarios missing in production image" >&2; exit 1; }
 
+# 18/FR-1 内核零上游：生产依赖闭包不得出现 langchain/langgraph（守卫测试
+# test_agent_engine_boundary 反转后的镜像侧对偶；uv.lock 层面已无此二包，
+# 这里防的是「lock 干净但 sync 后闭包被污染」）。镜像内 uv venv 无 pip，
+# 用 uv pip list 口径核对——不要换成 pip list（既往踩坑）。
+RUN set -eu; \
+    if uv pip list --python /app/.venv/bin/python 2>/dev/null | grep -iE '^(langchain|langgraph)( +|$)'; then \
+        echo "FATAL: upstream agent framework packages found in production image closure" >&2; exit 1; \
+    fi; \
+    echo "kernel dependency closure clean: no langchain/langgraph in production image"
+
 # 非 root 运行用户(uid 10000)需要可写的日志目录,否则启动时
 # setup_logging() 创建 /app/logs 会因权限不足而崩溃
 RUN mkdir -p /app/logs && chown -R qianzhi:qianzhi /app/logs

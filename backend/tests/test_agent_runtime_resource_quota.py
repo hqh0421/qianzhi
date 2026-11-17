@@ -11,7 +11,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict
 
 from app.config import settings
-from app.core.agent.engine import InMemoryCheckpointStore
+from app.core.agent.engine import AIMessage, InMemoryCheckpointStore
 from app.core.agent.environment_quota import (
     EnvironmentQuota,
     RunResourceBudget,
@@ -29,9 +29,18 @@ class _FakeChatModel:
 
     def __init__(self, **kwargs):
         import copy
+        import typing
 
+        # ClassVar 注解的类属性是跨用例共享的记录面（如 bind_tools 的 observed），
+        # 不按实例深拷贝——对齐 pydantic 时代 ClassVar 不进实例字段的语义。
+        class_vars = {
+            name
+            for klass in type(self).__mro__
+            for name, hint in (getattr(klass, "__annotations__", None) or {}).items()
+            if (isinstance(hint, str) and "ClassVar" in hint) or typing.get_origin(hint) is typing.ClassVar
+        }
         for name, default in vars(type(self)).items():
-            if name.startswith("_"):
+            if name.startswith("_") or name in class_vars:
                 continue
             if isinstance(default, (list, dict, set)) and not callable(default):
                 setattr(self, name, copy.deepcopy(default))
@@ -47,8 +56,9 @@ class _FakeChatModel:
         return clone
 
     async def ainvoke(self, messages, **kwargs):
-        result = self._generate(messages)
-        return result.generations[0].message
+        return self._generate(messages)
+
+
 class LooseInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -238,10 +248,7 @@ async def _stub_policy(session, workspace_id):
 
 
 def test_native_factory_attaches_budget_to_execution_registry():
-    pytest.importorskip("langchain_core", reason="Install the agent runtime dependencies to run native adapter tests")
 
-    from langchain_core.messages import AIMessage
-    from langchain_core.outputs import ChatGeneration, ChatResult
 
     from app.core.agent.framework import AgentDefinition, AgentExecutionContext
     from app.core.agent.harness import create_native_agent
@@ -264,7 +271,7 @@ def test_native_factory_attaches_budget_to_execution_registry():
                     content="",
                     tool_calls=[{"id": "c1", "name": "file_write", "args": {"content": "x"}}],
                 )
-            return ChatResult(generations=[ChatGeneration(message=message)])
+            return message
 
     class TwoCallModel(Model):
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
@@ -275,7 +282,7 @@ def test_native_factory_attaches_budget_to_execution_registry():
                     content="",
                     tool_calls=[{"id": f"c{len(record) + 1}", "name": "file_read", "args": {"file_id": "f1"}}],
                 )
-            return ChatResult(generations=[ChatGeneration(message=message)])
+            return message
 
     budget = RunResourceBudget(quota=EnvironmentQuota(max_file_operations=1))
     agent = create_native_agent(
@@ -368,10 +375,7 @@ def test_legacy_response_exposes_environment_quota(monkeypatch):
 
 
 def test_native_terminal_event_and_whitelist_carry_usage():
-    pytest.importorskip("langchain_core", reason="Install the agent runtime dependencies to run native adapter tests")
 
-    from langchain_core.messages import AIMessage
-    from langchain_core.outputs import ChatGeneration, ChatResult
 
     from app.core.agent.framework import AgentDefinition, AgentExecutionContext
     from app.core.agent.harness import create_native_agent
@@ -395,7 +399,7 @@ def test_native_terminal_event_and_whitelist_carry_usage():
                     content="",
                     tool_calls=[{"id": "c1", "name": "file_read", "args": {"file_id": "f1"}}],
                 )
-            return ChatResult(generations=[ChatGeneration(message=message)])
+            return message
 
     budget = RunResourceBudget(quota=EnvironmentQuota(max_file_operations=5))
     agent = create_native_agent(

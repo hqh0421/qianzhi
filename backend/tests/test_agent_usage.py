@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from langchain_core.messages import AIMessage, HumanMessage
-
+from app.core.agent.engine import AIMessage, HumanMessage
 from app.core.agent.usage import cache_hit_rate, sum_usage
 from app.core.model.openai_provider import _extract_cached_tokens
 

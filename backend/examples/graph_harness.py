@@ -2,18 +2,15 @@
 
 import asyncio
 
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
-from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel
 
+from app.core.agent.engine import AIMessage, ChatModelBase, InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.harness import create_native_agent
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 
 
-class DemoModel(BaseChatModel):
+class DemoModel(ChatModelBase):
     @property
     def _llm_type(self):
         return "offline-harness-example"
@@ -21,14 +18,14 @@ class DemoModel(BaseChatModel):
     def bind_tools(self, tools, **kwargs):
         return self
 
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+    async def ainvoke(self, messages, stop=None, run_manager=None, **kwargs):
         if any(message.type == "tool" for message in messages):
             answer = AIMessage(content="已完成经过审批的演示操作。")
         else:
             answer = AIMessage(content="", tool_calls=[{
                 "name": "demo_action", "args": {"value": "example"}, "id": "example-call",
             }])
-        return ChatResult(generations=[ChatGeneration(message=answer)])
+        return answer
 
 
 class Input(BaseModel):
@@ -48,7 +45,7 @@ async def main():
             name="demo_action", title="Demo", description="Record an in-memory demonstration action",
             category="harness", input_model=Input, executor=execute, requires_approval=True,
         )],
-        checkpointer=InMemorySaver(), revision="demo-v1",
+        checkpointer=InMemoryCheckpointStore(), revision="demo-v1",
     )
     context = AgentExecutionContext(workspace_id="demo", conversation_id="demo-run", actor_user_id="demo-user")
     pending = await agent.run([{"role": "user", "content": "执行演示操作"}], context=context)

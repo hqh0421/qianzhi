@@ -2,12 +2,10 @@ import asyncio
 import json
 
 import pytest
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel
 
 from app.core.agent.abort import AbortSignal
-from app.core.agent.engine import InMemoryCheckpointStore
+from app.core.agent.engine import AIMessage, InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.native_subagents import build_native_subagent_specs
 from app.core.agent.harness import create_native_agent
@@ -25,18 +23,37 @@ class _FakeChatModel:
 
     def __init__(self, **kwargs):
         import copy
+        import typing
 
+        # ClassVar 注解的类属性是跨用例共享的记录面（如 bind_tools 的 observed），
+        # 不按实例深拷贝——对齐 pydantic 时代 ClassVar 不进实例字段的语义。
+        class_vars = {
+            name
+            for klass in type(self).__mro__
+            for name, hint in (getattr(klass, "__annotations__", None) or {}).items()
+            if (isinstance(hint, str) and "ClassVar" in hint) or typing.get_origin(hint) is typing.ClassVar
+        }
         for name, default in vars(type(self)).items():
-            if name.startswith("_"):
+            if name.startswith("_") or name in class_vars:
                 continue
             if isinstance(default, (list, dict, set)) and not callable(default):
                 setattr(self, name, copy.deepcopy(default))
         for key, value in kwargs.items():
             setattr(self, key, value)
 
+
+    def model_copy(self, *, update=None, deep=False):
+        clone = object.__new__(type(self))
+        clone.__dict__.update(self.__dict__)
+        if update:
+            for key, value in update.items():
+                setattr(clone, key, value)
+        return clone
+
     async def ainvoke(self, messages, **kwargs):
-        result = self._generate(messages)
-        return result.generations[0].message
+        return self._generate(messages)
+
+
 class Query(BaseModel):
     query: str
 
@@ -73,7 +90,7 @@ class SupervisorModel(_FakeChatModel):
             )
         else:
             raise AssertionError(f"unexpected tool scope: {self.bound_names}")
-        return ChatResult(generations=[ChatGeneration(message=answer)])
+        return answer
 
 
 class ApprovalSupervisorModel(_FakeChatModel):
@@ -111,7 +128,7 @@ class ApprovalSupervisorModel(_FakeChatModel):
             )
         else:
             raise AssertionError(f"unexpected tool scope: {self.bound_names}")
-        return ChatResult(generations=[ChatGeneration(message=answer)])
+        return answer
 
 
 def _registry(executions):
@@ -330,7 +347,7 @@ class LoopingChildModel(_FakeChatModel):
             )
         else:
             raise AssertionError(f"unexpected tool scope: {self.bound_names}")
-        return ChatResult(generations=[ChatGeneration(message=answer)])
+        return answer
 
 
 def test_native_subagent_budget_exhaustion_degrades_to_tool_result() -> None:
@@ -422,7 +439,7 @@ class DelegatingLoopModel(_FakeChatModel):
             )
         else:
             raise AssertionError(f"unexpected tool scope: {self.bound_names}")
-        return ChatResult(generations=[ChatGeneration(message=answer)])
+        return answer
 
 
 @pytest.mark.parametrize(

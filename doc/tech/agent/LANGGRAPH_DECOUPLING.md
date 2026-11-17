@@ -1,6 +1,6 @@
 # Agent 内核去 LangGraph 依赖：分阶段迁移
 
-> 文档版本 v2.1｜适用版本：V2｜状态：Phase 0、1a、2、3 已完成；Phase 1b、4 待做（Phase 1b 已解锁）｜更新时间：2026-11-17｜上级入口：[Agent 模块文档索引](README.md)
+> 文档版本 v2.2｜适用版本：V2｜状态：**全部完成**（Phase 0、1a、1b、2、3、4 于 86d3b3f3 落地；Phase 5 依赖摘除与守卫反转随 18/FR-1 于 2026-11-17 收口，见[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)）｜更新时间：2026-11-17｜上级入口：[Agent 模块文档索引](README.md)
 
 ## 1. 结论先说
 

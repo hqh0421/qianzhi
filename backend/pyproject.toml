@@ -23,10 +23,8 @@ dependencies = [
     "httpx>=0.27.0,<1.0.0",
     "openai>=2.16.0,<3.0.0",
     "anthropic>=0.40.0,<1.0.0",
-    # V2 默认 Agent Runtime 直接复用 LangChain/LangGraph 与 PostgreSQL saver。
-    "langchain==1.3.18",
-    "langgraph==1.2.11",
-    "langgraph-checkpoint-postgres==3.1.2",
+    # Agent 内核运行时：自研零上游（18/FR-1，2026-11-17 摘除 langchain/langgraph；
+    # psycopg 供租约/幂等账本的 PG 数据面使用）。
     "psycopg[binary,pool]>=3.2.0,<4.0.0",
     "minio>=7.2.7,<8.0.0",
     # 加密

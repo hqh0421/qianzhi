@@ -1,8 +1,7 @@
 import json
 from types import SimpleNamespace
 
-from langchain_core.messages import AIMessage, ToolMessage
-
+from app.core.agent.engine import AIMessage, ToolMessage
 from app.core.agent.graph_runtime import GraphRunResult
 from app.core.agent.native_response import map_native_run_response
 

@@ -273,7 +273,10 @@ class AgentLoop:
                     for payload in suspended:
                         await store.save_pending_approval(thread_id, payload)
                     await store.save_snapshot(thread_id, state, next_step="tools", step=step)
-                    state["__interrupt__"] = tuple(suspended)
+                    # ``__interrupt__`` 的全仓消费契约是 ``SuspendApproval`` 对象面
+                    # （``.id`` / ``.value``，见 suspend.py 与 native_response 投影）；
+                    # 这里曾误写成裸 payload dict，投影读不到挂起就丢审批请求。
+                    state["__interrupt__"] = tuple(SuspendApproval(payload) for payload in suspended)
                     return state
                 next_step = "agent"
                 await store.save_snapshot(thread_id, state, next_step=next_step, step=step)
@@ -292,11 +295,15 @@ class AgentLoop:
 
     @staticmethod
     def _merge_state(state: dict[str, Any], update: dict[str, Any]) -> dict[str, Any]:
-        """自有归并：``messages`` 追加（同 id 去重替换），其余覆盖写。"""
+        """自有归并：``messages`` 追加（同 id 去重替换），其余覆盖写。
+
+        ``__suspend_payloads__`` 是工具步 → ``ainvoke`` 的控制流键（审批挂起
+        payload），必须原样带到返回值——``ainvoke`` 在落快照**之前**就 pop 掉它，
+        所以它永远不会进持久化状态；曾在这里把它 skip 掉，导致挂起信号丢失、
+        循环空转到步数上限（2026-11-17 deferred_tools 守卫实测暴露）。
+        """
         merged = dict(state)
         for key, value in update.items():
-            if key == "__suspend_payloads__":
-                continue
             if key == "messages":
                 previous = merged.get("messages") or []
                 merged[key] = _append_messages(previous, value)

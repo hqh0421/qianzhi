@@ -2,15 +2,10 @@ import asyncio
 import json
 
 import pytest
-
-pytest.importorskip("langchain_core", reason="Install the agent runtime dependencies to run native adapter tests")
-
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel
 
 from app.core.agent.abort import AbortSignal
-from app.core.agent.engine import InMemoryCheckpointStore
+from app.core.agent.engine import AIMessage, InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.harness import create_native_agent
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
@@ -25,9 +20,18 @@ class _FakeChatModel:
 
     def __init__(self, **kwargs):
         import copy
+        import typing
 
+        # ClassVar 注解的类属性是跨用例共享的记录面（如 bind_tools 的 observed），
+        # 不按实例深拷贝——对齐 pydantic 时代 ClassVar 不进实例字段的语义。
+        class_vars = {
+            name
+            for klass in type(self).__mro__
+            for name, hint in (getattr(klass, "__annotations__", None) or {}).items()
+            if (isinstance(hint, str) and "ClassVar" in hint) or typing.get_origin(hint) is typing.ClassVar
+        }
         for name, default in vars(type(self)).items():
-            if name.startswith("_"):
+            if name.startswith("_") or name in class_vars:
                 continue
             if isinstance(default, (list, dict, set)) and not callable(default):
                 setattr(self, name, copy.deepcopy(default))
@@ -43,8 +47,9 @@ class _FakeChatModel:
         return clone
 
     async def ainvoke(self, messages, **kwargs):
-        result = self._generate(messages)
-        return result.generations[0].message
+        return self._generate(messages)
+
+
 class Model(_FakeChatModel):
     fail: bool = False
     request_tool: bool = False
@@ -63,7 +68,7 @@ class Model(_FakeChatModel):
             message = AIMessage(content="", tool_calls=[{"id": "c1", "name": "action", "args": {"value": "x"}}])
         else:
             message = AIMessage(content="done")
-        return ChatResult(generations=[ChatGeneration(message=message)])
+        return message
 
 
 class Input(BaseModel):
@@ -317,7 +322,7 @@ async def test_request_deadline_cancels_native_graph_and_emits_aborted_terminal_
         await asyncio.sleep(60)
         raise AssertionError("deadline should cancel the graph invocation")
 
-    monkeypatch.setattr(agent._graph, "ainvoke", slow_graph)
+    monkeypatch.setattr(agent._loop, "ainvoke", slow_graph)  # Phase 5：执行内核是自研 loop
 
     result = await agent.run([{"role": "user", "content": "go"}], context=context(emitted, signal))
 

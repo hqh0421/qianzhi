@@ -2,10 +2,10 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessage
 from pydantic import BaseModel
 
 from app.core.agent.abort import AbortError
+from app.core.agent.engine import AIMessage
 from app.core.agent.graph_runtime import GraphRunResult
 from app.core.agent.postgres_persistence import (
     AgentCapacityExceededError,

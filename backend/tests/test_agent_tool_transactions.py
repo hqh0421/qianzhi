@@ -5,14 +5,9 @@ import json
 from contextlib import asynccontextmanager
 
 import pytest
-
-pytest.importorskip("langchain", reason="Install the agent runtime dependencies to run native adapter tests")
-
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel
 
-from app.core.agent.engine import InMemoryCheckpointStore
+from app.core.agent.engine import AIMessage, InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.harness import create_native_agent
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
@@ -27,9 +22,18 @@ class _FakeChatModel:
 
     def __init__(self, **kwargs):
         import copy
+        import typing
 
+        # ClassVar 注解的类属性是跨用例共享的记录面（如 bind_tools 的 observed），
+        # 不按实例深拷贝——对齐 pydantic 时代 ClassVar 不进实例字段的语义。
+        class_vars = {
+            name
+            for klass in type(self).__mro__
+            for name, hint in (getattr(klass, "__annotations__", None) or {}).items()
+            if (isinstance(hint, str) and "ClassVar" in hint) or typing.get_origin(hint) is typing.ClassVar
+        }
         for name, default in vars(type(self)).items():
-            if name.startswith("_"):
+            if name.startswith("_") or name in class_vars:
                 continue
             if isinstance(default, (list, dict, set)) and not callable(default):
                 setattr(self, name, copy.deepcopy(default))
@@ -45,8 +49,9 @@ class _FakeChatModel:
         return clone
 
     async def ainvoke(self, messages, **kwargs):
-        result = self._generate(messages)
-        return result.generations[0].message
+        return self._generate(messages)
+
+
 class Model(_FakeChatModel):
     @property
     def _llm_type(self):
@@ -62,7 +67,7 @@ class Model(_FakeChatModel):
             answer = AIMessage(content="", tool_calls=[{
                 "id": "call-1", "name": "tx_effect", "args": {"value": "one"},
             }])
-        return ChatResult(generations=[ChatGeneration(message=answer)])
+        return answer
 
 
 class Input(BaseModel):

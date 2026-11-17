@@ -14,20 +14,17 @@
 
 import asyncio
 
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
-from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import BaseModel, ConfigDict
 
 from app.core.agent.dynamic_tools.registry_provider import create_static_agent_tool_registry
+from app.core.agent.engine import AIMessage, ChatModelBase, InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.harness import create_native_agent
 from app.core.agent.harness.backends import EnvironmentQuota, PlatformEnvironmentBackend
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 
 
-class DemoModel(BaseChatModel):
+class DemoModel(ChatModelBase):
     @property
     def _llm_type(self):
         return "offline-environment-example"
@@ -35,7 +32,7 @@ class DemoModel(BaseChatModel):
     def bind_tools(self, tools, **kwargs):
         return self
 
-    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+    async def ainvoke(self, messages, stop=None, run_manager=None, **kwargs):
         if any(message.type == "tool" for message in messages):
             answer = AIMessage(content="已通过环境后端完成代码执行；结果见工具 Observation。")
         else:
@@ -48,7 +45,7 @@ class DemoModel(BaseChatModel):
                 },
                 "id": "code-call-1",
             }])
-        return ChatResult(generations=[ChatGeneration(message=answer)])
+        return answer
 
 
 class TextInput(BaseModel):
@@ -90,7 +87,7 @@ async def main():
         AgentDefinition(name="environment-demo", tools=tuple(names)),
         model=DemoModel(),
         tools=tools,
-        checkpointer=InMemorySaver(),
+        checkpointer=InMemoryCheckpointStore(),
         revision="environment-demo-v1",
     )
     context = AgentExecutionContext(workspace_id="demo", conversation_id="environment-demo", actor_user_id="demo-user")

@@ -1,13 +1,9 @@
 import asyncio
 
 import pytest
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel, ConfigDict
 
-pytest.importorskip("langchain", reason="Install the agent runtime dependencies to run native adapter tests")
-
-from app.core.agent.engine import InMemoryCheckpointStore
+from app.core.agent.engine import AIMessage, InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.host_tools import adapt_tool
 from app.core.agent.harness import create_native_agent
@@ -24,9 +20,18 @@ class _FakeChatModel:
 
     def __init__(self, **kwargs):
         import copy
+        import typing
 
+        # ClassVar 注解的类属性是跨用例共享的记录面（如 bind_tools 的 observed），
+        # 不按实例深拷贝——对齐 pydantic 时代 ClassVar 不进实例字段的语义。
+        class_vars = {
+            name
+            for klass in type(self).__mro__
+            for name, hint in (getattr(klass, "__annotations__", None) or {}).items()
+            if (isinstance(hint, str) and "ClassVar" in hint) or typing.get_origin(hint) is typing.ClassVar
+        }
         for name, default in vars(type(self)).items():
-            if name.startswith("_"):
+            if name.startswith("_") or name in class_vars:
                 continue
             if isinstance(default, (list, dict, set)) and not callable(default):
                 setattr(self, name, copy.deepcopy(default))
@@ -42,8 +47,9 @@ class _FakeChatModel:
         return clone
 
     async def ainvoke(self, messages, **kwargs):
-        result = self._generate(messages)
-        return result.generations[0].message
+        return self._generate(messages)
+
+
 class DynamicInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -122,7 +128,7 @@ def test_native_graph_executes_tool_with_dynamic_schema_and_injected_call_id() -
                     content="",
                     tool_calls=[{"id": "call-dynamic", "name": "dynamic_search", "args": {"query": "qianzhi"}}],
                 )
-            return ChatResult(generations=[ChatGeneration(message=answer)])
+            return answer
 
     async def execute(payload, session):
         executions.append(payload)
@@ -172,7 +178,7 @@ def test_dynamic_schema_change_updates_checkpoint_binding() -> None:
             return self
 
         def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="done"))])
+            return AIMessage(content="done")
 
     base = {
         "type": "object",

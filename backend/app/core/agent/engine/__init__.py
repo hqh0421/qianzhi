@@ -1,4 +1,4 @@
-"""Agent 内核边界层：全仓库唯一允许 import LangGraph / LangChain 的地方。
+"""Agent 内核（Phase 1b/2/4/5 已收口）：零上游依赖的自研执行内核。
 
 为什么要有这一层
 ----------------
@@ -7,20 +7,18 @@ LangGraph：图的调度、checkpoint、interrupt/resume、middleware 钩子都�
 上游的版本节奏、序列化格式、恢复语义一旦变动，我们的运行时行为就跟着变；而这些
 恰恰是平台最不该交出去的三件事（前缀缓存字节序、副作用幂等、审批挂起语义）。
 
-目标不是「换一个框架」，而是把内核收回来自己实现。所以这里的每个模块都按
-**未来要重写的那一块**切分，而不是按上游的包结构切分：
+目标不是「换一个框架」，而是把内核收回来自己实现。每个模块的落地状态
+（2026-11-17 全部完成，上游依赖已随 18/FR-1 从 pyproject 摘除）：
 
 * ``wire`` —— 报文序列化。**已自研**，由金标准测试锁定字节。
 * ``hooks`` —— 规范钩子协议（报文视图 + 补丁）。**已自研**，零上游依赖。
 * ``middleware`` —— 循环内中间件协议（请求窄化、after_model、状态改写）。**已自研**。
 * ``tools`` —— 宿主工具对象与调用约定。**已自研**。
-* ``loop`` —— 执行循环。**已自研**：控制流、钩子顺序、工具派发、状态回写都是
-  我们的；仍借上游做图调度，因为 checkpoint 与 interrupt 还没收回。
-* ``messages`` —— 消息类型。仍用上游，**且必须在 Phase 2 之后**才能换：上游
-  checkpointer 用 msgpack + 类型白名单序列化消息，先换类型等于同时接管序列化。
-* ``model`` —— 模型基类。仍用上游，Phase 1b。
-* ``checkpoint`` —— 快照存储。仍用上游，Phase 2。
-* ``suspend`` —— 挂起与恢复。仍用上游，Phase 4。
+* ``loop`` —— 执行循环。**已自研**：控制流、钩子顺序、工具派发、状态回写。
+* ``messages`` —— 消息类型。**已自研**（Phase 1b）：自有 dataclass + 自有快照序列化。
+* ``model`` —— 模型基类。**已自研**（Phase 1b）：``ChatModelBase`` 最小契约。
+* ``checkpoint`` —— 快照存储。**已自研**（Phase 2）：自有表 ``agent_graph_snapshots``。
+* ``suspend`` —— 挂起与恢复。**已自研**（Phase 4）：``SuspendApproval`` + 决策重放。
 
 一条实测结论与最初设想不同：**消息类型不能先于执行循环换掉**，而执行循环又不能
 先于 checkpoint 换掉。真实依赖链是 ``message types ← checkpoint ← loop「完全独立」``。
@@ -28,8 +26,9 @@ LangGraph：图的调度、checkpoint、interrupt/resume、middleware 钩子都�
 
 纪律
 ----
-1. ``app/`` 下除本包外**禁止**直接 import ``langchain*`` / ``langgraph*``，
-   由 ``tests/test_agent_engine_boundary.py`` 静态扫描守住。
+1. 全仓（``app/`` + ``tests/`` + ``examples/``）**禁止** import ``langchain*`` /
+   ``langgraph*``——上游依赖已整体摘除，由 ``tests/test_agent_engine_boundary.py``
+   静态扫描守住（``backend/evals/upstream_alignment`` 差分环境显式豁免）。
 2. 本包对外暴露的是**我们自己的词汇**：``LoopRequest`` / ``Middleware`` /
    ``ToolScope`` / ``ModelOutcome`` / ``build_agent_loop``。上游概念（``ModelRequest``、
    ``Command``、``ToolRuntime``、``AgentMiddleware``）不得出现在本包之外。
@@ -45,11 +44,6 @@ from app.core.agent.engine.hooks import (
     apply_patch,
 )
 from app.core.agent.engine.loop import AgentLoop, LoopState, build_agent_loop
-from app.core.agent.engine.suspend import (
-    SuspendApproval,
-    reset_execution_context,
-    set_execution_context,
-)
 from app.core.agent.engine.messages import (
     AIMessage,
     BaseMessage,
@@ -70,7 +64,13 @@ from app.core.agent.engine.middleware import (
     collect_tools,
 )
 from app.core.agent.engine.model import ChatModelBase
-from app.core.agent.engine.suspend import execution_identity, request_approval
+from app.core.agent.engine.suspend import (
+    SuspendApproval,
+    execution_identity,
+    request_approval,
+    reset_execution_context,
+    set_execution_context,
+)
 from app.core.agent.engine.tools import HostTool
 
 __all__ = [

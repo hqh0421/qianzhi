@@ -1,6 +1,8 @@
 # LangChain / LangGraph 原生高码适配
 
 > 2026-09-10｜状态：Native 已成为 V2 `workspace_agent` 默认 Runtime；平台 ModelConfig/provider、持久事件、子智能体与强制 Plan-and-Execute 契约已接入，Legacy 仅作显式部署回滚。
+>
+> **⚠️ 已过时（2026-11-17，18/FR-1）**：本文描述的「`create_native_agent()` 直接使用 LangChain `create_agent()` 与 LangGraph 编译图」形态已随内核零上游收口（Phase 1b/2/4/5，commit `86d3b3f3`）失效——执行循环、消息、模型契约、checkpoint、挂起恢复均已自研（`app/core/agent/engine/`，见[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)）。本文保留作历史形态参考，待按新内核重写（模块 18 FR-1 后置子项）。
 
 `create_native_agent()` 直接使用 LangChain `create_agent()` 与 LangGraph 编译图，避免重新实现 wrap、图状态和检查点历史。现有 `create_agent()` 继续提供平台当前行为；两者的结果及恢复协议目前不同，不能当作无缝替换。迁移目标仍是统一执行路径，先守住工具所有权、身份、审批与状态迁移边界。
 

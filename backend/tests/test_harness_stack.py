@@ -6,11 +6,17 @@ import asyncio
 import json
 
 import pytest
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel
 
-from app.core.agent.engine import HookPatch, InMemoryCheckpointStore, LoopRequest, ModelCall, apply_hooks, apply_patch
+from app.core.agent.engine import (
+    AIMessage,
+    HookPatch,
+    InMemoryCheckpointStore,
+    LoopRequest,
+    ModelCall,
+    apply_hooks,
+    apply_patch,
+)
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.framework.deferred_tools import DeferredToolMiddleware
 from app.core.agent.framework.required_plan import RequiredPlanMiddleware
@@ -108,6 +114,7 @@ def test_stack_orders_layers_regardless_of_input_order():
     # 上下文层在后。钩子与中间件交错输出，顺序就是真实执行顺序。
     assert describe_stack(stack) == [
         "hook:patch_tool_calls",
+        # describe_stack 是人读口径（Phase 5 起纯字符串），中间件项输出类名。
         "DeferredToolMiddleware",
         "hook:context",
     ]
@@ -216,9 +223,18 @@ class _FakeChatModel:
 
     def __init__(self, **kwargs):
         import copy
+        import typing
 
+        # ClassVar 注解的类属性是跨用例共享的记录面（如 bind_tools 的 observed），
+        # 不按实例深拷贝——对齐 pydantic 时代 ClassVar 不进实例字段的语义。
+        class_vars = {
+            name
+            for klass in type(self).__mro__
+            for name, hint in (getattr(klass, "__annotations__", None) or {}).items()
+            if (isinstance(hint, str) and "ClassVar" in hint) or typing.get_origin(hint) is typing.ClassVar
+        }
         for name, default in vars(type(self)).items():
-            if name.startswith("_"):
+            if name.startswith("_") or name in class_vars:
                 continue
             if isinstance(default, (list, dict, set)) and not callable(default):
                 setattr(self, name, copy.deepcopy(default))
@@ -234,8 +250,7 @@ class _FakeChatModel:
         return clone
 
     async def ainvoke(self, messages, **kwargs):
-        result = self._generate(messages)
-        return result.generations[0].message
+        return self._generate(messages)
 class Query(BaseModel):
     query: str
 
@@ -257,18 +272,10 @@ class RecordingModel(_FakeChatModel):
         self.seen.append(list(messages))
         done = sum(1 for message in messages if message.type == "tool")
         if done >= self.rounds:
-            return ChatResult(generations=[ChatGeneration(message=AIMessage(content="done"))])
-        return ChatResult(
-            generations=[
-                ChatGeneration(
-                    message=AIMessage(
-                        content="",
-                        tool_calls=[
-                            {"id": f"c{done + 1}", "name": "web_search", "args": {"query": "x"}}
-                        ],
-                    )
-                )
-            ]
+            return AIMessage(content="done")
+        return AIMessage(
+            content="",
+            tool_calls=[{"id": f"c{done + 1}", "name": "web_search", "args": {"query": "x"}}],
         )
 
 

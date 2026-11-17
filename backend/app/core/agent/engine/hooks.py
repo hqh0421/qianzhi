@@ -144,11 +144,17 @@ class HarnessHook(Protocol):
 def replace_content(message: Any, text: str) -> Any:
     """只换 content，消息其余字段（含计费元数据）原样保留。
 
-    不能用「重建消息」实现：上游消息类在构造时会丢掉 ``usage_metadata``，
-    而这个字段正是一轮对话里唯一能算出缓存命中率的来源。
+    不能用「重建消息」实现：消息构造若丢字段，``usage_metadata``（一轮对话里
+    唯一能算出缓存命中率的来源）就没了。两条支持面：自有消息 dataclass 走
+    ``dataclasses.replace``（Phase 1b 后的主路径）；仍带 pydantic ``model_copy``
+    的对象（历史数据/外部桩）走原通道。
     """
+    import dataclasses
+
     if isinstance(message, dict):
         return {**message, "content": text}
+    if dataclasses.is_dataclass(message) and not isinstance(message, type):
+        return dataclasses.replace(message, content=text)
     if hasattr(message, "model_copy"):
         return message.model_copy(update={"content": text})
     raise TypeError(f"Cannot replace content on {type(message).__name__}")
