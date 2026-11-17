@@ -30,7 +30,7 @@
 #
 # 注意：v2 相比 edu 多 rpa-worker、steel-browser 两个服务，不在本脚本更新范围内；
 # 如需同步更新，参照第 2/3 步追加对应服务名。
-# 版本号规则见 omc/references/release-versioning.md；实际映射登记在
+# 版本号规则见 omc 套件的 release-versioning.md（仓库外, 用户技能目录）；实际映射登记在
 # doc/product/00-版本与需求映射.md（发版后必须追加一行）。
 
 set -euo pipefail
