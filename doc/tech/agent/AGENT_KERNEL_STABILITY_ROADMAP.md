@@ -1,0 +1,127 @@
+# Agent 内核稳定性与开源引入路线（技术主文件）
+
+> 文档版本 v1.0｜对应产品需求：[模块 18 · Agent 内核稳定性与开源对齐](../../prd/v2/18-agent-runtime-stability.md)｜更新时间：2026-11-17｜状态：生效，随 FR 推进追加记录（只追加，不改写结论）
+
+本文承接模块 18 的实现路径与开源引入决策。产品口径（做什么、如何验收、边界）以 PRD 为准，本文只回答"怎么做、从哪拿"。
+
+## 0. 原则
+
+1. **引入顺序**：整件使用开源工具 > 移植成熟做法（pattern）> 最小 vendoring（保留出处与许可证声明）。网络注入、压测、观测这类设施能力一律外购，禁止自研轮子；循环、快照、审批这类内核语义一律自有。
+2. **证据先于宣称**：每个 FR 的完成以可复现产物为准（报告文件、运行 ID、脚本入库），登记到[版本映射表](../../product/00-版本与需求映射.md)。
+
+## 1. 现状快照（2026-11-17，零上游形态落地 <24h）
+
+| 面 | 状态 |
+| :--- | :--- |
+| `backend/app/` 生产代码 | langchain/langgraph 零 import（AST 口径），线性 while 循环 + 自有快照表 |
+| `backend/pyproject.toml:26-29` | 仍声明 `langchain==1.3.18`、`langgraph==1.2.11`、`langgraph-checkpoint-postgres==3.1.2`，注释过期 |
+| `backend/tests/test_agent_engine_boundary.py` | 实测 5 passed / 2 failed：反向断言"engine 必须承载上游"已失效；引用已删符号 `GraphCommand` |
+| `backend/examples/`、部分 tests | 仍 import `langchain_core` / `langgraph.checkpoint.memory`；`test_agent_tool_transactions.py` 有 `importorskip("langchain")` |
+| `backend/evals/upstream_alignment/` | 差分环境健在（独立 uv.lock，与生产解耦），但 `latest-report.json` generated_at=2026-09-03，未在新内核上重跑 |
+| 生产里程 | v2.7/v2.7.1 未 push、未部署、零存量会话；工作台 native-only 无回退 |
+
+## 2. FR → 实现路径
+
+### FR-1 零上游边界收口（v2.7 前置）
+
+改动清单（预计半天工作量，纯收口）：
+
+1. `test_agent_engine_boundary.py`：守卫**反转**——`test_engine_is_the_only_place_that_knows_upstream_names` 改为"全仓生产代码 + 测试收集路径零上游 import"断言（`evals/upstream_alignment` 目录显式豁免，它是差分基线环境）；删除/重写 `GraphCommand` 契约测试为 `SuspendApproval` 语义。
+2. `pyproject.toml`：摘三件上游依赖；重跑 `uv lock`，**检查传递依赖**（若有第三方库间接拉入 langchain，须在 lock 层确认并登记）。同步修正 26-29 行区域的过期注释。
+3. `examples/graph_harness.py`、`examples/platform_environment.py`：改写为纯自研 API 示例或删除（保留价值低则删，注明去向）。
+4. `test_agent_tool_transactions.py`：去掉 `importorskip("langchain")`，改自研符号。
+5. `ci-gate.sh` 增加一条镜像依赖闭包断言：**注意镜像内 uv venv 无 pip**，用 `uv pip list` 或 lockfile 核对，不要用 `pip list`（既往踩坑）。
+6. 文档尾巴：`LANGGRAPH_DECOUPLING.md` 头部 Phase 状态同步；`NATIVE_GRAPH_RUNTIME.md`、`POSTGRES_PERSISTENCE.md` 重写列入本 FR 后置子项（不阻塞依赖摘除合入）。
+
+验收：全量套件 HEAD 全绿 + ci-gate 通过 + 依赖闭包无上游。
+
+### FR-2 差分基线重跑（v2.7 前置）
+
+1. `backend/evals/upstream_alignment/` 内独立 `uv sync`（环境不变，上游版本固定正是对照价值）。
+2. 重跑全套：8 项行为差分、native_safety 10 组、真实 PG 故障门禁 18 项、capacity-benchmark（2 槽×8 并发×5 轮口径）。
+3. 重生成 `latest-report.json`，确认 generated_at 晚于 FR-1 合入提交。
+4. 验证防漂移机制对新内核生效："已登记缺口被修复时门禁也应失败"。
+5. 新差异如实按 S 级台账登记；旧形态结论（default 5/8、native 7/8、StateBackend 不支持）不迁移引用——新报告是唯一现行事实。
+
+风险预案：若暴露 S1 级行为差异，FR-3/4 顺延，部署门禁拒绝——**不允许"差异已知但先上生产"**。
+
+### FR-3 新内核真实端到端（v2.7 前置）
+
+环境：`build.ps1 -Version <当前>` 重建 + `qianzhi-v27-local` bundle 栈（`--pull never` 绕镜像源坏层；`docker/.env` 的 `APP_IMAGE_TAG` 与镜像 tag 一致——既往灰度踩坑）+ 已注册模型通道（小米 mimo / ModelScope，密钥人工落库）。
+
+四场景脚本化（放 `scripts/` 下成 e2e 用例，可重放）：
+
+| 场景 | 判定点 |
+| :--- | :--- |
+| 多轮常规对话 | 第二轮不再复现"checkpoint 身份必炸"类问题；快照逐步落 `agent_graph_snapshots` |
+| 审批挂起→跨请求恢复 | `agent_pending_approvals` 生命周期；决定后精确恢复不重规划 |
+| 执行中断连→租约交接 | kill 进程后 lease handoff / fencing token 生效，会话不死 |
+| 预算吃穿 | 确定性终止 + skipped 如实标注（`no_change_label` 口径） |
+
+产出：四场景运行 ID/终态/耗时回填映射表。
+
+### FR-4 部署门禁登记（v2.7 前置）
+
+`deploy-v2-remote.sh` 或部署检查清单加三证据位（FR-1 测试绿截图/日志、FR-2 报告路径+日期、FR-3 台账条目链接）；缺位 fail-closed，例外放行须记录拍板人与理由（对齐映射表既有"部署注意"文风）。
+
+### FR-5 故障注入补面（v2.8）
+
+**不自研工具，整件引入**：
+
+- 网络分区/延迟/断连：**toxiproxy**（独立容器，MPL-2.0；不修改其源码，进程边界隔离，无传染问题）。
+- DB 宕机/主从切换：compose `fault-lab` profile——双 postgres 容器流复制 + `docker stop` / promote 演练脚本；断会话继续复用既有 `pg_terminate_backend` 模式。
+- 出口语义对照表：每场景写明预期（拒绝/续跑/降级/reaper 收口），实测不符即缺陷，进台账。
+
+### FR-6 多实例持续负载与 24h 长稳（v2.8）
+
+- 负载器：**Locust**（Apache-2.0）。**注意 k6 为 AGPL-3.0**，公司合规敏感，默认不用（引入须单独过许可评审）。
+- soak 指标 SQL 审计脚本（入库）：卡死会话数、`agent_graph_snapshots` 体积分布、`agent_run_leases`/`agent_pending_approvals` 残留、reaper 触发数。
+- 体积异常增长阈值：首轮 soak 出基线后登记到本节（PRD【待确认】项的落点）。
+- 夜间例行：本地/测试机排程即可，不占生产额度。
+
+### FR-7 提交窗口自动对账恢复（v2.8）
+
+- 做法：**Outbox 模式**（业界标准，无代码来源问题）——`host_tools` 业务事务内同库写 outbox 行，账本完成记录由后台收敛循环搬运；崩溃窗口由对账器扫描 outbox 未收敛行，按 `call_id` + `approval_key` 语义决定"重放既有结果"或"幂等重执行"。
+- 与 LangGraph pending-writes 三元组语义对齐（Phase 2 已实证过），at-least-once 口径不变。
+
+### FR-8 快照版本升级路径（v2.9）
+
+- 借鉴 **LangGraph serializer 版本头 + dsh "相邻版本迁移链"** 两个 pattern（均只取做法不取码）：payload 携带 `schema_version`，读端维护 `{vN→vN+1}` converter 链，拒绝跨代跳迁。
+- 表结构演进继续走 Alembic（public 职责不变）；payload 形态演进走 converter（runtime schema 自管，`setup()` 幂等性保持）。
+- 演练：手工构造 v1 形态快照入库，验证升级读或 fail-closed 拒绝 + 运维动作提示；记录进台账。首个真实 converter 可以在 v2 形态出现时再写，但**机制与演练必须在 v2.9 就位**。
+
+### FR-9 生产观测与灰度口径（v2.9）
+
+- 整件引入 **OpenTelemetry Python SDK**（Apache-2.0），span/事件命名遵循 **GenAI semantic conventions**（不自造 schema）；`agent_event_store` 已有结构化事件，加 OTLP exporter 映射层即可。
+- 灰度观察窗口定义：放量比例、必看指标（错误率/恢复失败/快照膨胀/审批滞留）、回滚触发线（旧镜像 tag 即回滚点，对齐映射表 §4-⑦）。
+
+### FR-10/11 评估项（v3.0，只出结论）
+
+- FR-10：在 checkpoint 写入点旁路**影子事件流**（append-only 表或 jsonl 文件），跑一个迭代周期 + 回放校验器；结论文档回答"fork/审计收益 vs 双写成本"，是否替换恢复源另立需求版本。
+- FR-11：调研 dsh `packages/compaction` 分层策略与 Claude Code auto-compact 触发阈值实践（社区口径 ~0.92，【未验证】以官方文档复核），对照自有 `agent_harness_compaction_ratio=0.8` 出参数结论。
+
+## 3. 开源引入矩阵
+
+| 用途 | 项目/来源 | 许可证 | 使用档位 | 对应 FR | 备注 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 网络故障注入 | DataDog/toxiproxy | MPL-2.0 | 整件使用（独立容器） | FR-5 | 不改其源文件则无 copyleft 传染 |
+| 负载/浸泡测试 | Locust | Apache-2.0 | 整件使用 | FR-6 | k6 为 AGPL-3.0，规避 |
+| DB 主从演练 | 官方 postgres 镜像 + 自写 compose 脚本 | PostgreSQL License | 整件使用 | FR-5 | 脚本薄，不算轮子 |
+| 观测标准与 SDK | OpenTelemetry（含 GenAI semconv） | Apache-2.0 | 整件使用 + 命名遵循 | FR-9 | 替换自造事件 schema 倾向 |
+| 提交窗口恢复 | Outbox pattern（Chris Richardson 模式库） | 概念（CC BY 类） | 模式移植 | FR-7 | 无第三方代码 |
+| 快照序列化版本管理 | LangGraph checkpoint serializer | MIT | 模式移植（版本头+迁移链） | FR-8 | 不 vendoring 代码 |
+| 事件溯源会话日志 | deepseek-ai/deepseek-harness（dsh） | MIT | 模式评估 | FR-10 | developer preview，只借方向 |
+| pending writes 对账语义 | LangGraph | MIT | 已移植（Phase 2 实证） | FR-7 关联 | 保持差分基线对照 |
+| 压缩分层/阈值 | dsh packages/compaction、Claude Code 实践 | MIT/闭源（仅公开口径） | 参数借鉴 | FR-11 | 闭源产品只看公开文档口径 |
+
+**明确不引入**（防范围蔓延）：Cordis 可逆 effect/HMR、可热替换 agent loop、任何把第三方 agent 框架拉回运行时依赖的方案。理由见 PRD §7-2。
+
+## 4. 与既有文档的关系
+
+- [LANGGRAPH_DECOUPLING.md](LANGGRAPH_DECOUPLING.md)：Phase 5 的"依赖侧/守卫侧"欠账即本文件 FR-1，完成后应回写 Phase 5 为完成态。
+- [POSTGRES_PERSISTENCE.md](POSTGRES_PERSISTENCE.md)、NATIVE_GRAPH_RUNTIME.md：描述停留在上游适配层时代，FR-1 合入后重写（子项，不阻塞）。
+- `doc/progress/AGENT_UPSTREAM_ALIGNMENT_PROGRESS.md`：R03/R04/Q02/Q03/R06 缺口编号与本文件 FR-5/6/7/9 对应，进度回写台账。
+
+## 5. 变更记录
+
+- 2026-11-17 建文：对应模块 18 PRD 立项，FR-1~4 定为 v2.7 生产部署前置。

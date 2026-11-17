@@ -59,6 +59,7 @@ V2 PRD 固定使用连续编号。没有独立增量的模块完整继承 V1 基
 | 15 | [AI 影视生产（媒体生成）](15-ai-video-production.md) | 媒体生成模型类型、生成节点、媒体资产、用量配额与媒体质检 | [配置与密钥](../../tech/platform/CONFIGURATION_STRATEGY.md)、[工作流执行引擎](../../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) |
 | 16 | [Agent Harness 自我改进](16-agent-harness-self-improvement.md) | 变体实验、明鉴评测闭环、半自动采纳与回滚、经验沉淀；内置子代理先行 | [提示词工程架构](../../tech/agent/SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md)、[Agent Harness](../../tech/agent/AGENT_HARNESS_ARCHITECTURE.md) |
 | 17 | [常驻任务与事件触发](17-agent-continuous-operation.md) | 定时/Webhook/站内事件触发、有界执行（预算·幂等·熔断）、成本聚合与接管；不引入云电脑 | [Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md)、[生产运行与治理](08-production-governance.md)（技术主文件待建） |
+| 18 | [Agent 内核稳定性与开源对齐](18-agent-runtime-stability.md) | 自研内核生产就绪证据：收口重基线（v2.7 部署前置门禁）、故障注入/长稳/观测、开源引入纪律（整件使用>移植做法>最小 vendor）；不做热插拔 loop、不承诺 exactly-once | [内核稳定性与开源引入路线](../../tech/agent/AGENT_KERNEL_STABILITY_ROADMAP.md) |
 
 ## 5. 版本验收原则
 
