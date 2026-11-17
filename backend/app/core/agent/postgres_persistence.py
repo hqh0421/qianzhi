@@ -100,7 +100,20 @@ class PostgresRunLease:
                 return row["result"]
             raise UncertainToolExecutionError(f"Tool outcome requires reconciliation: {execution_key}")
         # autocommit persists 'started' BEFORE external effects. Exceptions deliberately leave it unresolved.
+        await self.connection.execute(
+            "INSERT INTO agent_tool_outbox (thread_id, execution_key, tool_name, status) "
+            "VALUES (%s, %s, %s, 'pending') ON CONFLICT (thread_id, execution_key) DO NOTHING",
+            (self.thread_id, execution_key, tool_name),
+        )
         result = await operation()
+        # 18/FR-7：effect 已提交、账本未落的窗口由 outbox result 覆盖——effect 一
+        # 提交立即回写 result（先于 check_owned 与账本 completed），此后任意点崩溃
+        # 收敛器都能凭 result 自动对账（无需人工）。
+        await self.connection.execute(
+            "UPDATE agent_tool_outbox SET result = %s, updated_at = now() "
+            "WHERE thread_id = %s AND execution_key = %s",
+            (result, self.thread_id, execution_key),
+        )
         await self.check_owned()
         completed = await self.connection.execute(
             "UPDATE agent_tool_executions SET status = 'completed', result = %s, updated_at = now() "
@@ -109,7 +122,41 @@ class PostgresRunLease:
         )
         if completed.rowcount != 1:
             raise RunLeaseLostError("Tool result rejected because the run fencing token changed")
+        await self.connection.execute(
+            "UPDATE agent_tool_outbox SET status = 'delivered', updated_at = now() "
+            "WHERE thread_id = %s AND execution_key = %s",
+            (self.thread_id, execution_key),
+        )
         return result
+
+    async def auto_reconcilable_outbox(self):
+        """收敛器视图：effect 已知（outbox 有 result）但账本未完成的行。
+
+        result 为空的 pending 行是「效应未知」窗口，不自动收敛（诚实边界：
+        不能凭空断定无效应），仍走人工对账。
+        """
+        await self.check_owned()
+        rows = await (
+            await self.connection.execute(
+                "SELECT o.execution_key, o.tool_name, o.result FROM agent_tool_outbox o "
+                "JOIN agent_tool_executions e ON e.thread_id = o.thread_id "
+                "AND e.execution_key = o.execution_key "
+                "WHERE o.thread_id = %s AND o.status = 'pending' AND o.result IS NOT NULL "
+                "AND e.status = 'started'",
+                (self.thread_id,),
+            )
+        ).fetchall()
+        return [
+            {"execution_key": row["execution_key"], "tool_name": row["tool_name"], "result": row["result"]}
+            for row in rows
+        ]
+
+    async def mark_outbox_delivered(self, execution_key):
+        await self.connection.execute(
+            "UPDATE agent_tool_outbox SET status = 'delivered', updated_at = now() "
+            "WHERE thread_id = %s AND execution_key = %s",
+            (self.thread_id, execution_key),
+        )
 
     async def uncertain_tools(self):
         await self.check_owned()
@@ -224,6 +271,15 @@ class PostgresAgentPersistence:
                         "updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (thread_id, execution_key))",
                     )
                     await connection.execute(
+                        # 18/FR-7 提交窗口 outbox：工具效应已知但账本未落的窗口，
+                        # 收敛器凭 outbox 的 result 自动对账，不再依赖人工提供 evidence。
+                        "CREATE TABLE IF NOT EXISTS agent_tool_outbox ("
+                        "thread_id text NOT NULL, execution_key text NOT NULL, tool_name text NOT NULL, "
+                        "status text NOT NULL CHECK (status IN ('pending','delivered')), "
+                        "result text, created_at timestamptz NOT NULL DEFAULT now(), "
+                        "updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (thread_id, execution_key))",
+                    )
+                    await connection.execute(
                         "CREATE TABLE IF NOT EXISTS agent_tool_reconciliations ("
                         "id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, thread_id text NOT NULL, "
                         "execution_key text NOT NULL, actor text NOT NULL, evidence text NOT NULL, "
@@ -278,6 +334,20 @@ class PostgresAgentPersistence:
             finally:
                 self.checkpointer = None
                 await self.admission_queue.close()
+
+    async def pending_outbox_threads(self) -> list[str]:
+        """收敛器视图：存在「outbox 有 result 且账本 started」行的线程清单。"""
+        async with await self._connect() as connection:
+            rows = await (
+                await connection.execute(
+                    "SELECT DISTINCT o.thread_id FROM agent_tool_outbox o "
+                    "JOIN agent_tool_executions e ON e.thread_id = o.thread_id "
+                    "AND e.execution_key = o.execution_key "
+                    "WHERE o.status = 'pending' AND o.result IS NOT NULL AND e.status = 'started' "
+                    "ORDER BY o.thread_id"
+                )
+            ).fetchall()
+        return [row["thread_id"] for row in rows]
 
     async def _validate_schema(self, connection, store) -> None:
         """Fail startup when the runtime schema is not provisioned."""

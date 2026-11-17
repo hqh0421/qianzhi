@@ -133,6 +133,20 @@ async def main(action, schema, conversation):
                     os._exit(72)
 
                 PostgresRunLease.execute_tool = crash_after_record
+            if os.environ.get("QIANZHI_ALIGNMENT_CRASH_AFTER_OUTBOX") == "1":
+                # 18/FR-7 验收窗口：execute_tool 在「outbox result 回写后、账本
+                # completed 前」恰好再调一次 check_owned——在此插桩 os._exit(75)，
+                # 进程死后收敛器必须凭 outbox result 自动对账（无人工介入）。
+                original_check = PostgresRunLease.check_owned
+                calls = {"n": 0}
+
+                async def crash_on_second_check(*args, **kwargs):
+                    calls["n"] += 1
+                    if calls["n"] >= 2:
+                        os._exit(75)
+                    return await original_check(*args, **kwargs)
+
+                PostgresRunLease.check_owned = crash_on_second_check
             agent = create_native_agent(
                 AgentDefinition(name="postgres-evaluation", tools=(tool_name,), max_steps=10),
                 model=Model(tool=tool_name), tools=[AgentToolDefinition(

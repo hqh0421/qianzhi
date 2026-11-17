@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-17T15:05:08.045015+00:00",
+  "generated_at": "2026-11-17T19:29:30.011222+00:00",
   "cases": [
     {
       "id": "approval_process_restart",
@@ -79,6 +79,10 @@
       "id": "durable_without_factory_no_session",
       "status": "passed",
       "effects": 0
+    },
+    {
+      "id": "outbox_auto_reconcile_no_human",
+      "status": "passed"
     }
   ],
   "database": "qianzhi_alignment",
@@ -88,11 +92,11 @@
     "langgraph": null
   },
   "source_sha256": {
-    "app/core/agent/postgres_persistence.py": "29bd6d7f590793439c2363e299e86cf0ae4d5c64ebd9aca72b68867125e4ee10",
-    "app/core/agent/graph_runtime.py": "319a906cdb53cb7af59eb916e6179be3643731081a8f3f0c224171367cf2a296",
-    "app/core/agent/framework/host_tools.py": "f09d6b6227a6c524331b6be91c3f9bf8a6fd0827d0573f7495f4e6c3c1cdd18c",
+    "app/core/agent/postgres_persistence.py": "c33813a87d7b045eeefcf0f3fdad16aec1e161f53a543d6737d407123c71e345",
+    "app/core/agent/graph_runtime.py": "eeb8ecf08e63561853dbeb769e7bf64abb3aebf17ff9be3e33cac430cf1e97a7",
+    "app/core/agent/framework/host_tools.py": "251448401f049b49910828de49520e714a6292866edf37a69654c641e0c2cb0c",
     "app/core/agent/postgres_admission_queue.py": "3e701de5a6b9196e4e624b34c5bfab4f40d2159269cdb3137386982bce43d733",
-    "evals/upstream_alignment/postgres_worker.py": "bf52e627b26e72531769c3b36188378fc0a1f6dbbe174686e52c4e92d6bd73ed"
+    "evals/upstream_alignment/postgres_worker.py": "97c22c9129534eaf197ea68340f65514a2c73c2d20a54d7499b7cad172d77fc3"
   },
   "server_version": "16.15 (Debian 16.15-1.pgdg12+2)",
   "test_schema_removed": true

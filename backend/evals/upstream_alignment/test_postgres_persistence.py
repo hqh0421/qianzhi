@@ -134,7 +134,7 @@ def worker(database, action, conversation, expected=0, extra=None):
                                timeout=35)
     allowed = expected if isinstance(expected, tuple) else (expected,)
     assert completed.returncode in allowed, (completed.stdout[-2500:], completed.stderr[-2500:])
-    if expected in (71, 72, 73, 74):
+    if expected in (71, 72, 73, 74, 75):
         return None
     return json.loads(completed.stdout.strip().splitlines()[-1])
 
@@ -548,3 +548,63 @@ def test_durable_run_without_factory_never_borrows_a_session(database):
     assert complete["status"] == "succeeded" and complete["uncertain"] == 0
     assert effect_count(database, "platform-nofactory") == 0
     database["report"]["cases"].append({"id": "durable_without_factory_no_session", "status": "passed", "effects": 0})
+
+
+def _thread_id() -> str:
+    """按 GraphRuntime._config 口径重算 worker 的 thread_id（workspace/conversation/actor 与 worker ctx 一致）。"""
+    from app.core.agent.framework.host_tools import digest
+
+    return digest(
+        [
+            "qianzhi-native-runtime-v1",
+            "postgres-evaluation",
+            "alignment",
+            "outbox-window",
+            "owner",
+        ]
+    )
+
+
+def test_outbox_auto_reconciles_after_crash_without_human(database):
+    """18/FR-7：effect 已提交、账本未落的窗口由 outbox result 自动对账，无人工介入。
+
+    崩溃窗口：outbox result 已回写、账本 completed 前（worker exit 75）。恢复时
+    只调收敛器 reconcile_pending_outbox（不提供任何人工 evidence），断言：
+    效果已记一次、账本 completed、outbox delivered、后续 recover 直接 succeeded。
+    """
+    worker(database, "platform_start", "outbox-window")
+    # effect 已提交（业务事务独立于账本），账本停在 started、outbox 带 result。
+    worker(database, "platform_recover", "outbox-window", expected=75,
+           extra={"QIANZHI_ALIGNMENT_CRASH_AFTER_OUTBOX": "1"})
+    assert effect_count(database, "outbox-window") == 1
+
+    async def reconcile():
+        from app.core.agent.postgres_persistence import PostgresAgentPersistence
+        from app.services.outbox_reconcile_service import reconcile_pending_outbox
+
+        async with PostgresAgentPersistence(
+            database["dsn"], schema=database["schema"],
+            max_concurrent_runs=8, capacity_wait_seconds=2,
+        ).open() as persistence:
+            counters = await reconcile_pending_outbox(persistence)
+        return counters
+
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop if os.name == "nt" else None) as runner:
+        counters = runner.run(reconcile())
+    # 收敛器按线程全量处理（共享 schema 下其他测试遗留的可收敛行同样会被正确
+    # 收敛——这正是生产行为），因此只断言本线程行被收敛且副作用不重复。
+    assert counters["reconciled"] >= 1, counters
+    import psycopg as _psycopg
+    with _psycopg.connect(database["dsn"], options=f"-c search_path={database['schema']},pg_catalog") as _c:
+        _row = _c.execute(
+            "SELECT o.status FROM agent_tool_outbox o WHERE o.thread_id = %s",
+            (_thread_id(),),
+        ).fetchone()
+        # psycopg 默认连接返回 tuple 行，取列位 0。
+        _status = _row[0] if _row is not None else None
+    assert _status == "delivered", (_status, _row)
+    assert effect_count(database, "outbox-window") == 1, "自动对账不得重复副作用"
+    # 收敛后无 uncertain，恢复正常执行路径。
+    complete = worker(database, "platform_recover", "outbox-window")
+    assert complete["status"] == "succeeded" and complete["uncertain"] == 0
+    database["report"]["cases"].append({"id": "outbox_auto_reconcile_no_human", "status": "passed"})
