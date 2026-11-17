@@ -130,3 +130,4 @@
 - 2026-11-18 FR-7 落地：agent_tool_outbox 表 + execute_tool 在 effect 提交后立即回写 result + outbox_reconcile_service lifecycle 收敛器（result 形态校验，效应未知窗口保持人工）——真实 PG 门禁新增 exit 75 精确窗口用例，崩溃后无人工自动对账、效果恰记一次（19/19 绿）。
 - 2026-11-18 FR-8 落地：快照版本迁移链（_upgrade_payload 懒升级 + SNAPSHOT_VERSION_CONVERTERS 登记 + 断号/越版 fail-closed 带运维动作），演练 5 项（v1→v2 样本升版读 / 断号拒 / 越版拒 / 写路径恒新版本 / store 端到端）全过；首个真实 converter 待 v3 形态出现时登记。
 - 2026-11-18 FR-9 落地：opentelemetry api+sdk+semconv 依赖入列；app/core/agent/observability.py 集中映射层（内核事件→GenAI spans，属性遵循 semantic-conventions-genai Development 口径），HostInvocation.emit 挂镜像点，settings.otel_enabled 默认关零开销；验收 3 项（关闭零 span / 开启命名断言 / 异常吞掉不打断内核）。OTLP exporter 与灰度窗口留 v2.9 生产灰度阶段接线。
+- 2026-11-18 模块 19 立项（需求版本 v2.2，PRD 新建）：FR-1 审批恢复完成引导（实测缺陷驱动，loop 瞬态标记 + RequiredPlanMiddleware 注入）、FR-2 压缩口径对照结论文档（核心四条达标，参数不动）、FR-3 通道韧性测试证据 15 项（分类矩阵/Retry-After/退避上限/402 快失败）。

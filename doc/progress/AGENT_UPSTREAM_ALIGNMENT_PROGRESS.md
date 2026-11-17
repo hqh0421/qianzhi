@@ -373,3 +373,11 @@
 ```powershell
 .venv/Scripts/python.exe -m pytest evals/upstream_alignment/test_postgres_persistence.py evals/upstream_alignment/test_alignment.py evals/upstream_alignment/test_native.py tests/test_agent_graph_adapter.py tests/test_agent_tool_transactions.py tests/test_agent_lifecycle_reliability.py tests/test_agent_three_layer.py tests/test_agent_harness.py tests/test_harness_platform_backend.py tests/test_harness_sandbox_isolation.py tests/test_agent_approval_resume.py tests/test_plan_runtime.py tests/test_agent_runtime_state_scope.py tests/test_agent_v1_guardrails.py tests/test_super_agent_tool_policy.py tests/test_subagent_execution_strategy.py tests/test_workspace_agent_run_service.py tests/test_agent_model_policy.py tests/test_agent_node_definition_execution.py tests/test_tool_discovery.py tests/test_workspace_agent_approval_persistence.py tests/test_workspace_agent_tool_registry.py tests/test_agent_acceptance.py tests/test_builtin_agent_catalog.py tests/test_workspace_agent_routing.py -q -p no:cacheprovider
 ```
+
+## 2026-11-18 模块 18 FR-5~9 + 模块 19 落地小结（缺口回写）
+
+- R03（DB 整体宕机/主从切换/网络分区）：**已补面**——toxiproxy fault-lab + pg_drill 九场景实测，出口语义对照表 [FAULT_INJECTION_EXIT_SEMANTICS.md](../tech/agent/FAULT_INJECTION_EXIT_SEMANTICS.md)。
+- Q02/Q03（多实例持续负载与 24h 长稳）：基础设施（Locust 选型、SQL 审计口径）随 FR-6 排期 v2.8 后段；本轮以 FR-5 演练 + FR-3 真实 e2e 前移部分证据。
+- R04（提交窗口 exactly-once 不承诺）：FR-7 outbox 自动对账落地——「effect 结果已知」窗口升级为无人工自动收敛，「效应未知」窗口保持人工（at-least-once 口径不变）。
+- R06（OTel 生产流量门禁）：FR-9 映射层落地（otel_enabled 默认关），OTLP exporter 与灰度窗口随 v2.9 生产灰度接线。
+- 需求版本 v2.2（模块 19 立项）：恢复引导（FR-1 实测缺陷驱动）、压缩口径对照（结论：核心四条达标）、通道韧性（证据补齐 15 项）。
