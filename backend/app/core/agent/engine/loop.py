@@ -71,6 +71,7 @@ class AgentLoop:
         hooks: Sequence[HarnessHook] = (),
         state_schema: type | None = None,  # 兼容旧签名；自有调度无通道声明，忽略
         checkpointer: Any,
+        execution_mode: str | None = None,
     ) -> None:
         if checkpointer is None:
             raise ValueError("AgentLoop requires a checkpointer (own snapshot store)")
@@ -87,6 +88,9 @@ class AgentLoop:
         self.middleware = tuple(middleware)
         self.hooks = tuple(hooks)
         self.checkpointer = checkpointer
+        # 挂起时随快照落库：审批恢复方以此重建同款 definition（binding 含
+        # execution_mode；恢复消息的 prompt 路由可能与挂起时不同）。
+        self.execution_mode = execution_mode
         self._handler = build_model_chain(self.middleware, self._call_provider)
 
     # -------------------------------------------------------------- 模型一步
@@ -270,6 +274,8 @@ class AgentLoop:
                 state["qianzhi_step"] = step
                 suspended = state.pop("__suspend_payloads__", None)
                 if suspended:
+                    if self.execution_mode:
+                        state["qianzhi_execution_mode"] = self.execution_mode
                     for payload in suspended:
                         await store.save_pending_approval(thread_id, payload)
                     await store.save_snapshot(thread_id, state, next_step="tools", step=step)
@@ -343,6 +349,7 @@ def build_agent_loop(
     hooks=(),
     state_schema: type | None = None,
     checkpointer,
+    execution_mode: str | None = None,
 ) -> AgentLoop:
     """装配一次可执行的 Agent 循环。
 
@@ -358,6 +365,7 @@ def build_agent_loop(
         hooks=hooks,
         state_schema=state_schema,
         checkpointer=checkpointer,
+        execution_mode=execution_mode,
     )
 
 

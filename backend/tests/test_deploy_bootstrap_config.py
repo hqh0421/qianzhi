@@ -39,7 +39,12 @@ def test_bundle_compose_uses_alembic_as_only_schema_source() -> None:
     active = _without_comments(compose)
     assert "legacy_init.sql" not in active
     assert "migrations:" in active
-    assert 'command: ["python", "-m", "alembic", "upgrade", "head"]' in active
+    # Phase 5 后迁移服务两步串行：Alembic（public schema）+ 运行时 schema provision
+    # （agent_graph_snapshots 等自有表，API 启动只校验不自建）。
+    assert (
+        'command: ["sh", "-c", "python -m alembic upgrade head && '
+        'python -m app.core.agent.runtime_provision"]' in active
+    )
     assert active.count("condition: service_completed_successfully") == 2
 
     # app.config.Settings 在 APP_ENV=production 下校验这些必填项，

@@ -110,3 +110,4 @@ ui/
 
 # 场景包技能 zip 构建产物（用 skills/ 源目录打包，不入库）
 agent-scenarios/ai-director/*.zip
+.zcode/

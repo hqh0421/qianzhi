@@ -59,6 +59,39 @@ def _budget_exhausted_response(model: str) -> AgentRuntimeRunResponse:
     )
 
 
+async def _restore_suspended_execution_mode(
+    *,
+    workspace_id: str | None,
+    conversation_id: str | None,
+    actor_user_id: str | None,
+) -> str | None:
+    """从挂起表读回挂起时的 execution_mode（thread_id 口径与 GraphRuntime._config 一致）。"""
+    if not (workspace_id and conversation_id and actor_user_id):
+        return None
+    from app.core.agent.framework.host_tools import digest
+
+    thread_id = digest(
+        [
+            "qianzhi-native-runtime-v1",
+            "workspace_supervisor",
+            workspace_id,
+            conversation_id,
+            actor_user_id,
+        ]
+    )
+    store = getattr(agent_native_runtime_resources.persistence, "checkpointer", None)
+    if store is None:
+        return None
+    try:
+        stored = await store.load_latest(thread_id)
+    except Exception:  # noqa: BLE001 —— 快照读失败回落 prompt 推导，不让恢复直接崩
+        return None
+    # 读快照而非挂起 payload：挂起可能发生在子代理里，payload 携带的是子代理
+    # 的 mode；supervisor 自己挂起时的 mode 由 loop 写在本线程快照里。
+    mode = ((stored.state if stored else {}) or {}).get("qianzhi_execution_mode")
+    return str(mode) if mode else None
+
+
 async def run_native_workspace_agent(
     *,
     workspace_id: str | None,
@@ -84,6 +117,22 @@ async def run_native_workspace_agent(
         raise PermissionError("Native workspace Agent requires workspace, conversation and actor")
     if model_config is None:
         raise ValueError("Native workspace Agent requires an explicit model configuration")
+    # 审批恢复：整轮装配必须与挂起时同款（binding 含 execution_mode，恢复消息的
+    # prompt 路由可能与挂起时不同——短句路由回 react）。恢复决策必须在
+    # planning_tool_names / upfront_names / stack 计算之前落定，否则 definition
+    # 的工具清单与 RequiredPlanMiddleware 的挂载会各说各话（工具三源校验 400）。
+    if approval_id:
+        restored_mode = await _restore_suspended_execution_mode(
+            workspace_id=workspace_id,
+            conversation_id=conversation_id,
+            actor_user_id=actor_user_id,
+        )
+        if restored_mode is not None:
+            logger.info(
+                "Approval resume restores suspended execution mode: conversation=%s mode=%s",
+                conversation_id, restored_mode,
+            )
+            execution_strategy = restored_mode
     supported_modes = [
         mode.strip() for mode in settings.agent_native_approval_modes.split(",") if mode.strip()
     ] or ["risk_only"]

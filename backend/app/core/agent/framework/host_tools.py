@@ -174,6 +174,10 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
                     "arguments": arguments,
                     "call_id": qianzhi_call_id,
                     "approval_key": key,
+                    # 记录挂起时的执行策略：审批恢复必须用同款 definition 重建运行
+                    # （binding 含 execution_mode；恢复消息的 prompt 路由可能与挂起
+                    # 时不同，不恢复就会撞 "host revision has changed"）。
+                    "execution_mode": host.definition.execution_mode,
                 }
             )
             if not isinstance(decision, dict) or decision.get("approval_key") != key:

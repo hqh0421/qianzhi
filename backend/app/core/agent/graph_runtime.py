@@ -179,6 +179,7 @@ class GraphRuntime:
             middleware=[*middleware, HostModelBoundary()],
             hooks=hooks,
             checkpointer=checkpointer,
+            execution_mode=definition.execution_mode,
         )
 
     def _usage_detail(self) -> dict:
@@ -209,6 +210,18 @@ class GraphRuntime:
 
     def _validate_snapshot(self, snapshot):
         if snapshot.values and snapshot.values.get("qianzhi_binding") != self.binding:
+            # 排障签名：execution_mode + 系统提示长度 + 工具清单，足够定位三源漂移项
+            # （曾由 18/FR-3 审批恢复实测暴露：恢复路由回 react 而挂起在 plan）。
+            import logging as _logging
+
+            _logging.getLogger(__name__).warning(
+                "binding mismatch: stored=%s current=%s | mode=%s sys_len=%d tools=%s",
+                str(snapshot.values.get("qianzhi_binding"))[:16],
+                str(self.binding)[:16],
+                self.definition.execution_mode,
+                len(self.definition.system_prompt or ""),
+                list(self.definition.tools),
+            )
             raise PermissionError("Checkpoint Agent definition or host revision has changed")
 
     async def _load_state_view(self, thread_id: str):
@@ -311,9 +324,9 @@ class GraphRuntime:
                 else None
             )
             state_view = await self._load_state_view(thread_id)
-            self._validate_snapshot(state_view)
             pending = {item.id: item for item in state_view.interrupts}
             if retry:
+                self._validate_snapshot(state_view)
                 if pending or not state_view.next:
                     raise ValueError("Retry requires a failed task without pending approvals")
                 value = None
@@ -323,8 +336,12 @@ class GraphRuntime:
                     # 自动清理陈旧图状态并按新消息全新开始，而不是让会话永久卡死。等待
                     # 审批的线程（有 pending interrupt）不在此列，仍要求先走审批恢复。
                     # 能走到这里说明没有其他活跃运行（租约已在本方法入口排队获取）。
+                    # binding 校验必须在清理**之后**：死亡快照的旧 binding 不应挡住
+                    # 新消息的全新开始（definition 逐轮合法变化会让旧校验先炸）。
                     await self._clear_dead_execution(thread_id)
                     state_view = await self._load_state_view(thread_id)
+                    pending = {item.id: item for item in state_view.interrupts}
+                self._validate_snapshot(state_view)
                 if state_view.next:
                     raise ValueError("该会话存在等待审批的未完成执行：请先处理上方审批卡片，或新建会话")
                 value = {"messages": messages, "qianzhi_binding": self.binding}
@@ -339,6 +356,7 @@ class GraphRuntime:
                         }
                     )
             else:
+                self._validate_snapshot(state_view)
                 if not pending or set(decisions) != set(pending):
                     raise ValueError("Decisions must match all current pending interrupt IDs")
                 payload = {}

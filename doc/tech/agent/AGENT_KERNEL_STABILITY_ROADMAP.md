@@ -125,3 +125,4 @@
 ## 5. 变更记录
 
 - 2026-11-17 建文：对应模块 18 PRD 立项，FR-1~4 定为 v2.7 生产部署前置。
+- 2026-11-18 FR-1~4 全闭环：FR-1 `5e7d5dd3`（守卫反转+摘依赖+17 测试/2 示例移植，实测暴露修复内核 3 处挂起/恢复回归）；FR-2 五报告重生成+防漂移双向演练+2 缺陷修复（对账入口 aget_state 残留、PG 挂起旧 decision 遮蔽）；FR-3 四场景真实模型全过（`scripts/e2e_kernel_scenarios.py`，GLM 通道）+ 4 处生产级缺陷修复（死执行清理被 binding 挡死、恢复策略翻转、恢复装配不同源、运行时 schema provision 缺口——后者以 `app/core/agent/runtime_provision.py` 接入 migrations 服务）；FR-4 证据门 fail-closed（selftest 13/13，真实路径从拒绝走到放行）。harness 质量发现登记：plan_and_execute 恢复下弱模型不完成既有计划（v2.8+ 改善项）。
