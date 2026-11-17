@@ -1,6 +1,6 @@
 # Agent 内核去 LangGraph 依赖：分阶段迁移
 
-> 文档版本 v2.1｜适用版本：V2｜状态：Phase 0、1a、3 已完成；Phase 2、4 待做｜更新时间：2026-11-11｜上级入口：[Agent 模块文档索引](README.md)
+> 文档版本 v2.1｜适用版本：V2｜状态：Phase 0、1a、2、3 已完成；Phase 1b、4 待做（Phase 1b 已解锁）｜更新时间：2026-11-17｜上级入口：[Agent 模块文档索引](README.md)
 
 ## 1. 结论先说
 
@@ -93,13 +93,21 @@
 
 `_call_subagent_model`（RSI judge / acceptance 用）本来就只需要"调一次模型拿文本"，等模型接口反转后可以直接用它——这与 [Legacy 退役计划](../progress/AGENT_RUNTIME_LEGACY_RETIREMENT.md) 的 B 类解耦是同一件事。
 
-## 5. Phase 2：Checkpoint 换自有表
+## 5. Phase 2：Checkpoint 换自有表（✅ 已完成 2026-11-17）
 
-**做法**：新表 `agent_graph_snapshots`（`thread_id` / `checkpoint_id` / `parent_id` / `step` / `values_json` / `pending_writes_json` / `schema_version` / `created_at`），序列化走显式 Pydantic schema，不用 msgpack 类型白名单。
+**做法**：新表 `agent_graph_snapshots`（`thread_id` / `checkpoint_ns` / `checkpoint_id` / `parent_checkpoint_id` / `step` / `schema_version` / `values_json` / `channel_versions_json` / `versions_seen_json` / `metadata_json` / `pending_writes_json` / `created_at`），序列化走显式 JSON（`schema_version` 进行内 payload），不用 msgpack 类型白名单。实现：`engine/checkpoint.py` 的 `QianzhiSnapshotStore`（`BaseCheckpointSaver` 子类）。
 
-**双写期**（必须经历，不能一步切）：新表写、旧表照写；读优先新表，同时读旧表做一致性比对，差异只记日志不阻断。观察一个发版周期无差异后再摘旧表。
+**实测发现的三个隐性依赖**（都是只有真跑才暴露的）：
 
-**验收**：真实 PostgreSQL 冒烟（对齐 `scripts/smoke_rsi_judge_pg.py` 的做法，不用 sqlite/mock），覆盖：跨进程恢复、`adelete_thread` 清理半程状态、历史快照回读、schema 版本回滚。
+1. **`updated_channels` 是 resume 必需字段**：langgraph 1.2 恢复重放会读它，不序列化就在 langgraph 内部 `KeyError: 0`——文档里完全没写，只有对照 checkpoint dict 全键才发现；
+2. **`Interrupt.id` 必须显式保留**：`Interrupt.__init__` 的 id 默认值是 `"placeholder-id"`，重建时不传 id，resume decisions 的键全部对不上 langgraph 内部映射，审批恢复直接断（上游 saver 靠 msgpack serde 自带 id 才没踩）；
+3. **pending writes 必须保持 `(task_id, channel, value)` 三元组形态**：resume 重放按 `w[0]`/`w[1]` 索引，存成 dict 会在同一个地方炸。
+
+**双写期**（已落地）：`DualWriteCheckpointStore` 包住上游 saver 与自有快照，两边同写；读优先自有表、缺失回落旧表；两边都有时做轻量比对（step / messages 条数）差异记日志。**上游 saver 与自有快照必须各持独立连接**——共享连接会让上游的 pipeline 模式与快照写互相踩踏（实测 `failed to enter pipeline mode` / `another command is already in progress`）。
+
+**验收**：真实 PostgreSQL 冒烟全绿（`tests/test_agent_checkpoint_snapshots_postgres.py`，独立集成库 Alembic 全量迁移后跑）：跨进程恢复（双连接）、`adelete_thread` 清理、历史回读（顺序/limit/before）、schema_version fail-closed、未知消息类型拒绝、双写回落；chat e2e replay/resume 门禁同步通过。**双写读比对口径**：上游 saver 直呼时 `messages` channel 不进 `channel_values`（blob 机制在图内往返），比对只对 JSON 原生 channel 有效——不可比对不告警，不是漏报。
+
+**消息类仍为上游类**：Phase 1b（消息类型自研）此刻已解锁——白名单约束已随自有序列化消失。
 
 **风险**：历史会话读不回来。缓解：双写期的旧表是退路；`schema_version` 进表头，迁移脚本可回放。
 
