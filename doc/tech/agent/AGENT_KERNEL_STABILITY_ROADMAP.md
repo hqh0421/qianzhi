@@ -131,3 +131,6 @@
 - 2026-11-18 FR-8 落地：快照版本迁移链（_upgrade_payload 懒升级 + SNAPSHOT_VERSION_CONVERTERS 登记 + 断号/越版 fail-closed 带运维动作），演练 5 项（v1→v2 样本升版读 / 断号拒 / 越版拒 / 写路径恒新版本 / store 端到端）全过；首个真实 converter 待 v3 形态出现时登记。
 - 2026-11-18 FR-9 落地：opentelemetry api+sdk+semconv 依赖入列；app/core/agent/observability.py 集中映射层（内核事件→GenAI spans，属性遵循 semantic-conventions-genai Development 口径），HostInvocation.emit 挂镜像点，settings.otel_enabled 默认关零开销；验收 3 项（关闭零 span / 开启命名断言 / 异常吞掉不打断内核）。OTLP exporter 与灰度窗口留 v2.9 生产灰度阶段接线。
 - 2026-11-18 模块 19 立项（需求版本 v2.2，PRD 新建）：FR-1 审批恢复完成引导（实测缺陷驱动，loop 瞬态标记 + RequiredPlanMiddleware 注入）、FR-2 压缩口径对照结论文档（核心四条达标，参数不动）、FR-3 通道韧性测试证据 15 项（分类矩阵/Retry-After/退避上限/402 快失败）。
+- 2026-11-18 FR-6 基线落地：evals/soak 独立环境（Locust 2.47 整件引入 + audit_soak.py 四类指标 SQL 审计）；首轮短浸泡（5 并发×3 分钟，2,800 请求）——失败率 1.1% 全为上游限流 429（重试机制消化 168 次中的 136 次，19/FR-3 运行时证据）；浸泡后审计 0 卡死/0 租约残留/0 outbox 未收敛、快照 p50=731B/p95=1508B/max=1633B 无膨胀；**体积告警线（PRD 待确认项落点）：p95×10≈15KB、max×10≈16KB，连续两夜间周期超线才升级**。24h 长稳周期待独立测试机窗口。
+- 2026-11-18 FR-10 评估结论文档（SHADOW_EVENT_LOG_EVALUATION.md）：**维持自有快照恢复源不替换**——恢复语义 O(1) 读+决策重放与审计需求（事件表已覆盖）现状满足；日志形态增量（fork）无当前场景；影子机制（回放等价性持续证据）列为 v3.0 实施项，立项需单开需求版本。
+- 2026-11-18 FR-7 补充实测：浸泡环境暴露 outbox_reconcile_loop 签名 bug（main 无参启动 TypeError——生产 lifespan 崩溃），修复为纯 cancel 语义；另发现 provider 重试在限流下的真实消化率（136/168=81%）。

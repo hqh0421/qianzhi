@@ -77,10 +77,15 @@ async def reconcile_pending_outbox(persistence) -> dict[str, int]:
     return counters
 
 
-async def run_outbox_reconcile_loop(stop: asyncio.Event) -> None:
-    """lifecycle 循环入口：按 settings 周期收敛，直到进程退出。"""
+async def run_outbox_reconcile_loop() -> None:
+    """lifecycle 循环入口：按 settings 周期收敛，直到任务被 cancel（进程退出）。
+
+    曾带 ``stop: asyncio.Event`` 参数但 main.py 以无参启动——生产进程 lifespan
+    一到就 TypeError 崩溃（2026-11-18 实测暴露）；改为纯 cancel 语义，与
+    harness_reaper_loop 同款。
+    """
     interval = max(5, int(getattr(settings, "outbox_reconcile_interval_seconds", 30)))
-    while not stop.is_set():
+    while True:
         persistence = agent_native_runtime_resources.persistence
         if persistence is not None and persistence.checkpointer is not None:
             try:
@@ -89,7 +94,4 @@ async def run_outbox_reconcile_loop(stop: asyncio.Event) -> None:
                     logger.info("outbox reconcile: %s", counters)
             except Exception:  # noqa: BLE001 —— 周期任务失败等下一轮
                 logger.exception("outbox reconcile loop iteration failed")
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=interval)
-        except asyncio.TimeoutError:
-            continue
+        await asyncio.sleep(interval)

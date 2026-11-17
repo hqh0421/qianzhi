@@ -483,3 +483,7 @@ def test_resume_replay_injects_plan_completion_guidance() -> None:
     merged = _with_resume_guidance(SystemMessage(content="固定人设"))
     assert merged.content.startswith("固定人设")
     assert "Resume note" in merged.content
+
+
+
+

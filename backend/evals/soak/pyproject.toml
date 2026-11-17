@@ -1,0 +1,12 @@
+[project]
+name = "qianzhi-soak"
+version = "0.1.0"
+description = "FR-6 多实例持续负载浸泡测试（Locust 整件引入，独立环境不进生产闭包）"
+requires-python = ">=3.12"
+dependencies = [
+    "locust>=2.20,<3",
+    "httpx>=0.27,<1",
+]
+
+[tool.uv]
+package = false

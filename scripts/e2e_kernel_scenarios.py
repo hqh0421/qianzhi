@@ -272,6 +272,57 @@ def scenario_dead_execution(client: httpx.Client, token: str, workspace_id: str,
     }
 
 
+def scenario_plan_resume(client: httpx.Client, token: str, workspace_id: str) -> dict:
+    """S5（19/FR-1）：plan_and_execute 挂起→批准→恢复完成引导。
+
+    长 prompt 触发 plan_and_execute；file_write 挂起（集成写必审批）。恢复后
+    RequiredPlanMiddleware 注入 Resume note 引导（不依赖用户措辞）——弱模型
+    （GLM-4-flash）此前在无引导时撞契约 incomplete todos 拒绝。
+    """
+    started = now()
+    conversation_id = ensure_conversation(client, token, workspace_id)
+    file_name = f"s5-plan-{uuid.uuid4().hex[:6]}.txt"
+    checks = []
+
+    pending, err = chat(client, token, workspace_id, surface="workspace_agent", conversationId=conversation_id,
+                        prompt=f"请分三步完成本任务：第一步调用 file_write 创建文件 {file_name}，"
+                               f"内容写「plan 恢复引导」；第二步读取该文件核对内容；第三步汇报结论。",
+                        maxSteps=10, approvalMode="risk_only")
+    requests = (pending or {}).get("approvalRequests") or []
+    approval_id = (requests[0] or {}).get("approvalId") if requests else None
+    approval_keys = sorted({key for item in requests for key in (item.get("approvalKeys") or [])})
+    checks.append(("suspended_under_plan", err is None and pending is not None
+                   and pending.get("status") == "waiting_approval" and bool(approval_keys),
+                   f"status={pending and pending.get('status')} keys={len(approval_keys)} err={err}"))
+
+    result, err = None, None
+    current_keys, current_id = approval_keys, approval_id
+    for _ in range(5):
+        result, err = chat(client, token, workspace_id, surface="workspace_agent",
+                           conversationId=conversation_id,
+                           prompt="已批准，请继续。",
+                           maxSteps=10, approvalMode="risk_only", approvalId=current_id,
+                           approvalDecision="approve", approvedToolCallKeys=current_keys)
+        if result is not None and result.get("status") == "waiting_approval":
+            requests = result.get("approvalRequests") or []
+            current_id = (requests[0] or {}).get("approvalId")
+            current_keys = sorted({key for item in requests for key in (item.get("approvalKeys") or [])})
+            continue
+        break
+    content = (result or {}).get("content") or ""
+    checks.append(("resume_completes_plan_with_guidance",
+                   err is None and result is not None and result.get("status") == "succeeded",
+                   f"status={result and result.get('status')} content={content[:80]!r} err={err}"))
+
+    return {
+        "id": "S5_plan_resume",
+        "conversation_id": conversation_id,
+        "status": "passed" if all(ok for _, ok, _ in checks) else "failed",
+        "seconds": round(now() - started, 1),
+        "checks": [{"name": name, "ok": ok, "detail": detail} for name, ok, detail in checks],
+    }
+
+
 def scenario_budget_exhausted(client: httpx.Client, token: str, workspace_id: str) -> dict:
     """④ 预算吃穿：maxSteps=1 触发确定性终止，如实标注覆盖率。
 
@@ -325,7 +376,7 @@ def scenario_budget_exhausted(client: httpx.Client, token: str, workspace_id: st
 def main() -> int:
     parser = argparse.ArgumentParser(description="18/FR-3 kernel e2e scenarios")
     parser.add_argument("--base-url", default="http://localhost")
-    parser.add_argument("--scenario", default="all", choices=["all", "S1", "S2", "S3", "S4"])
+    parser.add_argument("--scenario", default="all", choices=["all", "S1", "S2", "S3", "S4", "S5"])
     parser.add_argument("--docker-bin", default="docker")
     parser.add_argument("--email", default="", help="复用已有账号（其 workspace 已落库模型配置）")
     parser.add_argument("--password", default="")
@@ -341,6 +392,7 @@ def main() -> int:
             "S2": lambda: scenario_approval_resume(client, token, workspace_id),
             "S3": lambda: scenario_dead_execution(client, token, workspace_id, args.docker_bin),
             "S4": lambda: scenario_budget_exhausted(client, token, workspace_id),
+            "S5": lambda: scenario_plan_resume(client, token, workspace_id),
         }
         targets = list(selected) if args.scenario == "all" else [args.scenario]
         for name in targets:
