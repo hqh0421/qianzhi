@@ -56,21 +56,23 @@ def register_and_login(client: httpx.Client) -> str:
     email = f"e2e-kernel-{suffix}@qianzhi.local"
     password = f"E2e-{suffix}-Pass!"
     response = client.post(
-        "/api/v1/identity/register",
-        json={"email": email, "password": password, "displayName": "kernel-e2e"},
+        "/api/v1/auth/register",
+        json={"email": email, "password": password, "name": "kernel-e2e",
+              "workspace_name": "kernel-e2e-workspace"},
         timeout=30,
     )
-    if response.status_code == 400:
+    if response.status_code in {400, 409, 422}:
         # 邮箱唯一约束兜底（极小概率碰撞），换一个再试一次。
         email = f"e2e-kernel-{uuid.uuid4().hex[:12]}@qianzhi.local"
         response = client.post(
-            "/api/v1/identity/register",
-            json={"email": email, "password": password, "displayName": "kernel-e2e"},
+            "/api/v1/auth/register",
+            json={"email": email, "password": password, "name": "kernel-e2e",
+                  "workspace_name": "kernel-e2e-workspace"},
             timeout=30,
         )
     response.raise_for_status()
     login = client.post(
-        "/api/v1/identity/login", json={"email": email, "password": password}, timeout=30
+        "/api/v1/auth/login", json={"email": email, "password": password}, timeout=30
     )
     login.raise_for_status()
     return login.json()["access_token"]
@@ -92,7 +94,7 @@ def wait_backend(client: httpx.Client, deadline_seconds: int = 180) -> None:
     deadline = now() + deadline_seconds
     while now() < deadline:
         try:
-            response = client.get("/api/v1/identity/me", timeout=10)
+            response = client.get("/api/v1/auth/me", timeout=10)
             if response.status_code in {200, 401}:
                 return
         except Exception:

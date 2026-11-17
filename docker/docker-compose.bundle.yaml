@@ -43,7 +43,11 @@ services:
   migrations:
     image: crpi-li5klpxia1drjg7b.cn-hangzhou.personal.cr.aliyuncs.com/qianzhi0127/qianzhi-backend:${APP_IMAGE_TAG:?APP_IMAGE_TAG not set. Pass the release tag, e.g. v2.4}
     working_dir: /app
-    command: ["python", "-m", "alembic", "upgrade", "head"]
+    # Phase 5 收口后 API 启动只校验运行时 schema（fail-closed），Alembic 只管
+    # public schema——两步串行：先迁移链，再 provision agent_graph_snapshots 等
+    # 运行时表（app/core/agent/runtime_provision.py）。更新部署（deploy-v2-remote.sh
+    # 第 2 步）走同一入口，两步均幂等。
+    command: ["sh", "-c", "python -m alembic upgrade head && python -m app.core.agent.runtime_provision"]
     depends_on:
       db:
         condition: service_healthy
