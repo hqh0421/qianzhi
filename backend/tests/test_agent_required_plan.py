@@ -469,3 +469,17 @@ def test_completed_plan_step_is_frozen_and_each_step_needs_fresh_evidence() -> N
     ]
     assert executions == ["work", "work"]
     assert len(errors) == 1
+
+
+def test_resume_replay_injects_plan_completion_guidance() -> None:
+    """19/FR-1：审批恢复重放的第一模型步注入完成引导（不依赖用户 prompt 措辞）。"""
+    from app.core.agent.framework.required_plan import _with_resume_guidance
+    from app.core.agent.engine import SystemMessage
+
+    # 无既有 system 消息：直接给引导
+    guidance = _with_resume_guidance(None)
+    assert "Resume note" in guidance.content and "write_todos" in guidance.content
+    # 有既有 system：追加而非替换（前缀缓存第一段字节不受影响）
+    merged = _with_resume_guidance(SystemMessage(content="固定人设"))
+    assert merged.content.startswith("固定人设")
+    assert "Resume note" in merged.content

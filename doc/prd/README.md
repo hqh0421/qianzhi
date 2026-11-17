@@ -35,6 +35,7 @@
 | Agent Harness 自我改进（RSI） | [Harness 自我改进](v2/16-agent-harness-self-improvement.md) | [提示词工程](../tech/agent/SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 常驻任务与事件触发 | [常驻与事件触发](v2/17-agent-continuous-operation.md) | [Agent 总体架构](../tech/agent/AGENT_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 内核稳定性与开源引入 | [V2 内核稳定性](v2/18-agent-runtime-stability.md) | [内核稳定性与开源引入路线](../tech/agent/AGENT_KERNEL_STABILITY_ROADMAP.md) | [LangChain 对齐进度](../progress/AGENT_UPSTREAM_ALIGNMENT_PROGRESS.md) |
+| Agent Harness 对齐 | [V2 框架编排与 Harness 对齐](v2/19-framework-harness-alignment.md) | [Agent Harness](../tech/agent/AGENT_HARNESS_ARCHITECTURE.md)（待建） | [项目总览](../progress/PROJECT_STATUS.md) |
 
 版本与小版本映射：[版本与需求映射](../product/00-版本与需求映射.md)（唯一事实源，每个发布版本登记覆盖需求号）。
 

@@ -226,6 +226,11 @@ class RequiredPlanMiddleware(Middleware):
             # 把执行工具藏起来，比事后拒绝一次越权调用更省一轮 token。
             visible = [tool for tool in request.tools if getattr(tool, "name", "") == "write_todos"]
             request = request.override(tools=visible)
+        if request.state.get("qianzhi_resume_replay"):
+            # 19/FR-1：审批恢复后的第一个模型步注入完成引导——弱模型（实测
+            # GLM-4-flash）恢复后倾向直接收尾，撞契约的 incomplete todos 拒绝。
+            # 引导是 harness 职责，不依赖用户恢复消息的措辞。
+            request = request.override(system_message=_with_resume_guidance(request.system_message))
         return await handler(request.override(system_message=_with_contract(request.system_message)))
 
     def after_model(self, state, runtime=None) -> dict[str, Any] | None:
@@ -260,6 +265,22 @@ class RequiredPlanMiddleware(Middleware):
         if not any(_is_successful_execution_message(message) for message in messages):
             raise RuntimeError("Plan-and-Execute cannot finish without execution evidence")
         return None
+
+
+_RESUME_GUIDANCE = (
+    "Resume note: an approval was granted and the suspended tool is being replayed. "
+    "Continue executing the current plan from its unfinished steps. After each completed "
+    "step, call `write_todos` to update statuses, and only give the final answer once "
+    "every todo is completed."
+)
+
+
+def _with_resume_guidance(system_message):
+    """把恢复完成引导追加到契约提示词之后（恢复重放第一步专用）。"""
+    existing = getattr(system_message, "content", None)
+    if isinstance(existing, str) and existing:
+        return SystemMessage(content=f"{existing}\n\n{_RESUME_GUIDANCE}")
+    return SystemMessage(content=_RESUME_GUIDANCE)
 
 
 def _with_contract(system_message):

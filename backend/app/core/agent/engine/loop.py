@@ -238,6 +238,10 @@ class AgentLoop:
                 raise ValueError("Cannot resume approvals without an existing snapshot")
             await store.record_decisions(thread_id, resume_decisions)
             state = stored.state
+            # 审批恢复重放标记（瞬态）：middleware 以此识别「恢复后的第一个模型
+            # 步」，注入计划完成引导（19/FR-1）——恢复消息的用户措辞不再决定
+            # 模型是否继续完成既有计划。写快照无害（下次全新运行不含此键）。
+            state["qianzhi_resume_replay"] = True
             next_step = stored.next_step or "agent"
         elif value is None:
             if stored is None:
