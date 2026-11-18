@@ -99,29 +99,59 @@ class QianzhiChatModel(ChatModelBase):
         )
 
     async def astream(self, messages: list[BaseMessage]) -> AIMessage:
-        """流式调用（19/FR-6）：文本片段经 stream sink 透传，聚合为完整 AIMessage。
+        """流式调用（19/FR-6 全轮形态）：文本片段经 stream sink 透传，聚合为完整 AIMessage。
 
-        仅用于**无工具绑定**的收尾轮——provider 流式端点只回传文本 delta，
-        不回 tool_calls，带工具的轮次必须走 ainvoke 保完整工具调用语义。
-        流式轮的 usage 元数据由 provider 未回传而缺失（response_metadata
-        以 ``streamed=True`` 标记事实）。
+        消费 ``provider.chat_completion_stream_events``（文本 delta + tool_calls
+        分片聚合 + finish）——全轮可用（含工具轮，此前因 provider 丢 tool_calls
+        delta 只允许无工具轮）。流式轮 usage 以 finish 事件回传为准（provider
+        未回传则缺失，sum_usage 忽略 None 口径安全）。full_url / Anthropic 形态
+        provider 无 events 方法 → 降级 ainvoke（非流式）。
         """
         from app.core.agent.engine.streaming import emit_delta
 
-        assert not self._bound_tools, "astream is only valid for text-only turns (no bound tools)"
+        events_iter = getattr(self._provider, "chat_completion_stream_events", None)
+        if not callable(events_iter):
+            return await self.ainvoke(messages)
+
         parts: list[str] = []
-        async for chunk in self._provider.chat_completion_stream(
+        tool_calls: list[dict] = []
+        finish_reason = "stop"
+        usage = None
+        async for event in events_iter(
             model=self.model_name,
             messages=to_openai_messages(messages),
             temperature=self.temperature,
             max_tokens=self.max_tokens,
+            tools=list(self._bound_tools) or None,
             thinking_level="medium" if self.thinking_mode else None,
         ):
-            parts.append(chunk)
-            await emit_delta(chunk)
+            if event["type"] == "text_delta":
+                parts.append(event["text"])
+                await emit_delta(event["text"])
+            elif event["type"] == "finish":
+                finish_reason = event.get("finish_reason") or finish_reason
+                usage = event.get("usage")
+                for item in event.get("tool_calls") or []:
+                    try:
+                        args = json.loads(item.get("arguments") or "{}")
+                    except (TypeError, ValueError):
+                        args = {}
+                    tool_calls.append({"id": item.get("id") or "", "name": item.get("name") or "", "args": args})
+        usage_metadata = None
+        if usage and usage.get("input_tokens") is not None:
+            input_tokens = int(usage["input_tokens"] or 0)
+            output_tokens = int(usage.get("output_tokens") or 0)
+            usage_metadata = {
+                "input_tokens": input_tokens,
+                "output_tokens": output_tokens,
+                "total_tokens": input_tokens + output_tokens,
+                "input_token_details": {"cache_read": 0},
+            }
         return AIMessage(
             content="".join(parts),
-            response_metadata={"finish_reason": "stop", "streamed": True},
+            tool_calls=tool_calls,
+            usage_metadata=usage_metadata,
+            response_metadata={"finish_reason": finish_reason, "streamed": True},
         )
 
 

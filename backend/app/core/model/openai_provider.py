@@ -934,3 +934,11 @@ def create_provider(provider_id: str, base_url: str, api_key: str, is_full_url: 
 
     logger.info("Creating OpenAICompatibleProvider provider_id=%s base_url=%s", provider_id, base_url)
     return OpenAICompatibleProvider(base_url=base_url, api_key=api_key, is_full_url=is_full_url, provider_id=provider_id)
+
+# 19/FR-6：流式结构化事件方法挂载（定义见 provider_events.py）。放本模块尾部
+# 保证任何 create_provider 使用者都完成挂载——曾放在 provider_events.py 但生产
+# 链路无人 import 该模块，类从未挂载，适配层 astream 全部降级 ainvoke（假流式
+# 切片回放，2026-11-18 真实 key 验收暴露）。
+from app.core.model.provider_events import chat_completion_stream_events  # noqa: E402
+
+OpenAICompatibleProvider.chat_completion_stream_events = chat_completion_stream_events

@@ -88,30 +88,35 @@ def test_loop_uses_streaming_on_toolless_round_with_sink():
     assert result["messages"][-1].content == "收敛完成"
 
 
-def test_toolbound_round_stays_non_streaming():
-    """有工具绑定 → 不走流式（provider 流式不回 tool_calls），ainvoke 正常。"""
+def test_toolbound_round_streams_with_tool_call_aggregation():
+    """工具轮全轮流式（19/FR-6）：astream 聚合 provider 分片 tool_calls，语义完整。
+
+    provider events 协议：text_delta 逐片段透传 + finish 回传聚合后的
+    tool_calls——循环收到完整工具调用照常派发，文本增量同步透传 UI。
+    """
     from app.core.agent.engine import HostTool, ToolScope
 
-    class ToolBoundModel:
+    class EventsModel:
         def __init__(self):
             self.bound_names = ()
-            self.used_ainvoke = False
+            self.streamed = False
 
         def bind_tools(self, tools, **kwargs):
             self.bound_names = tuple(t.name for t in tools)
             return self
 
         async def astream(self, messages):
-            raise AssertionError("带工具绑定的轮次不得走 astream")
+            from app.core.agent.engine.streaming import emit_delta
 
-        async def ainvoke(self, messages):
-            self.used_ainvoke = True
+            self.streamed = True
             tool_results = sum(getattr(m, "type", "") == "tool" for m in messages)
-            if tool_results:
-                return AIMessage(content="probe done")
-            return AIMessage(content="", tool_calls=[{
-                "id": "c1", "name": "probe", "args": {},
-            }])
+            if tool_results == 0:
+                await emit_delta("查一下")
+                return AIMessage(content="", tool_calls=[{"id": "c1", "name": "probe", "args": {}}],
+                                 response_metadata={"finish_reason": "tool_calls", "streamed": True})
+            await emit_delta("完成")
+            return AIMessage(content="probe done",
+                             response_metadata={"finish_reason": "stop", "streamed": True})
 
     async def probe(_args, _scope: ToolScope):
         return "probed"
@@ -120,7 +125,7 @@ def test_toolbound_round_stays_non_streaming():
     token = set_stream_sink(lambda text: seen.append(text))
     try:
         loop = build_agent_loop(
-            model=ToolBoundModel(),
+            model=EventsModel(),
             tools=[HostTool(name="probe", description="p", args_schema=ProbeArgs, coroutine=probe)],
             system_prompt=None,
             middleware=(),
@@ -131,10 +136,8 @@ def test_toolbound_round_stays_non_streaming():
         )
     finally:
         reset_stream_sink(token)
-    final = result["messages"][-1]
-    assert not getattr(final, "tool_calls", None), "收尾消息是纯文本"
-    assert final.content == "probe done"
-    assert seen == [], "工具轮不得有文本增量"
+    assert result["messages"][-1].content == "probe done"
+    assert seen == ["查一下", "完成"], "工具轮文本增量也要透传（19/FR-6 全轮流式）"
 
 
 def test_no_sink_falls_back_to_ainvoke():
