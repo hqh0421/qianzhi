@@ -19,3 +19,4 @@
 | 参考 | [框架比较](AGENT_FRAMEWORK_COMPARISON.md) | 外部框架事实和技术取舍，不代表已实现 |
 
 产品范围见[V2 产品规划](../../prd/v2/README.md)，状态见[项目总览](../../progress/PROJECT_STATUS.md)。
+- [多 Agent Actor 架构](MULTI_AGENT_ACTOR_ARCHITECTURE.md) — 多 Agent 执行范式（Actor 监督树）、与 Codex/Claude Code 对照、混合架构最优性评估

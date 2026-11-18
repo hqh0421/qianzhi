@@ -30,6 +30,7 @@ V2 不实现 AI OS、Managed VM、用户桌面 Edge Runtime 或通用 Computer R
      | 链式 Chain | 工作流线性 pipeline / runtime 无工具单轮 | 两轨退化形态 | 不独立落地（退化形态，独立抽象即冗余） |
 
      选型纪律：**runtime 内禁止引入第二套调度范式**（图/Chain 进 runtime = 两套状态模型与恢复语义并存，冗余且互斥）；新范式诉求先对照本矩阵——覆盖不到的企业形态按模块级需求立项评审，不静默加塞。
+   - **多 Agent = Actor 监督树（范式规范）**：supervisor + 专项子代理，子代理为独立 Actor（私有状态/工具集/预算，无共享可变状态），委派即工具调用（走同一审批/账本网关），并发受安全契约约束（只读可并行、副作用串行），子代理审批穿透投影到父级。该形态与主流收敛一致（Codex Subagents / Claude Code Task tool / OpenAI Agents API），机制细节见[多 Agent Actor 架构](../tech/agent/MULTI_AGENT_ACTOR_ARCHITECTURE.md)。agent 间自由 handoff / 共享内存协作不在规范内（生产故障面），出现真实场景时按模块级需求评审。
 
 ## 3. V2 产品架构
 
