@@ -90,6 +90,12 @@ def _child_error_summary(exc: BaseException) -> str:
 def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> HostTool:
     """Expose one isolated Native subagent as a supervisor-owned tool."""
 
+    # 19/FR-7 Actor 并发契约的执行者：serial（有副作用）子代理在 supervisor
+    # 并发委派下强制串行（per-spec 锁），read_only 允许并行。此前该字段只有
+    # 声明没有执行者——mailbox 受控并发是架构承诺（多 Agent Actor 架构 §2），
+    # 缺执行者即缺口（2026-11-18 架构对账实测暴露）。
+    serial_lock = asyncio.Lock() if spec.concurrency_mode == "serial" else None
+
     async def execute(payload: dict[str, Any], scope) -> str:
         qianzhi_call_id = scope.tool_call_id
         host = get_host()
@@ -115,18 +121,26 @@ def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> HostTool:
             ),
             step_budget_override=step_budget_override,
         )
-        result = None
-        try:
-            result = await runtime.current_result(context=child_context)
-            if result is None:
-                result = await runtime.run([{"role": "user", "content": task}], context=child_context)
-        except (PermissionError, AbortError, asyncio.CancelledError):
-            # 越权/用户主动中断是必须向上传播的信号，不能被降级吞掉。
-            raise
-        except Exception as exc:
-            return _subagent_failure_payload(
-                spec.definition.name, reason="subagent_failed", summary=_child_error_summary(exc)
-            )
+        async def _run_delegate():
+            result = None
+            try:
+                result = await runtime.current_result(context=child_context)
+                if result is None:
+                    result = await runtime.run([{"role": "user", "content": task}], context=child_context)
+            except (PermissionError, AbortError, asyncio.CancelledError):
+                # 越权/用户主动中断是必须向上传播的信号，不能被降级吞掉。
+                raise
+            except Exception as exc:
+                return _subagent_failure_payload(
+                    spec.definition.name, reason="subagent_failed", summary=_child_error_summary(exc)
+                )
+            return result
+
+        if serial_lock is not None:
+            async with serial_lock:
+                result = await _run_delegate()
+        else:
+            result = await _run_delegate()
         pending = result.interrupts
         if pending:
             approvals = []

@@ -73,6 +73,10 @@
 4. **跨进程分布式 Actor**：子代理迁出主进程（Celery/独立容器）——`concurrency_mode` 契约与消息形态已兼容，需补位置透明层。
 5. **handoff 转交**：真实场景（A 类任务收尾自然转 B 类跟进）出现时按模块级需求评审。
 
+## 5.1 架构 vs 代码对账结论（2026-11-18）
+
+对照 §2 映射表逐项核查：**七项 Actor 机制全部有代码落地**；发现并补齐一处缺口——**并发契约（concurrency_mode）只有声明没有执行者**（serial 子代理在 supervisor 并发委派下未被强制串行），已补 per-spec 锁执行者 + 门禁测试（serial 不重叠）。结构化结果契约确认降级演进（消费者为模型与事件表，文本形态够用）；子代理级回放确认可行（child thread_id 确定性派生，含 call_id），保持演进项登记。代码架构地图：[RUNTIME_CODEBASE_MAP.md](RUNTIME_CODEBASE_MAP.md)。
+
 ## 6. 变更记录
 
 - 2026-11-18 建文：范式判定（多 Agent = Actor 监督树）经主流对照（Codex Subagents GA / OpenAI Agents API / Claude Code Task tool）确认；混合架构最优性评估与演进路线成文。

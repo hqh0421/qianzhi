@@ -20,3 +20,4 @@
 
 产品范围见[V2 产品规划](../../prd/v2/README.md)，状态见[项目总览](../../progress/PROJECT_STATUS.md)。
 - [多 Agent Actor 架构](MULTI_AGENT_ACTOR_ARCHITECTURE.md) — 多 Agent 执行范式（Actor 监督树）、与 Codex/Claude Code 对照、混合架构最优性评估
+- [Runtime 代码架构地图](RUNTIME_CODEBASE_MAP.md) — 模块→职责→文件→测试映射，架构 vs 代码一致性对账载体

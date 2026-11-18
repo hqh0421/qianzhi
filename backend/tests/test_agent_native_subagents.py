@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from app.core.agent.abort import AbortSignal
 from app.core.agent.engine import AIMessage, InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
-from app.core.agent.framework.native_subagents import build_native_subagent_specs
+from app.core.agent.framework.native_subagents import adapt_native_subagent, build_native_subagent_specs
 from app.core.agent.harness import create_native_agent
 from app.core.agent.native_response import map_native_run_response
 from app.core.agent.subagent import SubAgentDefinition
@@ -465,3 +465,71 @@ def test_native_delegation_max_steps_prediction_only_tightens_budget(
     assert payload["reason"] == "budget_exhausted"
     assert payload["needs_continuation"] is True
     assert len(executions) == expected_model_calls
+
+
+def test_serial_concurrency_contract_enforces_no_overlap() -> None:
+    """19/FR-7 Actor 并发契约门禁：serial 子代理并行委派时执行不得重叠。
+
+    concurrency_mode 曾只有声明没有执行者——mailbox 受控并发是 Actor 架构
+    承诺（多 Agent Actor 架构 §2），本用例把承诺钉进回归。
+    """
+    import asyncio as _asyncio
+
+    overlaps: list[bool] = []
+    active = {"n": 0}
+
+    class OverlapChildRuntime:
+        async def current_result(self, *, context):
+            return None
+
+        async def run(self, messages, *, context):
+            active["n"] += 1
+            if active["n"] > 1:
+                overlaps.append(True)
+            await _asyncio.sleep(0.02)
+            active["n"] -= 1
+            from types import SimpleNamespace
+
+            return SimpleNamespace(status="succeeded", interrupts=(), content="done",
+                                   stop_reason=None)
+
+    registry = _registry([])
+    specs = build_native_subagent_specs(
+        [SubAgentDefinition("research", "Research facts", "Be precise", ["web_search"],
+                            concurrency_mode="serial")],
+        registry,
+    )
+    runtime = OverlapChildRuntime()
+    tool = adapt_native_subagent(specs[0], runtime)
+    context = AgentExecutionContext(workspace_id="w", conversation_id="c", actor_user_id="u")
+
+    async def fire(task: str):
+        from types import SimpleNamespace
+
+        from app.core.agent.framework.host_tools import HostInvocation, host_invocation
+
+        definition = SimpleNamespace(
+            tools=("research",), execution_mode="react",
+            name="research", max_steps=14, system_prompt="",
+        )
+        host = HostInvocation(
+            context, definition, "binding", "t",
+            model_calls=0, run_model_calls=0, run_id=f"r-{task}",
+        )
+        scope = SimpleNamespace(tool_call_id=task)
+        token = host_invocation.set(host)
+        try:
+            return await tool.coroutine({"task": task}, scope)
+        finally:
+            host_invocation.reset(token)
+
+    async def main():
+        return await _asyncio.gather(fire("task-a"), fire("task-b"))
+
+    results = _asyncio.run(main())
+    # 子代理委派返回 json 形态（ok + summary）；串行契约下两次执行先后完成且不重叠。
+    import json as _json
+
+    payloads = [_json.loads(r) for r in results]
+    assert all(item["ok"] for item in payloads), payloads
+    assert overlaps == [], "serial 子代理并行委派时执行不得重叠"
