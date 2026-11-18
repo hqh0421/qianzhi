@@ -71,6 +71,7 @@ from app.core.agent.engine.suspend import (
     reset_execution_context,
     set_execution_context,
 )
+from app.core.agent.engine.streaming import current_stream_sink, emit_delta, reset_stream_sink, set_stream_sink
 from app.core.agent.engine.tools import HostTool
 
 __all__ = [
@@ -102,9 +103,13 @@ __all__ = [
     "build_model_chain",
     "collect_after_model",
     "collect_tools",
+    "current_stream_sink",
+    "emit_delta",
     "execution_identity",
     "request_approval",
     "reset_execution_context",
+    "reset_stream_sink",
+    "set_stream_sink",
     "set_execution_context",
     "to_openai_messages",
     "to_openai_tool",

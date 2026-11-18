@@ -92,16 +92,12 @@ async def test_model_config_drives_messages_tools_parameters_and_usage():
 
 @pytest.mark.asyncio
 async def test_model_surface_is_minimal_and_config_not_leaked():
-    """Phase 1b 收口后适配器只暴露最小契约，密钥不得进 repr。
-
-    旧形态借上游 ``BaseChatModel.astream`` 测流式不泄密；适配器不再继承上游后，
-    流式面收回 runtime 层（``runtime._call_model_streaming`` 吃 provider 的
-    ``chat_completion_stream``，由 harness 侧测试覆盖）。这里锁住两件事：
-    适配器没有 astream 这类上游残留面、``api_key`` 不出现在对象字符串里。
-    """
+    """适配器契约面：ainvoke（完整）+ astream（19/FR-6 文本轮流式）双通道；
+    密钥不得进 repr/str。"""
     provider = Provider()
     model = create_chat_model(config(), provider=provider)
-    assert not hasattr(model, "astream")
+    assert callable(getattr(model, "ainvoke", None))
+    assert callable(getattr(model, "astream", None))
     # 契约面是 repr/str：适配器实例内部为调 provider 而持有密钥属性是既定实现，
     # 但对象的字符串化不得带出凭据。
     assert "top-secret" not in repr(model) and "top-secret" not in str(model)

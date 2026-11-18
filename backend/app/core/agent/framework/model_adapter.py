@@ -98,6 +98,32 @@ class QianzhiChatModel(ChatModelBase):
             response_metadata={"finish_reason": response.finish_reason},
         )
 
+    async def astream(self, messages: list[BaseMessage]) -> AIMessage:
+        """流式调用（19/FR-6）：文本片段经 stream sink 透传，聚合为完整 AIMessage。
+
+        仅用于**无工具绑定**的收尾轮——provider 流式端点只回传文本 delta，
+        不回 tool_calls，带工具的轮次必须走 ainvoke 保完整工具调用语义。
+        流式轮的 usage 元数据由 provider 未回传而缺失（response_metadata
+        以 ``streamed=True`` 标记事实）。
+        """
+        from app.core.agent.engine.streaming import emit_delta
+
+        assert not self._bound_tools, "astream is only valid for text-only turns (no bound tools)"
+        parts: list[str] = []
+        async for chunk in self._provider.chat_completion_stream(
+            model=self.model_name,
+            messages=to_openai_messages(messages),
+            temperature=self.temperature,
+            max_tokens=self.max_tokens,
+            thinking_level="medium" if self.thinking_mode else None,
+        ):
+            parts.append(chunk)
+            await emit_delta(chunk)
+        return AIMessage(
+            content="".join(parts),
+            response_metadata={"finish_reason": "stop", "streamed": True},
+        )
+
 
 def model_config_fingerprint(config: Any) -> str:
     """Return a non-secret binding digest so checkpoint reuse detects changes."""

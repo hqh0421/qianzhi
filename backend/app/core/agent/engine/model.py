@@ -30,3 +30,12 @@ class ChatModelBase(ABC):
     @abstractmethod
     async def ainvoke(self, messages: list[BaseMessage]) -> AIMessage:
         """调用模型，返回一条完整的自有 ``AIMessage``（含 usage 元数据）。"""
+
+    def astream(self, messages: list[BaseMessage]):
+        """可选流式协议：逐片段经 stream sink 透传，返回聚合 ``AIMessage``。
+
+        默认 ``None``——循环据此降级到 ``ainvoke``（非流式）。实现约束：
+        **带工具绑定的调用不得走流式**（provider 流式端点只回传文本 delta，
+        不回 tool_calls），循环侧只在无工具绑定轮启用。
+        """
+        return None

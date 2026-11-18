@@ -404,6 +404,25 @@ class GraphRuntime:
                 run_id=uuid4().hex,
             )
             token = host_invocation.set(host)
+            # 19/FR-6：token 流式 sink——把 progress_callback 作为文本增量出口
+            #（不经事件落库，delta 不进 agent_events；SSE 端点按事件通道消费）。
+            # 作用域限本轮 run/resume；astream 只在无工具绑定轮启用（loop 判定）。
+            stream_token = None
+            progress_callback = context.progress_callback
+            if progress_callback is not None:
+                from app.core.agent.engine.streaming import set_stream_sink
+
+                def _stream_sink(text: str):
+                    return progress_callback({
+                        "type": "model",
+                        "phase": "streaming",
+                        "status": "running",
+                        "run_id": host.run_id,
+                        "name": self.definition.name,
+                        "detail": {"delta": text},
+                    })
+
+                stream_token = set_stream_sink(_stream_sink)
             try:
                 remaining_seconds = getattr(context.abort_signal, "remaining_seconds", None)
                 await host.emit(
@@ -458,6 +477,10 @@ class GraphRuntime:
                     detail={**self._usage_detail(), **_cache_detail(state)},
                 )
             finally:
+                if stream_token is not None:
+                    from app.core.agent.engine.streaming import reset_stream_sink
+
+                    reset_stream_sink(stream_token)
                 host_invocation.reset(token)
             return GraphRunResult(
                 status,

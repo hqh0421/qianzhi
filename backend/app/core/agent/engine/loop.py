@@ -41,6 +41,7 @@ from app.core.agent.engine.middleware import (
     collect_finish_gates,
     collect_tools,
 )
+from app.core.agent.engine.streaming import current_stream_sink
 from app.core.agent.engine.suspend import SuspendApproval, reset_execution_context, set_execution_context
 
 __all__ = ["AgentLoop", "LoopState", "build_agent_loop"]
@@ -115,12 +116,21 @@ class AgentLoop:
         )
 
     async def _call_provider(self, request: LoopRequest) -> Any:
-        """真正发出去的那一步：拼 system + 消息，绑工具，调用模型。"""
+        """真正发出去的那一步：拼 system + 消息，绑工具，调用模型。
+
+        流式（19/FR-6）：无工具绑定且存在 stream sink 且模型实现了 astream
+        时走流式（文本片段经 sink 透传给 UI）——provider 流式端点不回
+        tool_calls，带工具的轮次必须保持非流式。
+        """
         payload: list[Any] = []
         if request.system_message is not None:
             payload.append(request.system_message)
         payload.extend(request.messages)
         model = self.model.bind_tools(list(request.tools)) if request.tools else self.model
+        if not request.tools and current_stream_sink() is not None:
+            astream = getattr(model, "astream", None)
+            if callable(astream):
+                return await astream(payload)
         return await model.ainvoke(payload)
 
     async def _agent_step(self, state: dict[str, Any]) -> dict[str, Any]:

@@ -1056,6 +1056,10 @@ def _normalize_native_progress_event(event: dict) -> dict | None:
     phase = event.get("phase")
     detail = event.get("detail") if isinstance(event.get("detail"), dict) else {}
     if event_type == "model":
+        if phase == "streaming":
+            # 19/FR-6 token 流式：文本增量直接透传为 SSE delta 帧。
+            delta = str(detail.get("delta") or "")
+            return {"type": "model_delta", "text": delta} if delta else None
         if phase == "started":
             return {"type": "model_step_started", "step": detail.get("attempt", 1)}
         if phase == "completed":
