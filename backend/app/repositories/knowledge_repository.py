@@ -192,7 +192,9 @@ class KnowledgeRepository:
         await self.session.flush()
         return True
 
-    async def update_document_status(self, doc_id: str, workspace_id: str, status: str, error_message: str = "") -> bool:
+    async def update_document_status(
+        self, doc_id: str, workspace_id: str, status: str, error_message: str = ""
+    ) -> bool:
         stmt = (
             update(KnowledgeDocument)
             .where(

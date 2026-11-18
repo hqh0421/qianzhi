@@ -3,6 +3,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app.db.session_factory import session_factory
 from app.api.v1.identity import (
     WorkspaceContext,
     current_workspace_context,
@@ -10,7 +11,6 @@ from app.api.v1.identity import (
     require_csrf_token,
     require_workspace_capability,
 )
-from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.services.workflow_checkpoint_service import WorkflowCheckpointService
 

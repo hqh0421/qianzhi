@@ -256,7 +256,10 @@ async def save_agent_model_policy(
             action="model.agent_policy.saved",
             resource_type="workspace",
             resource_id=workspace_id,
-            metadata={"configuredRoles": sum(bool(value) for value in selected_ids), "retryLimit": body.hard_gate_retry_limit},
+            metadata={
+                "configuredRoles": sum(bool(value) for value in selected_ids),
+                "retryLimit": body.hard_gate_retry_limit,
+            },
         )
         await session.commit()
         return AgentModelPolicyResponse(policy=body)

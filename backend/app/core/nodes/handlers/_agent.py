@@ -12,7 +12,6 @@ from app.services.agent_profiles.super_agent_profile import (
     build_default_super_agent_tool_configs,
 )
 
-
 class AgentNodeHandler:
     node_type = "agent"
 

@@ -190,7 +190,11 @@ async def _execute_iteration_body(
     local_workflow = {"nodes": nodes, "edges": edges}
     for node in order:
         node_id = str(node["id"])
-        if node_id != entry_node_id and incoming[node_id] and not any(edge.get("id") in active_edges for edge in incoming[node_id]):
+        if (
+            node_id != entry_node_id
+            and incoming[node_id]
+            and not any(edge.get("id") in active_edges for edge in incoming[node_id])
+        ):
             continue
         handler = registry.get(str(node.get("type") or ""))
         if handler is None:
@@ -205,7 +209,9 @@ async def _execute_iteration_body(
         steps.append({"nodeId": node_id, **result.to_step_output()})
         if result.status == "failed":
             raise ValueError(result.error or result.output or f"body node {node_id} failed")
-        local_outputs[node_id] = json.dumps({"output": result.output, **(result.outputs or {})}, ensure_ascii=False, default=str)
+        local_outputs[node_id] = json.dumps(
+            {"output": result.output, **(result.outputs or {})}, ensure_ascii=False, default=str
+        )
         for edge in outgoing[node_id]:
             handle = edge.get("sourceHandle")
             if result.selected_handles is None or not handle or handle in result.selected_handles:

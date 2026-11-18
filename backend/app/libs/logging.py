@@ -56,11 +56,17 @@ SERVICE_CONFIG = {
         "description": "API 路由层",
     },
     "agent": {
-        "prefixes": ["app.core.agent", "app.services.agent", "app.services.workspace_agent", "app.services.agent_chat_handlers"],
+        "prefixes": [
+            "app.core.agent", "app.services.agent", "app.services.workspace_agent",
+            "app.services.agent_chat_handlers",
+        ],
         "description": "智能体系统",
     },
     "workflow": {
-        "prefixes": ["app.core.workflow", "app.core.nodes", "app.services.workflow", "app.services.checkpoint", "app.services.workflow_trace"],
+        "prefixes": [
+            "app.core.workflow", "app.core.nodes", "app.services.workflow",
+            "app.core.rag", "app.api", "app.tasks",
+        ],
         "description": "工作流引擎",
     },
     "knowledge": {
@@ -333,7 +339,10 @@ class ColorFormatter(logging.Formatter):
         msg = record.getMessage()
         if record.exc_info and record.exc_info[1]:
             msg += f"\n{self.formatException(record.exc_info)}"
-        return f"{color}{timestamp} | {record.levelname:8s} | [{service:12s}] | {record.name}:{record.lineno} | {msg}{reset}"
+        return (
+            f"{color}{timestamp} | {record.levelname:8s} | [{service:12s}] "
+            f"| {record.name}:{record.lineno} | {msg}{reset}"
+        )
 
 
 class ServiceFilter(logging.Filter):

@@ -265,7 +265,8 @@ def validate_router_handle(source_handle: str, block_id: str, config: dict[str, 
         return {"valid": True, "normalizedHandle": normalized}
     return {
         "valid": False,
-        "error": f'Invalid router handle "{source_handle}". Valid handles: {", ".join(f"route-{i}" for i in range(len(route_ids)))}',
+        "error": f'Invalid router handle "{source_handle}". Valid handles: {", "
+            .join(f"route-{i}" for i in range(len(route_ids)))}',
     }
 
 
@@ -350,7 +351,8 @@ def validate_source_handle_for_block(
         return {"valid": True, "normalizedHandle": next(iter(available))}
     return {
         "valid": False,
-        "error": f'Invalid source handle "{source_handle}" for {source_block_type} block. Valid handles: {", ".join(sorted(available))}',
+        "error": f'Invalid source handle "{source_handle}" for {source_block_type} block. '
+        f"Valid handles: {", ".join(sorted(available))}",
     }
 
 

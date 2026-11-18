@@ -58,7 +58,10 @@ def parse_json_or_dict(value: Any) -> dict[str, Any]:
 def default_headers() -> dict[str, str]:
     """对齐 Sim: 自动添加默认 headers。"""
     return {
-        "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
+        ),
         "Accept": "*/*",
         "Accept-Encoding": "gzip, deflate, br",
         "Cache-Control": "no-cache",

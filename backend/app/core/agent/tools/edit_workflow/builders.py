@@ -100,9 +100,9 @@ def _create_block_from_params(
     name = (params.get("name") or params.get("title") or "").strip()
 
     # 类型别名映射：前端 registry 只注册了 gmail，没有 email
-    _TYPE_ALIASES = {"email": "gmail"}
-    if node_type in _TYPE_ALIASES:
-        node_type = _TYPE_ALIASES[node_type]
+    type_aliases = {"email": "gmail"}
+    if node_type in type_aliases:
+        node_type = type_aliases[node_type]
         params = {**params, "type": node_type}
 
     if not node_type:

@@ -40,7 +40,8 @@ def register_edit_workflow_tool(registry: AgentToolRegistry) -> None:
                 "- delete：删除节点及关联连线\n"
                 "- insert_into_subflow：将节点移入 subflow 块\n"
                 "- extract_from_subflow：从 subflow 块提取节点回到主 workflow\n"
-                "连线只能通过 add/edit 的 params.connections 声明；DAG/schema 校验、lint、挂起边恢复、targeted autolayout 和持久化均由代码自动执行。"
+                "连线只能通过 add/edit 的 params.connections 声明；"
+                "DAG/schema 校验、lint、挂起边恢复、targeted autolayout 和持久化均由代码自动执行。"
             ),
             category="workflow",
             input_model=EditWorkflowInput,
