@@ -1,7 +1,7 @@
 """Mock Provider：本地模拟输出，不消耗模型额度。"""
 
-from app.libs.logging import get_logger
 from app.core.model.provider import ModelResponse
+from app.libs.logging import get_logger
 
 logger = get_logger("model.mock")
 

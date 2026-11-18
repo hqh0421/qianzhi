@@ -5,18 +5,25 @@ import re
 import secrets
 import smtplib
 from collections import defaultdict, deque
-from email.message import EmailMessage
 from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage
 
-from fastapi import HTTPException, status
 import redis
+from fastapi import HTTPException, status
 from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.libs.logging import get_logger
-from app.models.identity import AuditLog, AuthSession, PasswordResetToken, User, Workspace, WorkspaceMember, WorkspaceRole
-
+from app.models.identity import (
+    AuditLog,
+    AuthSession,
+    PasswordResetToken,
+    User,
+    Workspace,
+    WorkspaceMember,
+    WorkspaceRole,
+)
 
 ROLE_CAPABILITIES: dict[str, set[str]] = {
     WorkspaceRole.OWNER.value: {

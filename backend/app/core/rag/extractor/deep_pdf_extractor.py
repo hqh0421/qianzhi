@@ -258,8 +258,8 @@ class DeepPdfExtractor(BaseExtractor):
             logger.warning("OCR engine not available, falling back to native extraction")
             return self._extract_text_with_tables(doc)
 
-        import numpy as np
         import fitz
+        import numpy as np
         result = []
 
         for i in range(len(doc)):
@@ -328,8 +328,9 @@ class DeepPdfExtractor(BaseExtractor):
         """
         import fitz
         import numpy as np
-        from app.core.rag.extractor.ocr_engine import get_ocr_engine
+
         from app.core.rag.extractor.layout_analyzer import LayoutAnalyzer, LayoutType
+        from app.core.rag.extractor.ocr_engine import get_ocr_engine
 
         ocr_engine = get_ocr_engine(lang=self.ocr_lang)
         use_ocr = ocr_engine.is_available()

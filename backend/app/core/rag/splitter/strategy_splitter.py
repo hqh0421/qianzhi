@@ -4,6 +4,7 @@
 保证创建知识库不会因模型暂不可用而失败；真实向量仍由索引管线统一生成。
 """
 import re
+
 from app.core.rag.splitter.base import BaseSplitter
 
 

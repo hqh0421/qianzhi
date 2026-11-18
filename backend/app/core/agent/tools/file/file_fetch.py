@@ -4,11 +4,9 @@ from __future__ import annotations
 
 import mimetypes
 import uuid
-
-import httpx
-
 from typing import Any
 
+import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry

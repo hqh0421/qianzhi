@@ -15,7 +15,12 @@ from .helpers import (
     _normalize_start_variables_config,
     _validate_node_type,
 )
-from .validation import validate_data_bindings, validate_inputs_for_block, validate_source_handle_for_block, validate_target_handle
+from .validation import (
+    validate_data_bindings,
+    validate_inputs_for_block,
+    validate_source_handle_for_block,
+    validate_target_handle,
+)
 
 logger = get_logger("agent.tools.edit_workflow.builders")
 

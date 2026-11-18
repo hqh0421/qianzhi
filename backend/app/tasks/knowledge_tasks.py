@@ -4,6 +4,7 @@ import asyncio
 import json
 import re
 from pathlib import Path
+
 from sqlalchemy import delete, select, update
 
 
@@ -179,8 +180,8 @@ def index_document_task(
         from app.core.rag.entities.processing_config import ProcessingRule, SegmentationConfig
         from app.core.rag.index_processor.paragraph_processor import ParagraphIndexProcessor
         from app.core.rag.index_processor.parent_child_processor import (
-            ParentChildIndexProcessor,
             ParentChildConfig,
+            ParentChildIndexProcessor,
         )
         from app.core.rag.keyword.pg_keyword import PgKeywordStore
         from app.core.rag.vector_store.pgvector_store import PgVectorStore

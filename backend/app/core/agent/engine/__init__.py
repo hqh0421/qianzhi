@@ -64,6 +64,7 @@ from app.core.agent.engine.middleware import (
     collect_tools,
 )
 from app.core.agent.engine.model import ChatModelBase
+from app.core.agent.engine.streaming import current_stream_sink, emit_delta, reset_stream_sink, set_stream_sink
 from app.core.agent.engine.suspend import (
     SuspendApproval,
     execution_identity,
@@ -71,7 +72,6 @@ from app.core.agent.engine.suspend import (
     reset_execution_context,
     set_execution_context,
 )
-from app.core.agent.engine.streaming import current_stream_sink, emit_delta, reset_stream_sink, set_stream_sink
 from app.core.agent.engine.tools import HostTool
 
 __all__ = [

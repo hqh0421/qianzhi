@@ -9,18 +9,17 @@ from __future__ import annotations
 
 import asyncio
 
-import pytest
+from pydantic import BaseModel
 
 from app.core.agent.engine import (
     AIMessage,
-    InMemoryCheckpointStore,
     HumanMessage,
-    set_stream_sink,
+    InMemoryCheckpointStore,
     reset_stream_sink,
+    set_stream_sink,
 )
 from app.core.agent.engine.loop import build_agent_loop
 from app.core.agent.engine.streaming import current_stream_sink, emit_delta
-from pydantic import BaseModel
 
 
 class ProbeArgs(BaseModel):

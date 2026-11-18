@@ -59,13 +59,13 @@ class WorkspaceSkillRunnerService:
     async def run(self, skill: WorkspaceSkill, parameters: dict[str, Any]) -> dict[str, Any]:
         if not settings.skill_runner_enabled:
             raise SkillRunnerError("Skill Runner 未启用")
-        
+
         # 信任门禁：只允许 verified 状态的 Skill 执行
         if skill.trust_status != "verified":
             raise SkillRunnerError(
                 f"该 Skill 未经验证，不能执行 (当前状态: {skill.trust_status})"
             )
-        
+
         execution = get_skill_execution_config(skill)
         if not execution:
             raise SkillRunnerError("该 Skill 没有可执行的 execution 声明")

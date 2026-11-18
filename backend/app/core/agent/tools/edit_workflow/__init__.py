@@ -19,11 +19,13 @@
 - executor.py   — LLM 防御层 + 工具执行器
 """
 
-from .executor import _edit_workflow_executor
-from .schemas import EDIT_WORKFLOW_FLAT_SCHEMA  # noqa: F401 —— 包面 re-export（外部按 schema 常量引用）
-from .schemas import EditWorkflowInput
-
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
+
+from .executor import _edit_workflow_executor
+from .schemas import (
+    EDIT_WORKFLOW_FLAT_SCHEMA,  # noqa: F401 —— 包面 re-export（外部按 schema 常量引用）
+    EditWorkflowInput,
+)
 
 
 def register_edit_workflow_tool(registry: AgentToolRegistry) -> None:

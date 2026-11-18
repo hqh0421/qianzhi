@@ -8,7 +8,6 @@ import pytest
 from app.repositories.workflow_repository import WorkflowRepository
 from app.schemas.workflow import WorkflowListEntryUpdateRequest, WorkflowSaveRequest
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 

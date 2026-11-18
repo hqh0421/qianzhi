@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, ForeignKey, Index, JSON, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDMixin

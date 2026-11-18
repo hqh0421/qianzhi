@@ -9,7 +9,13 @@ from typing import Any
 
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.handlers._base import BaseNodeHandler
-from app.core.nodes.utils import build_node_inputs, parse_execution_output, parse_list_count, render_template, resolve_path
+from app.core.nodes.utils import (
+    build_node_inputs,
+    parse_execution_output,
+    parse_list_count,
+    render_template,
+    resolve_path,
+)
 
 
 class LoopNodeHandler(BaseNodeHandler):

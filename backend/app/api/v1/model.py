@@ -17,11 +17,13 @@ from app.api.v1.identity import (
 from app.db.session_factory import session_factory
 from app.libs.encryption import is_masked_secret, mask_secret
 from app.libs.logging import get_logger
+from app.models.identity import Workspace
+from app.models.model_config import ModelConfig
 from app.schemas.model import (
-    ModelCatalogRequest,
-    ModelCatalogResponse,
     AgentModelPolicy,
     AgentModelPolicyResponse,
+    ModelCatalogRequest,
+    ModelCatalogResponse,
     ModelConfigRequest,
     ModelConfigResponse,
     ModelEnabledRequest,
@@ -35,8 +37,6 @@ from app.services.model_service import (
     test_model_connection,
     test_model_multimodal,
 )
-from app.models.identity import Workspace
-from app.models.model_config import ModelConfig
 from app.services.resource_impact_service import ResourceImpactService
 
 logger = get_logger("api.model")

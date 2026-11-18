@@ -1,7 +1,7 @@
 """Guard against member lifecycle routes drifting back to fixed role checks."""
 
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 
 class MemberPermissionDependencyTests(unittest.TestCase):

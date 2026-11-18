@@ -24,15 +24,15 @@
   {timestamp} | {level:8s} | [{service}] | {module}:{line} | {message}
 """
 
+import json
 import logging
 import logging.handlers
-import json
 import os
 import re
 import sys
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Optional, List, Tuple
+from typing import List, Optional, Tuple
 
 # 北京时间 UTC+8
 TZ_BEIJING = timezone(timedelta(hours=8))

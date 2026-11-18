@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import uuid
 import zipfile
-
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field

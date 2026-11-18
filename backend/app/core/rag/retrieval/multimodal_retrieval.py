@@ -3,9 +3,9 @@
 支持跨模态检索：文本查询 → 检索文本+图片内容。
 """
 
+from app.core.rag.embedding.multimodal_embedding import MultimodalOpenAIEmbedding
 from app.core.rag.entities.document import Document
 from app.core.rag.entities.retrieval_config import RetrievalConfig
-from app.core.rag.embedding.multimodal_embedding import MultimodalOpenAIEmbedding
 from app.core.rag.retrieval.retrieval_service import RetrievalService
 from app.core.rag.vector_store.base import BaseVectorStore
 from app.libs.logging import get_logger

@@ -5,6 +5,7 @@
 """
 
 import base64
+
 import httpx
 
 from app.core.rag.embedding.base import BaseEmbedding

@@ -1,7 +1,7 @@
 import asyncio
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
-import unittest
 from unittest.mock import patch
 
 from app.api.v1.identity import _audit_logs_csv

@@ -8,8 +8,8 @@
 """
 
 from app.core.rag.entities.document import Document
-from app.core.rag.rerank.factory import RerankFactory, RerankMode
 from app.core.rag.rerank.base import ScoreFilter
+from app.core.rag.rerank.factory import RerankFactory, RerankMode
 from app.libs.logging import get_logger
 
 logger = get_logger("rag.data_post_processor")

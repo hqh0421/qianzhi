@@ -5,12 +5,13 @@
 支持文档去重（doc_id 优先 + 内容兜底）。
 """
 
-from app.core.rag.entities.document import Document
-from app.core.rag.entities.retrieval_config import RetrievalConfig, RetrievalMethod, RerankingConfig, RerankingMode
 from app.core.rag.embedding.base import BaseEmbedding
+from app.core.rag.entities.document import Document
+from app.core.rag.entities.retrieval_config import RerankingConfig, RerankingMode, RetrievalConfig, RetrievalMethod
 from app.core.rag.keyword.base import BaseKeywordStore
 from app.core.rag.rerank.base import ScoreFilter
-from app.core.rag.rerank.factory import RerankFactory, RerankMode as FactoryRerankMode
+from app.core.rag.rerank.factory import RerankFactory
+from app.core.rag.rerank.factory import RerankMode as FactoryRerankMode
 from app.core.rag.vector_store.base import BaseVectorStore
 from app.libs.logging import get_logger
 

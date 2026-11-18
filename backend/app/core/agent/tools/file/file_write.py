@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import mimetypes
 import uuid
-
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field

@@ -181,10 +181,10 @@ class CachedEmbedding(BaseEmbedding):
         # 后续应改为异步 repository；当前避免未 await 的 coroutine 警告。
         return
         try:
+            import asyncio
+
             from app.db.session_factory import session_factory
             from app.models.embedding_cache import EmbeddingCache
-
-            import asyncio
 
             def _save():
                 with session_factory.create_sync_session() as session:

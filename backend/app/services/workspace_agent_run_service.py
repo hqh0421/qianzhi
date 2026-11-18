@@ -7,8 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.agent.subagent import run_subagent
 from app.repositories.conversation_repository import ConversationRepository
 from app.schemas.agent_registry import WorkspaceAgentRunResponse
-from app.services.agent_definition_resolver import AgentDefinitionResolver
-from app.services.agent_definition_resolver import ResolvedAgentDefinition, draft_spec_v1_to_subagent_definition
+from app.services.agent_definition_resolver import (
+    AgentDefinitionResolver,
+    ResolvedAgentDefinition,
+    draft_spec_v1_to_subagent_definition,
+)
 from app.services.workspace_agent_catalog_service import WorkspaceAgentCatalogService, normalize_agent_draft_spec
 from app.services.workspace_agent_tool_registry import load_workspace_agent_tool_registry
 

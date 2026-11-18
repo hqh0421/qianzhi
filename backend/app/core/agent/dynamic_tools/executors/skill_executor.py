@@ -16,7 +16,12 @@ import re
 from pathlib import Path
 from typing import Any
 
-from app.core.agent.dynamic_tools.executors.common import first_non_empty, parse_json_like, render_value, resolve_workspace_file
+from app.core.agent.dynamic_tools.executors.common import (
+    first_non_empty,
+    parse_json_like,
+    render_value,
+    resolve_workspace_file,
+)
 from app.core.agent.tools.registry import AgentToolExecutionResult
 from app.libs.logging import get_logger
 

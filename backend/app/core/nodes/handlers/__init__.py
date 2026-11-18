@@ -12,9 +12,9 @@ from app.core.nodes.handlers._end import EndNodeHandler
 from app.core.nodes.handlers._evaluator import EvaluatorNodeHandler
 from app.core.nodes.handlers._file import FileNodeHandler
 from app.core.nodes.handlers._file_parser import FileParserNodeHandler
+from app.core.nodes.handlers._human_approval import HumanApprovalNodeHandler
 from app.core.nodes.handlers._json import JsonNodeHandler
 from app.core.nodes.handlers._knowledge import KnowledgeNodeHandler
-from app.core.nodes.handlers._human_approval import HumanApprovalNodeHandler
 from app.core.nodes.handlers._list import ListNodeHandler
 from app.core.nodes.handlers._llm import LlmNodeHandler
 from app.core.nodes.handlers._loop import IterationNodeHandler, LoopNodeHandler

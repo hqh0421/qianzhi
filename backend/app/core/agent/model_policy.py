@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.identity import Workspace
 from app.services.model_service import ModelConfigService
 
-
 AgentModelRole = Literal["main", "planner", "executor", "reviewer"]
 
 

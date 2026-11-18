@@ -1,11 +1,11 @@
-from datetime import UTC, datetime
 import csv
 import hashlib
 import io
 import json
 import secrets
-from urllib.parse import quote
 from contextvars import ContextVar
+from datetime import UTC, datetime
+from urllib.parse import quote
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Header, HTTPException, Request, Response, status
 from sqlalchemy import select
@@ -14,7 +14,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.session_factory import session_factory
 from app.models.identity import AuditLog, AuthSession, User, Workspace, WorkspaceInvitation, WorkspaceMember
-from app.schemas.identity import AcceptInvitationRequest, AddWorkspaceMemberRequest, AuditLogResponse, AuthResponse, ChangePasswordRequest, CreateInvitationRequest, CreateWorkspaceRequest, ForgotPasswordRequest, LoginRequest, RefreshTokenRequest, RegisterRequest, ResetPasswordRequest, UpdateProfileRequest, UpdateWorkspaceMemberRequest, UserResponse, WorkspaceCapabilitiesResponse, WorkspaceResponse
+from app.schemas.identity import (
+    AcceptInvitationRequest,
+    AddWorkspaceMemberRequest,
+    AuditLogResponse,
+    AuthResponse,
+    ChangePasswordRequest,
+    CreateInvitationRequest,
+    CreateWorkspaceRequest,
+    ForgotPasswordRequest,
+    LoginRequest,
+    RefreshTokenRequest,
+    RegisterRequest,
+    ResetPasswordRequest,
+    UpdateProfileRequest,
+    UpdateWorkspaceMemberRequest,
+    UserResponse,
+    WorkspaceCapabilitiesResponse,
+    WorkspaceResponse,
+)
 from app.services import identity_service
 
 router = APIRouter()

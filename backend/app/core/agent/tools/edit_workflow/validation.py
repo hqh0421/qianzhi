@@ -8,7 +8,6 @@ from typing import Any
 from app.core.nodes import create_default_node_registry
 from app.libs.logging import get_logger
 
-
 logger = get_logger("agent.tools.edit_workflow.validation")
 
 

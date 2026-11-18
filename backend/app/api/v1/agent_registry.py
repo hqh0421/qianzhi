@@ -24,6 +24,7 @@ from app.schemas.agent_registry import (
     WorkspaceAgentRunRequest,
     WorkspaceAgentRunResponse,
     WorkspaceAgentSchema,
+    WorkspaceMcpEnabledRequest,
     WorkspaceMcpServerSchema,
     WorkspaceMcpServerUpsertRequest,
     WorkspaceMcpToolSchema,
@@ -36,7 +37,6 @@ from app.schemas.agent_registry import (
     WorkspaceSkillSchema,
     WorkspaceSkillTrustRequest,
     WorkspaceSkillUpsertRequest,
-    WorkspaceMcpEnabledRequest,
 )
 from app.services import identity_service
 from app.services.builtin_agent_catalog_service import list_builtin_subagents
@@ -44,8 +44,8 @@ from app.services.model_service import ModelConfigService
 from app.services.workspace_agent_catalog_service import WorkspaceAgentCatalogService
 from app.services.workspace_agent_run_service import WorkspaceAgentRunService
 from app.services.workspace_mcp_service import WorkspaceMcpService
-from app.services.workspace_skill_runner_service import get_skill_execution_config
 from app.services.workspace_skill_import_service import WorkspaceSkillImportService
+from app.services.workspace_skill_runner_service import get_skill_execution_config
 from app.services.workspace_skill_service import WorkspaceSkillService
 
 logger = get_logger("api.agent_registry")

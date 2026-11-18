@@ -32,26 +32,26 @@ class AgentRuntimeState(Base):
         index=True,
     )
     user_id: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
-    
+
     # 执行状态
     status: Mapped[str] = mapped_column(
-        String(20), 
+        String(20),
         default="running"  # running, waiting_approval, succeeded, failed, aborted, expired
     )
     current_step: Mapped[int] = mapped_column(default=0)
-    
+
     # 保存的消息历史（JSON 格式）
     messages: Mapped[list] = mapped_column(JSONB, default=list)
-    
+
     # 工具执行结果（可选，用于恢复时跳过已执行的工具）
     tool_results: Mapped[dict] = mapped_column(JSONB, default=dict)
-    
+
     # 错误信息（如果有）
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    
+
     # 扩展数据
     extra: Mapped[dict] = mapped_column(JSONB, default=dict)
-    
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

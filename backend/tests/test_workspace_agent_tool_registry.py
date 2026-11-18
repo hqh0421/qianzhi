@@ -2,8 +2,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.services.agent_definition_resolver import ResolvedAgentDefinition
 from app.core.agent.subagent import SubAgentDefinition
+from app.services.agent_definition_resolver import ResolvedAgentDefinition
 from app.services.workspace_agent_tool_registry import load_workspace_agent_tool_registry
 
 
