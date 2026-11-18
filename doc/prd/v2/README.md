@@ -20,6 +20,16 @@ V2 不实现 AI OS、Managed VM、用户桌面 Edge Runtime 或通用 Computer R
    - **图范式（Workflow 轨道）**：服务强管控企业流程。确定性骨架、节点边界、审批与审计优先；执行路径由流程定义锁定，模型只在节点边界内出力。由工作流引擎（模块 03）承担。
    - **ReAct while + Harness 轨道（Agent Runtime）**：服务自由探索型工作任务。模型驱动的推理-行动循环（线性 while 步进：推理→行动→观察→再推理），harness 提供护栏（预算、审批、压缩、收尾否决、挂起恢复）而非硬编码流程。核心特性：**护栏不动，天花板随底层模型变强而自然抬升**——模型能力提升直接转化为任务完成质量，无需改流程定义。
    - 边界约束：Agent Runtime（模块 02）不做图编排（线性循环是有意决策，任意拓扑属过度供给）；工作流引擎不做自由探索（确定性是它的存在理由）。需要"流程中嵌智能"时由 Workflow 内 Agent 节点（决策 1）衔接两轨。
+   - **执行模式矩阵（范式选型规范）**：主流四范式在千智的落点判定——
+
+     | 范式 | 千智落点 | 轨道 | 判定 |
+     |---|---|---|---|
+     | 原生 while ReAct | `AgentLoop`（`execution_mode="react"`，默认） | Agent Runtime | 已落，主体资产 |
+     | Planner-Executor | `execution_mode="plan_and_execute"` + RequiredPlanMiddleware（计划约束 + 证据校验 + 收尾否决） | Agent Runtime | 已落，同循环执行模式 |
+     | 图编排 | 工作流引擎（模块 03） | Workflow | 已落（独立轨道） |
+     | 链式 Chain | 工作流线性 pipeline / runtime 无工具单轮 | 两轨退化形态 | 不独立落地（退化形态，独立抽象即冗余） |
+
+     选型纪律：**runtime 内禁止引入第二套调度范式**（图/Chain 进 runtime = 两套状态模型与恢复语义并存，冗余且互斥）；新范式诉求先对照本矩阵——覆盖不到的企业形态按模块级需求立项评审，不静默加塞。
 
 ## 3. V2 产品架构
 
