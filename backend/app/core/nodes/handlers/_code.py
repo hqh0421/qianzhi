@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
 from app.core.nodes.handlers._base import BaseNodeHandler
@@ -22,7 +21,6 @@ class CodeNodeHandler(BaseNodeHandler):
         if not code.strip():
             return NodeExecutionResult(status="failed", output="未提供代码。", error="代码执行节点必须提供 code 配置。", selected_handles={"error"})
 
-        upstream = self.upstream(context)
         input_data = dict(context.inputs)
         input_data["variables"] = dict(context.variables)
 

@@ -6,13 +6,8 @@ import json
 from typing import Any
 
 from app.core.nodes.base import NodeExecutionContext, NodeExecutionResult
-from app.core.nodes.utils import (
-    coerce_bool,
-    get_upstream_output,
-    parse_list_count,
-    render_template,
-    utc_now,
-)
+from app.core.nodes.utils import coerce_bool, get_upstream_output  # noqa: F401 —— coerce_bool 供兄弟 handler 经 _base 引用
+
 
 
 class BaseNodeHandler:

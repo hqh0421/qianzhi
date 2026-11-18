@@ -28,6 +28,7 @@ from app.core.agent.rsi.experiment import (
 from app.libs.logging import get_logger
 from app.models.harness_experiment import HarnessExperiment, HarnessExperimentRun
 from app.services import identity_service
+from app.services.harness_id_utils import new_id as _new_id
 
 logger = get_logger("services.harness_experiment")
 
@@ -36,12 +37,6 @@ AUDIT_RESOURCE_TYPE = "harness_experiment"
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
-
-
-def _new_id() -> str:
-    from uuid import uuid4
-
-    return uuid4().hex[:24]
 
 
 async def create_experiment(

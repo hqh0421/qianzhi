@@ -811,7 +811,6 @@ class LayoutAnalyzer:
 
     def _analyze_with_model(self, image) -> list[LayoutBlock]:
         """使用模型分析版面。"""
-        import layoutparser as lp
 
         layout = self._model.detect(image)
 

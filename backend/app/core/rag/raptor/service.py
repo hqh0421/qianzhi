@@ -15,7 +15,7 @@ RAPTOR (Recursive Abstractive Processing for Tree-Organized Retrieval) 是一种
 """
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np

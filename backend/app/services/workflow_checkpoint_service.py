@@ -170,7 +170,7 @@ class WorkflowCheckpointService:
         }
 
         # 使用 upsert_definition 更新工作流（包括 nodes 和 edges）
-        workflow = await self._workflow_repo.upsert_definition(
+        await self._workflow_repo.upsert_definition(
             workflow_dict,
             tenant_id=tenant_id,
         )

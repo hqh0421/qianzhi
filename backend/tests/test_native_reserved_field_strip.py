@@ -6,9 +6,8 @@
 首页对话全挂；required 的保留字段则维持拒绝（模型必须提供宿主字段 = 契约坏味）。
 """
 
-from typing import Any, Optional
+from typing import Optional
 
-import pytest
 from pydantic import BaseModel, Field
 
 from app.core.agent.framework.host_tools import adapt_tool

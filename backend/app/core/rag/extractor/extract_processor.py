@@ -6,7 +6,6 @@
 - 支持通过 parser_id 选择解析器：paddle_ocr / mineru
 """
 
-import os
 from pathlib import Path
 
 from app.core.rag.entities.document import Document

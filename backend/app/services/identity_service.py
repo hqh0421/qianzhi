@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.libs.logging import get_logger
-from app.models.identity import AuditLog, AuthSession, PasswordResetToken, User, Workspace, WorkspaceInvitation, WorkspaceMember, WorkspaceRole
+from app.models.identity import AuditLog, AuthSession, PasswordResetToken, User, Workspace, WorkspaceMember, WorkspaceRole
 
 
 ROLE_CAPABILITIES: dict[str, set[str]] = {

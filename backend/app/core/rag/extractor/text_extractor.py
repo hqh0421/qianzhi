@@ -1,6 +1,5 @@
 """纯文本提取器。"""
 
-from pathlib import Path
 
 from app.core.rag.entities.document import Document
 from app.core.rag.extractor.base import BaseExtractor

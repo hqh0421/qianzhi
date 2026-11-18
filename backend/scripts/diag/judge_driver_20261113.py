@@ -13,7 +13,6 @@ async def main() -> None:
     optimization_id = "c7c77e398dba4c298c7d5248"
     experiment_id = "8af6fa5cfbe944b78b8160ed"
 
-    from uuid import uuid4
 
     from app.db.session_factory import configure, session_factory
     from app.models.harness_optimization import (

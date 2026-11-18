@@ -314,7 +314,6 @@ def _handle_extract_from_subflow(
         workflow["nodes"] = [n for n in workflow.get("nodes", []) if n.get("id") != subflow_block_id]
         return
 
-    node_ids_moved = {n.get("id") for n in subflow_nodes}
     for node in subflow_nodes:
         if not any(n.get("id") == node.get("id") for n in workflow.get("nodes", [])):
             workflow.setdefault("nodes", []).append(node)
@@ -325,13 +324,6 @@ def _handle_extract_from_subflow(
             for e in workflow.get("edges", [])
         ):
             workflow.setdefault("edges", []).append(edge)
-
-    # 处理跨越边界的边
-    existing_edges = workflow.get("edges", [])
-    for edge in existing_edges:
-        source_in_moved = edge.get("source") in node_ids_moved
-        target_in_moved = edge.get("target") in node_ids_moved
-        # 如果一端在移动的节点中，一端不在，这条边已经在主 workflow 中，保留
 
     # 删除 subflow 块
     workflow["nodes"] = [n for n in workflow.get("nodes", []) if n.get("id") != subflow_block_id]

@@ -32,7 +32,7 @@ import re
 import sys
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
-from typing import Optional, Dict, List, Tuple
+from typing import Optional, List, Tuple
 
 # 北京时间 UTC+8
 TZ_BEIJING = timezone(timedelta(hours=8))

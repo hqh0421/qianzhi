@@ -13,10 +13,8 @@ from __future__ import annotations
 import io
 import json
 import os
-import re
 import time
 from pathlib import Path
-from typing import Any
 
 import requests
 
@@ -242,7 +240,6 @@ class MinerUPdfExtractor(BaseExtractor):
         resp = self._session.get(zip_url, timeout=MINERU_TIMEOUT)
         resp.raise_for_status()
 
-        documents = []
         with zipfile.ZipFile(io.BytesIO(resp.content)) as zf:
             # 查找 content_list.json 或 markdown 文件
             content_list = None
@@ -328,7 +325,7 @@ class MinerUPdfExtractor(BaseExtractor):
                 vlm_desc = item.get("vlm_description", "")
                 img_text = img_caption
                 if vlm_desc:
-                    img_text = f"{img_caption}\n{vlm_description}" if img_caption else vlm_desc
+                    img_text = f"{img_caption}\n{vlm_desc}" if img_caption else vlm_desc
                 if img_text.strip():
                     documents.append(Document(
                         page_content=img_text,

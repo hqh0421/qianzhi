@@ -3,7 +3,6 @@
 对标 RAGFlow：CSV 作为表格 Document 返回（HTML 格式）。
 """
 
-from pathlib import Path
 
 from app.core.rag.entities.document import Document
 from app.core.rag.extractor.base import BaseExtractor

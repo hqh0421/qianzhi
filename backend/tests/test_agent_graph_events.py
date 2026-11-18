@@ -9,45 +9,7 @@ from app.core.agent.engine import AIMessage, InMemoryCheckpointStore
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
 from app.core.agent.harness import create_native_agent
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
-
-
-class _FakeChatModel:
-    """自研协议的桩模型：循环调 ainvoke；脚本化逻辑保留在 _generate。
-
-    类属性里的 list/dict/set 默认值会按实例深拷贝，避免多个用例共享同一个
-    可变默认（对齐原 pydantic 字段的行为）。
-    """
-
-    def __init__(self, **kwargs):
-        import copy
-        import typing
-
-        # ClassVar 注解的类属性是跨用例共享的记录面（如 bind_tools 的 observed），
-        # 不按实例深拷贝——对齐 pydantic 时代 ClassVar 不进实例字段的语义。
-        class_vars = {
-            name
-            for klass in type(self).__mro__
-            for name, hint in (getattr(klass, "__annotations__", None) or {}).items()
-            if (isinstance(hint, str) and "ClassVar" in hint) or typing.get_origin(hint) is typing.ClassVar
-        }
-        for name, default in vars(type(self)).items():
-            if name.startswith("_") or name in class_vars:
-                continue
-            if isinstance(default, (list, dict, set)) and not callable(default):
-                setattr(self, name, copy.deepcopy(default))
-        for key, value in kwargs.items():
-            setattr(self, key, value)
-
-    def model_copy(self, *, update=None, deep=False):
-        clone = object.__new__(type(self))
-        clone.__dict__.update(self.__dict__)
-        if update:
-            for key, value in update.items():
-                setattr(clone, key, value)
-        return clone
-
-    async def ainvoke(self, messages, **kwargs):
-        return self._generate(messages)
+from tests.helpers.fake_model import SharedFakeModel as _FakeChatModel
 
 
 class Model(_FakeChatModel):

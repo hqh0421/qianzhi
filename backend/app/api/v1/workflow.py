@@ -728,8 +728,8 @@ async def generate_workflow(
         await session.commit()
         logger.info("Created blank workflow: id=%s", workflow_id)
 
-        # 2. 用 copilot tool calling 填充节点
-        result = await agent_chat_service.execute_agent_chat(
+        # 2. 用 copilot tool calling 填充节点（结果经 workflow 落库，响应体不使用）
+        await agent_chat_service.execute_agent_chat(
             session,
             AgentChatRequest(
                 surface="workflow_copilot",

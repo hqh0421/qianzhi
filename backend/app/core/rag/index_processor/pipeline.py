@@ -16,8 +16,6 @@ from app.core.rag.embedding.base import BaseEmbedding
 from app.core.rag.entities.document import Document
 from app.core.rag.entities.processing_config import ProcessingRule
 from app.core.rag.index_processor.base import BaseIndexProcessor
-from app.core.rag.keyword.base import BaseKeywordStore
-from app.core.rag.vector_store.base import BaseVectorStore
 from app.libs.logging import get_logger
 
 logger = get_logger("rag.index_pipeline")

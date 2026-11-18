@@ -45,7 +45,7 @@ class OpenAIEmbedding(BaseEmbedding):
                 embeddings = await self._embed_batch(batch)
                 for j, emb in enumerate(embeddings):
                     all_embeddings[batch_indices[j]] = emb
-            except Exception as e:
+            except Exception:
                 # 批量失败，记录需要逐 chunk 重试的索引
                 failed_indices.extend(batch_indices)
                 batch_content_preview = []

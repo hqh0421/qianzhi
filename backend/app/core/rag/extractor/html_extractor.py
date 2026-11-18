@@ -1,7 +1,6 @@
 """HTML 文档提取器。"""
 
 import re
-from pathlib import Path
 
 from app.core.rag.entities.document import Document
 from app.core.rag.extractor.base import BaseExtractor

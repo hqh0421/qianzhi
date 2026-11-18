@@ -180,7 +180,6 @@ class ObjectStorageService:
             tuple[bytes, str]: (字节内容, 对象名称)
         """
         import asyncio
-        from io import BytesIO
 
         async def _download():
             response = await asyncio.to_thread(

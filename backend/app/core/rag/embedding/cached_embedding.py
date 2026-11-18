@@ -10,7 +10,6 @@ import struct
 
 import redis
 
-from app.config import settings
 from app.core.rag.embedding.base import BaseEmbedding
 from app.libs.logging import get_logger
 

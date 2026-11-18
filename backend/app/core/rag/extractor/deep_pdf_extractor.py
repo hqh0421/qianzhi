@@ -12,7 +12,6 @@ from __future__ import annotations
 import html as html_module
 import re
 from pathlib import Path
-from typing import Any
 
 from app.core.rag.entities.document import Document
 from app.core.rag.extractor.base import BaseExtractor

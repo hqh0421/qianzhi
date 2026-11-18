@@ -7,16 +7,12 @@
 3. 按来源打散结果
 """
 
-import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from app.core.rag.data_post_processor import DataPostProcessor
 from app.core.rag.embedding.base import BaseEmbedding
 from app.core.rag.entities.document import Document
 from app.core.rag.entities.retrieval_config import RetrievalConfig
-from app.core.rag.keyword.base import BaseKeywordStore
-from app.core.rag.vector_store.base import BaseVectorStore
 from app.libs.logging import get_logger
 
 logger = get_logger("rag.retrieval.multi_kb")

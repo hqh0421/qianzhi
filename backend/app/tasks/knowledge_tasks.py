@@ -32,7 +32,7 @@ def _detect_content_type(content: str) -> str:
 
     return "text"
 
-from sqlalchemy import create_engine, select, update
+from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import sessionmaker
 

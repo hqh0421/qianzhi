@@ -3,7 +3,6 @@
 对标 RAGFlow：将每个 sheet 作为独立的表格 Document 返回。
 """
 
-from pathlib import Path
 
 from app.core.rag.entities.document import Document
 from app.core.rag.extractor.base import BaseExtractor

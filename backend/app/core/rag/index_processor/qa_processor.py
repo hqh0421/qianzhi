@@ -239,15 +239,8 @@ class QAIndexProcessor(BaseIndexProcessor):
 
         先检索匹配的问答对，然后返回格式化的答案文档。
         """
-        from app.core.rag.entities.retrieval_config import RetrievalConfig, RetrievalMethod
-
-        config = RetrievalConfig(
-            retrieval_method=RetrievalMethod.SEMANTIC,
-            top_k=top_k,
-        )
-
-        # 这里假设 vector_store 可以直接搜索
-        # 实际使用时需要通过 RetrievalService
+        # 注：原计划经 RetrievalConfig/RetrievalService 走统一检索，当前实现
+        # 直接用 vector_store.search；配置对象在接入 RetrievalService 时再引入。
         results = await self.vector_store.search(query, top_k=top_k)
 
         # 转换为答案文档

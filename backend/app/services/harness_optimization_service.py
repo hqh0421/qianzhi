@@ -34,6 +34,7 @@ from app.models.harness_optimization import (
     HarnessOptimization,
 )
 from app.services import identity_service
+from app.services.harness_id_utils import new_id as _new_id
 
 logger = get_logger("services.harness_optimization")
 
@@ -62,12 +63,6 @@ class UnknownScenarioError(OptimizationUnavailableError):
 
 class OptimizationConflictError(OptimizationUnavailableError):
     """已有进行中的优化：防止重复点击把同一套任务集重复烧一遍。"""
-
-
-def _new_id() -> str:
-    from uuid import uuid4
-
-    return uuid4().hex[:24]
 
 
 def scenario_dir(subagent_id: str) -> Path:
