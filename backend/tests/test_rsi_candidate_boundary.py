@@ -92,3 +92,52 @@ def test_tool_count_limit() -> None:
     result = validate_candidate_spec({"toolNames": [f"tool_{i}" for i in range(MAX_TOOL_COUNT + 1)]})
     assert result.ok is False
     assert "too_many" in result.codes
+
+
+class TestModelRolePolicy:
+    """14/ME-2 模型配比候选：白名单/结构校验/人工复核标记。"""
+
+    def test_valid_policy_is_sanitized_and_requires_manual_review(self):
+        from app.core.agent.rsi.candidate_boundary import validate_candidate_spec
+
+        result = validate_candidate_spec({
+            "modelRolePolicy": {"executor": "model-abc-123", "planner": "model-strong-9"},
+        })
+        assert result.ok, result.violations
+        assert result.sanitized["modelRolePolicy"] == {
+            "executor": "model-abc-123", "planner": "model-strong-9",
+        }
+        assert result.requires_manual_review() is True, "配比变更必须强制人工复核"
+
+    def test_invalid_role_rejected(self):
+        from app.core.agent.rsi.candidate_boundary import validate_candidate_spec
+
+        result = validate_candidate_spec({"modelRolePolicy": {"ceo": "model-x"}})
+        assert not result.ok
+        assert "role_not_allowed" in result.codes
+
+    def test_empty_or_non_dict_rejected(self):
+        from app.core.agent.rsi.candidate_boundary import validate_candidate_spec
+
+        for bad in ({}, "executor", 42):
+            result = validate_candidate_spec({"modelRolePolicy": bad})
+            assert not result.ok, bad
+            assert "modelRolePolicy" in result.codes or "type_invalid" in result.codes
+
+    def test_blank_model_id_rejected(self):
+        from app.core.agent.rsi.candidate_boundary import validate_candidate_spec
+
+        result = validate_candidate_spec({"modelRolePolicy": {"executor": "   "}})
+        assert not result.ok
+        assert "model_id_invalid" in result.codes
+
+    def test_instructions_and_policy_can_combine(self):
+        """配比与指令可同候选叠加（都需人工复核）。"""
+        from app.core.agent.rsi.candidate_boundary import validate_candidate_spec
+
+        result = validate_candidate_spec({
+            "instructions": "换成简洁风格",
+            "modelRolePolicy": {"executor": "model-fast-1"},
+        })
+        assert result.ok, result.violations
+        assert result.requires_manual_review() is True

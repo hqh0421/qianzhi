@@ -17,7 +17,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-ALLOWED_SPEC_FIELDS = frozenset({"instructions", "toolNames", "maxSteps", "executionStrategy"})
+ALLOWED_SPEC_FIELDS = frozenset(
+    {"instructions", "toolNames", "maxSteps", "executionStrategy", "modelRolePolicy"}
+)
+ALLOWED_MODEL_ROLES = frozenset({'main', 'planner', 'executor', 'reviewer'})
 ALLOWED_EXECUTION_STRATEGIES = frozenset({"auto", "react", "plan_and_execute"})
 
 MAX_INSTRUCTIONS_CHARS = 20_000
@@ -47,8 +50,12 @@ class BoundaryResult:
         return [v.code for v in self.violations]
 
     def requires_manual_review(self) -> bool:
-        """指令被改写时必须人工看 diff；这不是失败，是流程要求。"""
-        return "instructions" in self.sanitized
+        """指令或模型配比被改写时必须人工看 diff；这不是失败，是流程要求。
+
+        模型配比变更（14/ME-2）属执行策略级变更——直接决定"哪个模型花哪类
+        token"，与改指令同级，强制人工复核。
+        """
+        return "instructions" in self.sanitized or "modelRolePolicy" in self.sanitized
 
 
 def _violate(result: BoundaryResult, field_name: str, code: str, message: str) -> None:
@@ -165,6 +172,27 @@ def validate_candidate_spec(
             )
         else:
             sanitized["executionStrategy"] = value
+
+    if "modelRolePolicy" in spec:
+        # 14/ME-2 模型配比候选：role → model_id 映射。结构校验在此（纯函数）；
+        # 模型存在性/enabled 校验由有 session 的服务层复核（提案/采纳两处）。
+        value = spec["modelRolePolicy"]
+        if not isinstance(value, dict) or not value:
+            _violate(result, "modelRolePolicy", "type_invalid",
+                     "modelRolePolicy 必须是非空对象（role → modelId）")
+        else:
+            bad_roles = sorted(set(value) - ALLOWED_MODEL_ROLES)
+            if bad_roles:
+                _violate(result, "modelRolePolicy", "role_not_allowed",
+                         f"模型角色越界：{bad_roles}（仅允许 main/planner/executor/reviewer）")
+            for role, model_id in sorted(value.items()):
+                if role in ALLOWED_MODEL_ROLES and (
+                    not isinstance(model_id, str) or not model_id.strip()
+                ):
+                    _violate(result, "modelRolePolicy", "model_id_invalid",
+                             f"{role} 的 modelId 必须是非空字符串")
+            if not result.violations:
+                sanitized["modelRolePolicy"] = dict(value)
 
     result.ok = not result.violations
     # fail-closed：任一项违规就整体拒绝，不返回"部分可用"的 spec，
