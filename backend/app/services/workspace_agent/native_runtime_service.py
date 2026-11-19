@@ -9,6 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.agent.abort import AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
+from app.core.agent.constraints import (
+    resolve_constraint_profile,
+    resolve_execution_strategy,
+)
 from app.core.agent.db_transaction import release_transaction_before_external_wait
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.framework import AgentDefinition, AgentExecutionContext
@@ -121,6 +125,23 @@ async def run_native_workspace_agent(
     # prompt 路由可能与挂起时不同——短句路由回 react）。恢复决策必须在
     # planning_tool_names / upfront_names / stack 计算之前落定，否则 definition
     # 的工具清单与 RequiredPlanMiddleware 的挂载会各说各话（工具三源校验 400）。
+    # 19/FR-4 约束档位仲裁：autonomous 档（强模型）下计划类脚手架退役——
+    # plan_and_execute 降级 react（收尾否决门/计划契约随之不适用）；围栏与地基
+    # 任何档位永驻。恢复路径的档位仲裁已在 _restore_suspended_execution_mode
+    # 之前由 settings 决定（档位是部署级配置，非 per-run 旋钮）。
+    constraint_profile = resolve_constraint_profile(
+        getattr(settings, "constraint_profile", "balanced")
+    )
+    execution_strategy = resolve_execution_strategy(
+        execution_strategy,
+        model_tier=str(getattr(model_config, "model", "") or ""),
+        constraint_profile=constraint_profile,
+    )
+    if constraint_profile == "autonomous" and execution_strategy == "react":
+        logger.info(
+            "Constraint profile autonomous active: scaffold retirement applied "
+            "(plan_and_execute -> react), fences/foundation unchanged"
+        )
     if approval_id:
         restored_mode = await _restore_suspended_execution_mode(
             workspace_id=workspace_id,

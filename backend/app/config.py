@@ -1,3 +1,4 @@
+from typing import Literal
 from urllib.parse import urlparse
 
 from pydantic import Field, model_validator
@@ -101,6 +102,9 @@ class Settings(BaseSettings):
     agent_harness_compaction_ratio: float = Field(default=0.8, ge=0, le=1)
     # 18/FR-9 内核观测开关：开启后内核事件镜像为 OTel GenAI spans（生产灰度窗口用）。
     otel_enabled: bool = False
+    # 19/FR-4 约束档位：guarded(弱模型全脚手架) / balanced(现状) / autonomous(
+    # 强模型档：plan_and_execute 降级 react，计划类脚手架退役；围栏/地基永驻)。
+    constraint_profile: Literal["guarded", "balanced", "autonomous"] = "balanced"
     # Per-run environment resource quotas (file ops / write bytes / network calls)
     # enforced inside AgentToolRegistry.execute before any tool side effect.
     agent_environment_quota_enabled: bool = False
