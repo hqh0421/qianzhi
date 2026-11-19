@@ -129,12 +129,7 @@ class AgentLoop:
         model = self.model.bind_tools(list(request.tools)) if request.tools else self.model
         # 19/FR-6 全轮流式：sink 存在且模型实现 astream 即流式（provider events
         # 回传 tool_calls 分片聚合，工具轮语义完整）。无 astream 或无 sink 降级。
-        sink_now = current_stream_sink()
-        import os as _os
-
-        if _os.environ.get("STREAM_DEBUG"):
-            print(f"[loop] sink={'SET' if sink_now else 'NONE'} astream={callable(getattr(model, 'astream', None))} tools={len(request.tools)}", flush=True)
-        if sink_now is not None:
+        if current_stream_sink() is not None:
             astream = getattr(model, "astream", None)
             if callable(astream):
                 return await astream(payload)

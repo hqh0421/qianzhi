@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.agent.abort import AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
+from app.core.agent.model_policy import resolve_role_model
 from app.core.agent.constraints import (
     resolve_constraint_profile,
     resolve_execution_strategy,
@@ -250,9 +251,25 @@ async def run_native_workspace_agent(
         conversation_id,
         " -> ".join(describe_stack(stack)),
     )
+    # 14/ME-1 角色模型拆分：executor 类子代理用工作区 executor 角色模型
+    # （快速模型低推理），supervisor 保持 main 模型——思考用聪明模型、执行用
+    # 快速模型。未配置 executor 模型时全部继承 supervisor（零回归）。
+    subagent_model_configs: dict[str, Any] = {}
+    executor_resolved = await resolve_role_model(
+        session, workspace_id, "executor", model_config
+    )
+    if not executor_resolved.inherited and executor_resolved.config is not None:
+        subagent_model_configs = {
+            spec.definition.name: executor_resolved.config for spec in specs
+        }
+        logger.info(
+            "Executor role model applied to subagents: models=%s inherited=False",
+            sorted(subagent_model_configs),
+        )
     runtime = create_native_agent(
         definition,
         model_config=model_config,
+        subagent_model_configs=subagent_model_configs or None,
         tools=direct_tools,
         subagents=specs,
         resource_budget=resource_budget,
@@ -262,6 +279,21 @@ async def run_native_workspace_agent(
         persistence=persistence,
         revision="workspace-supervisor-native-v5",
     )
+    if progress_callback is not None and (subagent_model_configs or executor_resolved.inherited is False):
+        result_cb = progress_callback({
+            "type": "agent_model_policy_resolved",
+            "roles": {
+                "main": {"model": getattr(model_config, "model", ""), "inherited": False},
+                "executor": {
+                    "model": getattr(executor_resolved.config, "model", ""),
+                    "inherited": executor_resolved.inherited,
+                },
+            },
+        })
+        import inspect as _inspect
+
+        if _inspect.isawaitable(result_cb):
+            await result_cb
     await release_transaction_before_external_wait(session)
     context = AgentExecutionContext(
         workspace_id=workspace_id,

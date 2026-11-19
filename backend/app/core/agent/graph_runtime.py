@@ -409,10 +409,6 @@ class GraphRuntime:
             # 作用域限本轮 run/resume；astream 只在无工具绑定轮启用（loop 判定）。
             stream_token = None
             progress_callback = context.progress_callback
-            import os as _os
-
-            if _os.environ.get("STREAM_DEBUG"):
-                print(f"[runtime] progress_callback={'SET' if progress_callback else 'NONE'}", flush=True)
             if progress_callback is not None:
                 from app.core.agent.engine.streaming import set_stream_sink
 

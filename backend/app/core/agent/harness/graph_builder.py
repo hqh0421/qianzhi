@@ -1,5 +1,7 @@
 """Opt-in high-code Harness backed by the native agent engine."""
 
+from typing import Any
+
 from app.core.agent.framework.contracts import AgentDefinition
 from app.core.agent.framework.host_tools import adapt_tool
 from app.core.agent.framework.model_adapter import create_chat_model, model_config_fingerprint
@@ -21,6 +23,7 @@ def create_native_agent(
     hooks=(),
     persistence=None,
     subagents: tuple[NativeSubAgentSpec, ...] = (),
+    subagent_model_configs: dict[str, Any] | None = None,
     resource_budget=None,
 ) -> GraphRuntime:
     """The trusted host resolves identity, tool implementations, model and persistence.
@@ -72,13 +75,25 @@ def create_native_agent(
         registry.register(tool)
     if resource_budget is not None:
         registry.attach_resource_budget(resource_budget)
+    # 14/ME-1 角色模型拆分：子代理可按职责使用独立模型（executor 类用快速模型，
+    # supervisor 用 main 强模型）。未配置的子代理继承 supervisor 模型；配置了独立
+    # 模型的子代理，revision 追加该模型指纹段——模型变更传导到 checkpoint 绑定
+    # 校验（与 supervisor 的 :model: 段同语义）。
     child_runtimes = {
         spec.definition.name: create_native_agent(
             spec.definition,
-            model=model,
+            model=None if (subagent_model_configs or {}).get(spec.definition.name) is not None else model,
+            model_config=(subagent_model_configs or {}).get(spec.definition.name),
             tools=spec.tools,
             checkpointer=checkpointer,
-            revision=f"{revision}:subagent:{spec.definition.name}",
+            revision=(
+                f"{revision}:subagent:{spec.definition.name}"
+                + (
+                    f":model:{model_config_fingerprint(subagent_model_configs[spec.definition.name])}"
+                    if (subagent_model_configs or {}).get(spec.definition.name) is not None
+                    else ""
+                )
+            ),
             persistence=persistence,
             resource_budget=resource_budget,
         )
