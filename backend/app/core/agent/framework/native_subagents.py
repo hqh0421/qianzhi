@@ -11,11 +11,15 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from app.core.agent.abort import AbortError
+from app.core.agent.acceptance import validate_native_delegate_result
 from app.core.agent.engine import HostTool, request_approval
 from app.core.agent.framework.contracts import AgentDefinition
 from app.core.agent.framework.host_tools import digest, get_host
 from app.core.agent.subagent import SubAgentDefinition
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
+from app.libs.logging import get_logger
+
+logger = get_logger("agent.native_subagents")
 
 
 class NativeSubAgentInput(BaseModel):
@@ -225,10 +229,25 @@ def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> HostTool:
                 reason=f"subagent_{result.status}",
                 summary=partial[:500] if partial else "子代理未产出结果（可能已达到步数预算上限）",
             )
-        return json.dumps(
+        success_payload = json.dumps(
             {"ok": True, "summary": result.content, "subagent": spec.definition.name},
             ensure_ascii=False,
         )
+        # 19/FR-6 验证型护栏：委派结果硬门禁——"自信的错误"在此被拦成
+        # ok=false 回执（带 reason），supervisor 可重试委派或换路径，而不是
+        # 把疑似坏结果当证据归拢给用户。
+        gate = validate_native_delegate_result(spec.definition.name, success_payload)
+        if not gate.passed:
+            logger.warning(
+                "native delegate hard gate rejected result: subagent=%s errors=%s",
+                spec.definition.name, gate.errors,
+            )
+            return _subagent_failure_payload(
+                spec.definition.name,
+                reason="delegate_gate_rejected",
+                summary=f"{'; '.join(gate.errors)}｜子代理产出片段：{str(result.content or '')[:300]}",
+            )
+        return success_payload
 
     return HostTool(
         name=spec.definition.name,

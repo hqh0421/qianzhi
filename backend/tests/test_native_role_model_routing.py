@@ -11,10 +11,6 @@ from types import SimpleNamespace
 
 from pydantic import BaseModel
 
-
-class Empty(BaseModel):
-    pass
-
 from app.core.agent.engine import InMemoryCheckpointStore
 from app.core.agent.framework.model_adapter import model_config_fingerprint
 from app.core.agent.framework.native_subagents import build_native_subagent_specs
@@ -22,6 +18,9 @@ from app.core.agent.harness.graph_builder import create_native_agent
 from app.core.agent.subagent import SubAgentDefinition
 from app.core.agent.tools.registry import AgentToolRegistry
 
+
+class Empty(BaseModel):
+    pass
 
 class _TaggedModel:
     """轻桩：身份标记 + 最小推理（委派/收尾两态）。"""
@@ -179,3 +178,58 @@ def asyncio_run(coro):
     import asyncio
 
     return asyncio.run(coro, loop_factory=asyncio.SelectorEventLoop)
+
+
+class TestNativeDelegateHardGate:
+    """验证型护栏第一批（19/FR-6）：native 委派结果硬门禁——"自信的错误"拦成 ok=false。"""
+
+    def _gate(self, text: str):
+        from app.core.agent.acceptance import validate_native_delegate_result
+
+        return validate_native_delegate_result("research", text)
+
+    def test_valid_success_passes(self):
+        import json as _json
+
+        gate = self._gate(_json.dumps({
+            "ok": True, "summary": "调研结论：MVCC 是多版本并发控制", "subagent": "research",
+        }))
+        assert gate.passed
+
+    def test_success_without_summary_rejected(self):
+        import json as _json
+
+        gate = self._gate(_json.dumps({"ok": True, "summary": "", "subagent": "research"}))
+        assert not gate.passed
+        assert any("summary" in e for e in gate.errors)
+
+    def test_success_with_error_markers_rejected(self):
+        import json as _json
+
+        gate = self._gate(_json.dumps({
+            "ok": True,
+            "summary": "任务完成。Traceback (most recent call last): ...",
+            "subagent": "research",
+        }))
+        assert not gate.passed
+        assert any("错误标记" in e for e in gate.errors)
+
+    def test_failure_without_reason_rejected(self):
+        import json as _json
+
+        gate = self._gate(_json.dumps({"ok": False, "summary": "失败了"}))
+        assert not gate.passed
+        assert any("reason" in e for e in gate.errors)
+
+    def test_failure_with_reason_passes(self):
+        import json as _json
+
+        gate = self._gate(_json.dumps({
+            "ok": False, "reason": "budget_exhausted", "summary": "预算耗尽",
+        }))
+        assert gate.passed
+
+    def test_non_json_rejected(self):
+        gate = self._gate("这不是 JSON")
+        assert not gate.passed
+        assert any("JSON" in e for e in gate.errors)

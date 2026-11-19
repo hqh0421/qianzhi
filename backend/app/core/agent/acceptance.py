@@ -50,6 +50,44 @@ def validate_subagent_result(result: SubAgentResult) -> HardGateResult:
     return HardGateResult(not errors, errors)
 
 
+def validate_native_delegate_result(name: str, result_text: str) -> HardGateResult:
+    """Native 子代理委派结果的硬门禁（19/FR-6 验证型护栏第一批）。
+
+    与 ``validate_subagent_result``（legacy SubAgentResult 形态）同一意图，适配
+    native 委派的 JSON 文本形态（``{"ok":bool,"summary":str,...}``）。校验：
+    JSON 可解析、成功必有摘要、成功不得内嵌未处理错误标记。失败时把结果
+    转成 ok=false 的结构化回执（附 reason），supervisor 可重试委派或换路径
+    ——"验证自信的错误"是强模型时代的主要护栏种类。
+    """
+    errors: list[str] = []
+    payload: dict[str, Any] = {}
+    try:
+        parsed = json.loads(result_text)
+        if isinstance(parsed, dict):
+            payload = parsed
+        else:
+            errors.append("委派结果不是 JSON 对象")
+    except (TypeError, ValueError):
+        errors.append("委派结果不是合法 JSON")
+
+    if not errors:
+        ok = payload.get("ok")
+        summary = str(payload.get("summary") or "")
+        if ok is not True and "reason" not in payload:
+            errors.append("失败结果缺少 reason（supervisor 无法判断是否可重试）")
+        if ok is True and not summary.strip():
+            errors.append("成功委派缺少 summary（supervisor 无从归拢）")
+        if ok is True and _ERROR_MARKERS.search(summary):
+            errors.append("成功结果内嵌未处理错误标记")
+
+    if not errors:
+        return HardGateResult(passed=True)
+    return HardGateResult(
+        passed=False,
+        errors=errors,
+    )
+
+
 def compact_acceptance_payload(task: str, result: SubAgentResult) -> dict[str, Any]:
     report = result.execution_report or {}
     return {
