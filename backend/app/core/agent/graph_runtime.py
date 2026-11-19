@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import AsyncExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import uuid4
 from weakref import WeakValueDictionary
 
@@ -166,10 +166,13 @@ class GraphRuntime:
         hooks=(),
         persistence=None,
         resource_budget=None,
+        delegates: dict[str, "GraphRuntime"] | None = None,
     ):
         self.definition = definition
         self.persistence = persistence
         self.resource_budget = resource_budget
+        # 19/FR-5 子代理级时间旅行：name → child GraphRuntime（Actor 监督树引用）。
+        self.delegates = dict(delegates or {})
         self.binding = digest({"definition": definition.model_dump(), "revision": revision, "tools": tool_fingerprint})
         self._store = checkpointer
         self._loop = build_agent_loop(
@@ -286,6 +289,111 @@ class GraphRuntime:
     async def retry(self, *, context: AgentExecutionContext):
         """Resume a failed graph task; completed tool nodes use the saved state."""
         return await self._invoke(None, context=context, decisions=None, retry=True)
+
+    def _delegate_thread_id(self, *, name: str, call_id: str, task: str, context: AgentExecutionContext) -> str:
+        """重建子代理委派线程 id（口径与 adapt_native_subagent 的 child_context 同构）。"""
+        from app.core.agent.framework.host_tools import digest
+
+        return digest(
+            [
+                "qianzhi-native-subagent-v1",
+                self._config(context)["configurable"]["thread_id"],
+                call_id,
+                name,
+                task,
+            ]
+        )
+
+    async def list_delegates(self, *, context: AgentExecutionContext) -> list[dict]:
+        """枚举本线程的历史委派（19/FR-5 子代理级时间旅行的定位入口）。
+
+        扫 supervisor 消息历史里的委派 tool_calls（子代理名在 definition.tools
+        且是 delegates 成员），反推 child thread_id 与任务文本——审计/复诊场景
+        由此选择要回放的委派。
+        """
+        config = self._config(context)
+        thread_id = config["configurable"]["thread_id"]
+        stored = await self._store.load_latest(thread_id)
+        if stored is None:
+            return []
+        out: list[dict] = []
+        for message in (stored.state or {}).get("messages") or []:
+            for call in getattr(message, "tool_calls", None) or []:
+                name = str(call.get("name") or "")
+                child = self.delegates.get(name)
+                if child is None:
+                    continue
+                task = str((call.get("args") or {}).get("task") or "")
+                out.append({
+                    "call_id": str(call.get("id") or ""),
+                    "subagent": name,
+                    "task": task,
+                    "thread_scope_id": self._delegate_thread_id(
+                        name=name, call_id=str(call.get("id") or ""), task=task, context=context
+                    ),
+                })
+        return out
+
+    async def replay_delegate(
+        self, *, name: str, call_id: str, task: str, context: AgentExecutionContext
+    ) -> Any:
+        """子代理级时间旅行：从指定委派 child 线程的最新时点重跑执行。
+
+        副作用由幂等账本把守（子代理与主代理共用 durable 语义）；
+        checkpoint 不存在时显式报错带指引。
+        """
+        child = self.delegates.get(name)
+        if child is None:
+            raise ValueError(f"Unknown delegate subagent: {name!r}")
+        scope_thread_id = self._delegate_thread_id(
+            name=name, call_id=call_id, task=task, context=context
+        )
+        return await self._replay_child_latest(child, scope_thread_id, context)
+
+    async def _replay_child_latest(
+        self, child, scope_thread_id: str, context: AgentExecutionContext
+    ) -> Any:
+        """子代理回放：按 scope 线程 id 定位 child runtime 的最新快照并重跑。
+
+        ``scope_thread_id`` 是 adapt_native_subagent 派生的 thread_scope_id；
+        child runtime 的最终 thread_id 由其自身 ``_config`` 再 digest 一层。
+        """
+        from types import SimpleNamespace
+
+        child_context = replace(
+            context,
+            thread_scope_id=scope_thread_id,
+            conversation_id=scope_thread_id,
+        )
+        child_config = child._config(child_context)
+        child_thread_id = child_config["configurable"]["thread_id"]
+        # builder 构造时 child 与 supervisor 共用同一 checkpointer——委派快照在
+        # supervisor 的 store 里（child._store 在测试注入独立 store 的场景下为空）。
+        stored = await self._store.load_latest(child_thread_id)
+        if stored is None:
+            raise ValueError(
+                f"Delegate snapshot not found: subagent thread={child_thread_id[:16]}… "
+                "该委派可能发生在当前 store 之外或快照已被清理。"
+            )
+        # 子代理回放的执行环境：child 自己的 HostInvocation（委派工具执行需要
+        # 认证上下文，与 adapt_native_subagent 的 child_context 同构）。
+        from app.core.agent.framework.host_tools import HostInvocation, host_invocation
+
+        host = HostInvocation(
+            child_context,
+            child.definition,
+            child.binding,
+            child_thread_id,
+            model_calls=0,
+            run_id=uuid4().hex,
+        )
+        token = host_invocation.set(host)
+        try:
+            return await child._loop.ainvoke(
+                {"qianzhi_replay_from": stored.checkpoint_id}, child_config, abort_signal=None
+            )
+        finally:
+            host_invocation.reset(token)
 
     async def replay_from(self, checkpoint_id: str, *, context: AgentExecutionContext):
         """时间旅行回放（19/FR-5）：从指定快照重跑，副作用由幂等账本把守。

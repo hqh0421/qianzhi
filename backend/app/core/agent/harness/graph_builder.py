@@ -70,6 +70,14 @@ def create_native_agent(
     ):
         raise ValueError("Native host, subagent and middleware tool names must be unique")
     if set().union(*declared_sources) != set(definition.tools):
+        import os as _os
+
+        if _os.environ.get("UNION_DEBUG"):
+            print(
+                f"[union] def.tools={set(definition.tools)} union={set().union(*declared_sources)} "
+                f"host={set(available)} subs={subagent_names} middleware={middleware_tool_names}",
+                flush=True,
+            )
         raise ValueError("Host, subagent and middleware tools must exactly match AgentDefinition.tools")
     for tool in available.values():
         registry.register(tool)
@@ -118,6 +126,9 @@ def create_native_agent(
         revision=revision,
         persistence=persistence,
         resource_budget=resource_budget,
+        # 19/FR-5 子代理级时间旅行：supervisor 持有 delegate 映射，
+        # replay_delegate 据此定位子代理 runtime 与其 checkpoint。
+        delegates=dict(child_runtimes),
         tool_fingerprint=[
             (
                 name,
