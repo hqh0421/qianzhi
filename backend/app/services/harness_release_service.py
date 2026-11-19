@@ -51,6 +51,67 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+async def _apply_model_role_policy(
+    session: AsyncSession, *, workspace_id: str, policy: dict[str, str]
+) -> list[str]:
+    """把 modelRolePolicy 同步进 workspace.agent_model_policy（14/ME-2 生效链）。
+
+    role → ``{role}ModelId`` 字段；空 modelId 视为清除该项（恢复继承默认）。
+    返回实际写入的 role 清单。
+    """
+    if not policy:
+        return []
+    from app.models.identity import Workspace
+
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None:
+        return []
+    applied = _apply_policy_to_workspace(workspace, policy)
+    await session.flush()
+    return applied
+
+
+def _apply_policy_to_workspace(workspace: Any, policy: dict[str, str]) -> list[str]:
+    """对 workspace 对象执行配比写入（纯对象操作，测试可直接注入假 workspace）。"""
+    policy_map = dict(workspace.agent_model_policy or {})
+    applied: list[str] = []
+    for role, model_id in policy.items():
+        key = f"{role}ModelId"
+        policy_map[key] = model_id
+        applied.append(role)
+    workspace.agent_model_policy = policy_map
+    return applied
+
+
+async def _revoke_model_role_policy(
+    session: AsyncSession, *, workspace_id: str, roles: list[str]
+) -> list[str]:
+    """回滚语义：把被回滚 release 的配比角色恢复为继承默认（清除 ModelId 项）。"""
+    if not roles:
+        return []
+    from app.models.identity import Workspace
+
+    workspace = await session.get(Workspace, workspace_id)
+    if workspace is None:
+        return []
+    revoked = _revoke_policy_on_workspace(workspace, roles)
+    await session.flush()
+    return revoked
+
+
+def _revoke_policy_on_workspace(workspace: Any, roles: list[str]) -> list[str]:
+    """对 workspace 对象清除配比角色（恢复继承默认）。"""
+    policy_map = dict(workspace.agent_model_policy or {})
+    revoked: list[str] = []
+    for role in roles:
+        key = f"{role}ModelId"
+        if policy_map.get(key):
+            policy_map.pop(key, None)
+            revoked.append(role)
+    workspace.agent_model_policy = policy_map
+    return revoked
+
+
 async def adopt_candidate(
     session: AsyncSession,
     *,
@@ -145,13 +206,20 @@ async def adopt_candidate(
             "judgeOutcome": verdict.judge_outcome,
         },
     )
+    # 14/ME-2 生效链：模型配比（role→modelId）同步到 workspace.agent_model_policy
+    # ——ME-1 的 resolve_role_model 读这里，采纳即刻对新 run 生效（数据驱动热更）。
+    policy_applied = await _apply_model_role_policy(
+        session, workspace_id=workspace_id, policy=normalized.model_role_policy
+    )
     await session.commit()
     logger.info(
-        "harness_rsi.release_adopted subagent=%s revision=%d experiment=%s candidate=%s",
+        "harness_rsi.release_adopted subagent=%s revision=%d experiment=%s candidate=%s "
+        "model_policy_applied=%s",
         experiment.subagent_id,
         revision,
         experiment.id,
         candidate_id,
+        policy_applied,
     )
     return release
 
@@ -209,6 +277,20 @@ async def rollback(
     current.rollback_reason = (reason or "")[:500]
     target.status = RELEASE_ACTIVE
     target.rolled_back_at = None
+    # 14/ME-2 回滚生效链：撤销被回滚版本的模型配比（恢复继承默认），应用回滚
+    # 目标自带的配比（若有）——与指针切换同一事务，保证可回退性。
+    from app.models.identity import Workspace
+
+    workspace_row = await session.get(Workspace, workspace_id)
+    if workspace_row is not None:
+        _revoke_policy_on_workspace(
+            workspace_row,
+            list((getattr(current, "spec_override", None) or {}).get("modelRolePolicy") or {}),
+        )
+        _apply_policy_to_workspace(
+            workspace_row,
+            (getattr(target, "spec_override", None) or {}).get("modelRolePolicy") or {},
+        )
     await session.flush()
 
     await identity_service.append_audit_log(

@@ -139,10 +139,16 @@ class FakeResult:
 
 
 class FakeSession:
-    def __init__(self, answers):
+    def __init__(self, answers, workspace=None):
         self._queue = list(answers)
         self.added = []
         self.committed = False
+        self.workspace = workspace  # 14/ME-2 生效链测试注入
+
+    async def get(self, model_cls, pk):
+        if self.workspace is not None and model_cls.__name__ == "Workspace":
+            return self.workspace
+        return None
 
     async def execute(self, stmt):
         item = self._queue.pop(0)
@@ -263,3 +269,65 @@ class TestActiveSpecs:
         )
         specs = await service.active_specs(session, workspace_id="ws-1")
         assert specs == {"research": {"instructions": "x"}}
+
+
+class TestModelRolePolicyEffectChain:
+    """14/ME-2 生效链验收：采纳同步 / 回滚恢复（agent_model_policy 是 ME-1 的读取源）。"""
+
+    @pytest.mark.asyncio
+    async def test_adopt_syncs_model_role_policy_to_workspace(self):
+        """采纳带 modelRolePolicy 的候选：workspace.agent_model_policy 写入
+        executorModelId——ME-1 的 resolve_role_model 据此为子代理选模型。"""
+        experiment = _experiment()
+        experiment.candidates = [{
+            "candidateId": "cand-a",
+            "specOverride": {"modelRolePolicy": {"executor": "model-fast-9"}},
+        }]
+        previous = SimpleNamespace(id="rel-old", revision=1, status=RELEASE_ACTIVE)
+        workspace = SimpleNamespace(agent_model_policy={})
+        session = FakeSession([experiment, _verdict(True, "better"), [1], previous],
+                              workspace=workspace)
+
+        release = await service.adopt_candidate(
+            session, workspace_id="ws-1", experiment_id="exp-1", candidate_id="cand-a"
+        )
+        assert release.spec_override["modelRolePolicy"] == {"executor": "model-fast-9"}
+        assert workspace.agent_model_policy.get("executorModelId") == "model-fast-9"
+
+    @pytest.mark.asyncio
+    async def test_rollback_revokes_policy_and_applies_target_policy(self):
+        """回滚：被回滚版本的配比角色清除（恢复继承），目标自带配比应用。"""
+        current = SimpleNamespace(
+            id="r2", revision=2, status=RELEASE_ACTIVE, rolled_back_at=None, rollback_reason="",
+            spec_override={"modelRolePolicy": {"executor": "model-fast-9"}},
+        )
+        target = SimpleNamespace(
+            id="r1", revision=1, status=RELEASE_SUPERSEDED, rolled_back_at=None, rollback_reason="",
+            spec_override={"modelRolePolicy": {"executor": "model-old-1", "planner": "model-old-2"}},
+        )
+        workspace = SimpleNamespace(agent_model_policy={"executorModelId": "model-fast-9"})
+        session = FakeSession([[current, target]], workspace=workspace)
+
+        rolled = await service.rollback(session, workspace_id="ws-1", subagent_id="research")
+        assert rolled.id == "r1"
+        # executor：被回滚版本配了 fast → 撤销后应用目标的 old
+        assert workspace.agent_model_policy["executorModelId"] == "model-old-1"
+        # planner：目标自带配比 → 应用
+        assert workspace.agent_model_policy.get("plannerModelId") == "model-old-2"
+
+    @pytest.mark.asyncio
+    async def test_rollback_without_policy_clears_adopted_policy(self):
+        """回滚目标无配比：被回滚版本的配比角色恢复继承默认（清除）。"""
+        current = SimpleNamespace(
+            id="r2", revision=2, status=RELEASE_ACTIVE, rolled_back_at=None, rollback_reason="",
+            spec_override={"modelRolePolicy": {"executor": "model-fast-9"}},
+        )
+        target = SimpleNamespace(
+            id="r1", revision=1, status=RELEASE_SUPERSEDED, rolled_back_at=None, rollback_reason="",
+            spec_override={},
+        )
+        workspace = SimpleNamespace(agent_model_policy={"executorModelId": "model-fast-9"})
+        session = FakeSession([[current, target]], workspace=workspace)
+
+        await service.rollback(session, workspace_id="ws-1", subagent_id="research")
+        assert "executorModelId" not in workspace.agent_model_policy, "恢复继承默认"

@@ -19,7 +19,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Sequence
 
 RELEASE_ACTIVE = "active"
@@ -38,6 +38,7 @@ RELEASE_TRANSITIONS: dict[str, frozenset[str]] = {
 ADOPTABLE_OUTCOMES = frozenset({"better", "same"})
 
 ALLOWED_SPEC_FIELDS = frozenset({"instructions", "toolNames", "maxSteps", "executionStrategy"})
+ALLOWED_MODEL_ROLES = frozenset({'main', 'planner', 'executor', 'reviewer'})
 ALLOWED_STRATEGIES = frozenset({"auto", "react", "plan_and_execute"})
 MAX_INSTRUCTIONS_CHARS = 60_000
 MAX_STEPS_UPPER_BOUND = 20
@@ -49,12 +50,17 @@ class ReleaseRejectedError(ValueError):
 
 @dataclass(frozen=True)
 class ReleaseSpec:
-    """收口后的可发布 spec。字段与 `apply_spec_override` 的入参一致。"""
+    """收口后的可发布 spec。字段与 `apply_spec_override` 的入参一致。
+
+    ``model_role_policy``（14/ME-2）：role → modelId 映射；采纳时同步到
+    workspace.agent_model_policy（模型经济学生效链），回滚时按 §roll­back 语义恢复。
+    """
 
     instructions: str = ""
     tool_names: tuple[str, ...] = ()
     max_steps: int = 0
     execution_strategy: str = ""
+    model_role_policy: dict[str, str] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {}
@@ -66,6 +72,8 @@ class ReleaseSpec:
             payload["maxSteps"] = self.max_steps
         if self.execution_strategy:
             payload["executionStrategy"] = self.execution_strategy
+        if self.model_role_policy:
+            payload["modelRolePolicy"] = dict(self.model_role_policy)
         return payload
 
     @property
@@ -122,11 +130,21 @@ def normalize_spec(spec: Any, *, allowed_tools: Sequence[str]) -> ReleaseSpec:
     strategy = spec.get("executionStrategy")
     execution_strategy = strategy if strategy in ALLOWED_STRATEGIES else ""
 
+    # 14/ME-2：模型配比收口（role 白名单已在 candidate_boundary 校验，此处
+    # 防御性再收——旧提案器可能带越界 role，丢弃而非拒绝）。
+    model_role_policy: dict[str, str] = {}
+    raw_policy = spec.get("modelRolePolicy")
+    if isinstance(raw_policy, dict):
+        for role, model_id in raw_policy.items():
+            if role in ALLOWED_MODEL_ROLES and isinstance(model_id, str) and model_id.strip():
+                model_role_policy[str(role)] = model_id.strip()
+
     normalized = ReleaseSpec(
         instructions=instructions,
         tool_names=tool_names,
         max_steps=max_steps,
         execution_strategy=execution_strategy,
+        model_role_policy=model_role_policy,
     )
     if normalized.empty:
         raise ReleaseRejectedError("收口后 spec 为空，没有可发布的变更")

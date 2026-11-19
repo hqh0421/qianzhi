@@ -77,6 +77,12 @@
 
 对照 §2 映射表逐项核查：**七项 Actor 机制全部有代码落地**；发现并补齐一处缺口——**并发契约（concurrency_mode）只有声明没有执行者**（serial 子代理在 supervisor 并发委派下未被强制串行），已补 per-spec 锁执行者 + 门禁测试（serial 不重叠）。结构化结果契约确认降级演进（消费者为模型与事件表，文本形态够用）；子代理级回放确认可行（child thread_id 确定性派生，含 call_id），保持演进项登记。代码架构地图：[RUNTIME_CODEBASE_MAP.md](RUNTIME_CODEBASE_MAP.md)。
 
+## 5.2 RSI 生效链对账（2026-11-19）
+
+RSI 采纳→运行时生效链曾存在架构缺口：采纳只写 HarnessRelease 行，**线上 Agent 行为从未被 release 改变**（"生效"段缺失）。本轮补齐模型配比生效链（14/ME-2）：adopt/rollback 同步 modelRolePolicy ↔ workspace.agent_model_policy（与指针切换同事务），ME-1 解析自动生效。
+
+**如实登记残留缺口**：release.spec_override 的 **instructions（system_prompt 覆盖）生效链同样缺失**——runtime 从不消费 release 的 instructions。该缺口超出 16/FR-13 原验收口径（只到指针切换），且生效设计需决策（native 子代理 system_prompt 从 release 读取 vs 会话级绑定），**需单独立项评审，不在本文件内臆造方案**。
+
 ## 6. 变更记录
 
 - 2026-11-18 建文：范式判定（多 Agent = Actor 监督树）经主流对照（Codex Subagents GA / OpenAI Agents API / Claude Code Task tool）确认；混合架构最优性评估与演进路线成文。
