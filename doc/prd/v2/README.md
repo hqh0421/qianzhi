@@ -76,6 +76,7 @@ V2 PRD 固定使用连续编号。没有独立增量的模块完整继承 V1 基
 | 17 | [常驻任务与事件触发](17-agent-continuous-operation.md) | 定时/Webhook/站内事件触发、有界执行（预算·幂等·熔断）、成本聚合与接管；不引入云电脑 | [Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md)、[生产运行与治理](08-production-governance.md)（技术主文件待建） |
 | 18 | [Agent 内核稳定性与开源对齐](18-agent-runtime-stability.md) | 自研内核生产就绪证据：收口重基线（v2.7 部署前置门禁）、故障注入/长稳/观测、开源引入纪律（整件使用>移植做法>最小 vendor）；不做热插拔 loop、不承诺 exactly-once | [内核稳定性与开源引入路线](../../tech/agent/AGENT_KERNEL_STABILITY_ROADMAP.md) |
 | 19 | [框架编排与 Harness 对齐](19-framework-harness-alignment.md) | 恢复引导、压缩口径对照、模型通道失败分类与退避重试；不改内核结构、不引入上游代码 | [Agent Harness](../../tech/agent/AGENT_HARNESS_ARCHITECTURE.md)（技术主文件待建） |
+| 20 | [Agent 对话交互体验（改版）](20-agent-chat-experience.md) | 对话界面两期改版：一期消息流台账化+CSS 覆盖层消灭+dsh 规格令牌化（v2.9），二期右宽工作区/行内引用/暗色（单独排期）；不改功能语义 | [对话交互改版技术方案](../../tech/frontend/AGENT_CHAT_UX_REDESIGN.md) |
 
 ## 5. 版本验收原则
 
