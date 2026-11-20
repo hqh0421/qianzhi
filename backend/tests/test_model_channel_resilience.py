@@ -73,7 +73,7 @@ async def test_retryable_error_recovers_on_next_attempt(monkeypatch):
     """
     import httpx
 
-    from app.core.model.openai_provider import OpenAICompatibleProvider, _is_retryable_error
+    from app.core.model.openai_provider import OpenAICompatibleProvider
 
     provider = OpenAICompatibleProvider(
         base_url="https://models.example/v1", api_key="k", is_full_url=False
