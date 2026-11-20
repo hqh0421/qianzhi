@@ -94,7 +94,7 @@ def _child_error_summary(exc: BaseException) -> str:
 def adapt_native_subagent(spec: NativeSubAgentSpec, runtime) -> HostTool:
     """Expose one isolated Native subagent as a supervisor-owned tool."""
 
-    # 19/FR-7 Actor 并发契约的执行者：serial（有副作用）子代理在 supervisor
+    # Actor 并发契约的执行者（多 Agent Actor 架构 §2）：serial（有副作用）子代理在 supervisor
     # 并发委派下强制串行（per-spec 锁），read_only 允许并行。此前该字段只有
     # 声明没有执行者——mailbox 受控并发是架构承诺（多 Agent Actor 架构 §2），
     # 缺执行者即缺口（2026-11-18 架构对账实测暴露）。
