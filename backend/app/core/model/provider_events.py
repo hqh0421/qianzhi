@@ -4,7 +4,8 @@
 收尾轮之外无法使用流式。本模块提供 ``chat_completion_stream_events``：同一流式
 请求，但 yield 结构化事件——
 
-* ``{"type": "text_delta", "text": str}``        文本增量（原样透传，含 reasoning）
+* ``{"type": "text_delta", "text": str}``        正文增量（delta.content，不含 reasoning）
+* ``{"type": "reasoning_delta", "text": str}``   思考增量（delta.reasoning_content，推理模型才有）
 * ``{"type": "finish", "finish_reason": str, "tool_calls": [{id,name,arguments}...], "usage": dict|None}``
 
 tool_calls 分片按 OpenAI 流式协议聚合（delta.tool_calls[].index + arguments
@@ -101,12 +102,14 @@ async def chat_completion_stream_events(
                 if not chunk.choices:
                     continue
                 delta = chunk.choices[0].delta
-                text = _extract_text(
-                    getattr(delta, "content", None),
-                    getattr(delta, "reasoning_content", None),
-                )
-                if text:
-                    yield {"type": "text_delta", "text": text}
+                # reasoning 与正文是两个通道：合并进同一 text_delta 会把模型思考
+                # 原话流进回复正文（历史缺陷），拆开后由 harness 分别路由。
+                reasoning = _extract_text(getattr(delta, "reasoning_content", None))
+                if reasoning:
+                    yield {"type": "reasoning_delta", "text": reasoning}
+                content_text = _extract_text(getattr(delta, "content", None))
+                if content_text:
+                    yield {"type": "text_delta", "text": content_text}
                 raw_calls = getattr(delta, "tool_calls", None)
                 if raw_calls:
                     _aggregate_tool_call_deltas(

@@ -3767,6 +3767,40 @@ mark.searchHighlightCurrent {
   line-height: 1.45;
 }
 
+/* 工具/子智能体长文本摘要：默认收起，展开全文按钮 */
+.toolStepStatusText {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.toolStepStatusToggle {
+  background: none;
+  border: none;
+  color: #2563eb;
+  cursor: pointer;
+  font-size: 12px;
+  margin-left: 6px;
+  padding: 0;
+}
+
+.toolStepStatusToggle:hover { text-decoration: underline; }
+
+/* 生成中的模型思考原文（reasoning 通道）：思考面板内的滚动草稿块 */
+.reasoningDraftBlock {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.55;
+  margin-bottom: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .hostedBrowserLoginPanel {
   background: #fff;
   border: 1px solid #e2e8f0;

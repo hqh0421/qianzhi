@@ -46,6 +46,81 @@ def test_sink_contextvar_scoping():
     assert current_stream_sink() is None
 
 
+def test_reasoning_sink_scoping_and_isolation():
+    """思考 sink 独立于正文 sink：各自透传，互不串道。"""
+    from app.core.agent.engine.streaming import (
+        current_reasoning_sink,
+        emit_reasoning_delta,
+        reset_reasoning_sink,
+        set_reasoning_sink,
+    )
+
+    assert current_reasoning_sink() is None
+    body: list[str] = []
+    thinking: list[str] = []
+    body_token = set_stream_sink(lambda text: body.append(text))
+    reasoning_token = set_reasoning_sink(lambda text: thinking.append(text))
+    try:
+        asyncio.run(emit_reasoning_delta("先确认日期"))
+        asyncio.run(emit_delta("今天是周五"))
+        asyncio.run(emit_reasoning_delta(""))  # 空片段不触 sink
+    finally:
+        reset_stream_sink(body_token)
+        reset_reasoning_sink(reasoning_token)
+    assert thinking == ["先确认日期"]
+    assert body == ["今天是周五"]
+    assert current_reasoning_sink() is None
+
+
+def test_provider_events_split_reasoning_from_content():
+    """provider 层拆分：reasoning_content 走 reasoning_delta，content 走 text_delta。
+
+    合并进同一 text_delta 会让模型思考原话流进回复正文（历史缺陷）。
+    """
+    from types import SimpleNamespace
+
+    from app.core.model.provider_events import chat_completion_stream_events
+
+    def _chunk(content=None, reasoning=None, finish=None):
+        delta = SimpleNamespace(content=content, reasoning_content=reasoning, tool_calls=None)
+        return SimpleNamespace(usage=None, choices=[SimpleNamespace(delta=delta, finish_reason=finish)])
+
+    class FakeCompletions:
+        @staticmethod
+        async def create(**_payload):
+            async def _stream():
+                yield _chunk(reasoning="先确认日期，")
+                yield _chunk(reasoning="再确定交易日。")
+                yield _chunk(content="## 概览")
+                yield _chunk(finish="stop")
+            return _stream()
+
+    class FakeProvider:
+        class client:  # noqa: N801 - 桩命名对齐 provider 属性链
+            class chat:  # noqa: N801
+                class completions:  # noqa: N801
+                    create = FakeCompletions.create
+
+    async def _collect():
+        return [
+            event
+            async for event in chat_completion_stream_events(
+                provider=FakeProvider(),
+                model="probe",
+                messages=[],
+                temperature=None,
+                max_tokens=None,
+                tools=None,
+                thinking_level=None,
+            )
+        ]
+
+    events = asyncio.run(_collect())
+    assert [e["type"] for e in events] == ["reasoning_delta", "reasoning_delta", "text_delta", "finish"]
+    assert events[0]["text"] == "先确认日期，"
+    assert events[2]["text"] == "## 概览"
+
+
 class StreamingTextModel:
     """实现可选 astream 协议的文本桩：逐片段透传并聚合。"""
 

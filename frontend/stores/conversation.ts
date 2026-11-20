@@ -46,6 +46,7 @@ interface ConversationStore {
   contextKey: string
   generationSteps: GenerationStep[]
   generationActivities: GenerationActivity[]
+  reasoningDraft: string
 
   addUserMessage: (content: string, contextKey?: string) => void
   addAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>, contextKey?: string) => void
@@ -62,6 +63,8 @@ interface ConversationStore {
   updateGenerationStep: (stepId: string, update: Partial<GenerationStep>, contextKey?: string) => void
   upsertGenerationStep: (step: GenerationStep, contextKey?: string) => void
   appendGenerationActivity: (activity: Omit<GenerationActivity, 'id'>, contextKey?: string) => void
+  appendReasoningDelta: (text: string, contextKey?: string) => void
+  clearReasoningDraft: (contextKey?: string) => void
   clearGenerationSteps: (contextKey?: string) => void
   clear: () => void
 }
@@ -75,6 +78,7 @@ export type ConversationSnapshot = {
   isGenerating: boolean
   generationSteps: GenerationStep[]
   generationActivities: GenerationActivity[]
+  reasoningDraft: string
 }
 
 const contextSnapshots: Record<string, ConversationSnapshot> = {}
@@ -107,6 +111,7 @@ function snapshotState(state: ConversationStore): ConversationSnapshot {
     isGenerating: state.isGenerating,
     generationSteps: state.generationSteps,
     generationActivities: state.generationActivities,
+    reasoningDraft: state.reasoningDraft,
   }
 }
 
@@ -120,6 +125,7 @@ function emptySnapshot(contextKey: string): ConversationSnapshot {
     isGenerating: false,
     generationSteps: [],
     generationActivities: [],
+    reasoningDraft: '',
   }
 }
 
@@ -144,6 +150,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
   contextKey: 'workspace:default:chat:draft:initial',
   generationSteps: [],
   generationActivities: [],
+  reasoningDraft: '',
 
   addUserMessage: (content, contextKey) => {
     const msg: Message = {
@@ -361,11 +368,24 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
     })
   },
 
+  appendReasoningDelta: (text, contextKey) => {
+    if (!text) return
+    updateContext(contextKey, (snapshot) => ({
+      ...snapshot,
+      reasoningDraft: snapshot.reasoningDraft + text,
+    }))
+  },
+
+  clearReasoningDraft: (contextKey) => {
+    updateContext(contextKey, (snapshot) => ({ ...snapshot, reasoningDraft: '' }))
+  },
+
   clearGenerationSteps: (contextKey) => {
     updateContext(contextKey, (snapshot) => ({
       ...snapshot,
       generationSteps: [],
       generationActivities: [],
+      reasoningDraft: '',
     }))
   },
 
@@ -373,7 +393,14 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
     msgId = 0
     const key = get().contextKey
     delete contextSnapshots[key]
-    set({ messages: [], isGenerating: false, conversationId: null, generationActivities: [], generationSteps: [] })
+    set({
+      messages: [],
+      isGenerating: false,
+      conversationId: null,
+      generationActivities: [],
+      generationSteps: [],
+      reasoningDraft: '',
+    })
   },
   }
 })

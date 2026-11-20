@@ -7,12 +7,14 @@ type ConversationViewStoreSource = {
   generationSteps: GenerationStep[]
   isGenerating: boolean
   messages: Message[]
+  reasoningDraft: string
 }
 
 export const selectConversationViewMessages = (state: ConversationViewStoreSource) => state.messages
 export const selectConversationViewGenerating = (state: ConversationViewStoreSource) => state.isGenerating
 export const selectConversationViewGenerationSteps = (state: ConversationViewStoreSource) => state.generationSteps
 export const selectConversationViewGenerationActivities = (state: ConversationViewStoreSource) => state.generationActivities
+export const selectConversationViewReasoningDraft = (state: ConversationViewStoreSource) => state.reasoningDraft
 export const selectConversationViewEditUserMessage = (state: ConversationViewStoreSource) => state.editUserMessage
 
 export function useConversationViewStoreAdapter() {
@@ -20,9 +22,10 @@ export function useConversationViewStoreAdapter() {
   const isGenerating = useConversationStore(selectConversationViewGenerating)
   const generationSteps = useConversationStore(selectConversationViewGenerationSteps)
   const generationActivities = useConversationStore(selectConversationViewGenerationActivities)
+  const reasoningDraft = useConversationStore(selectConversationViewReasoningDraft)
   const editUserMessage = useConversationStore(selectConversationViewEditUserMessage)
 
-  return { editUserMessage, generationActivities, generationSteps, isGenerating, messages }
+  return { editUserMessage, generationActivities, generationSteps, isGenerating, messages, reasoningDraft }
 }
 
 export function useConversationCopilotStoreAdapter() {

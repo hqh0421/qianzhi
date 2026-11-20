@@ -1070,7 +1070,42 @@ export default function HomePage() {
         streamedText += text
         conversation.updateLastAssistantMessage(streamedText, undefined, chatContextKey)
       },
+      onDemote: (chars) => {
+        // 工具轮的叙述性文本从回复正文迁移到思考过程区（后端 chunk:demote 裁决，
+        // chars = 该轮流进正文的字符数）；收尾轮不打扰，保持逐字上屏。
+        const cutAt = Math.max(0, streamedText.length - chars)
+        const moved = streamedText.slice(cutAt)
+        if (!moved) return
+        streamedText = streamedText.slice(0, cutAt)
+        conversation.updateLastAssistantMessage(streamedText, undefined, chatContextKey)
+        conversation.appendGenerationActivity(
+          {
+            // 唯一 stepId 防止多轮叙述被活动合并逻辑覆盖
+            title: '思考过程',
+            detail: moved,
+            kind: 'analysis',
+            stepId: `demote-${Date.now()}`,
+            timestamp: Date.now(),
+          },
+          chatContextKey,
+        )
+      },
       onDone: (meta) => {
+        // 思考原文草稿折叠为一条活动（收起态在已完成面板里，不打扰正文）
+        const reasoningDraft = useConversationStore.getState().getContextSnapshot(chatContextKey).reasoningDraft
+        if (reasoningDraft.trim()) {
+          conversation.appendGenerationActivity(
+            {
+              title: '思考过程',
+              detail: reasoningDraft.trim(),
+              kind: 'analysis',
+              stepId: `reasoning-${Date.now()}`,
+              timestamp: Date.now(),
+            },
+            chatContextKey,
+          )
+        }
+        conversation.clearReasoningDraft(chatContextKey)
         const snapshot = useConversationStore.getState().getContextSnapshot(chatContextKey)
         const completedActivities = [
           ...snapshot.generationActivities,

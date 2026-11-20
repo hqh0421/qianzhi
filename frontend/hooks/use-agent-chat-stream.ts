@@ -14,6 +14,8 @@ import { useConversationStore } from '@/stores/conversation'
 
 interface ChatStreamCallbacks {
   onChunk?: (text: string) => void
+  /** 工具轮收口：把正文末尾 N 个字符迁移进思考过程区（后端 chunk:demote 裁决）。 */
+  onDemote?: (chars: number) => void
   onDone?: (meta?: {
     conversationId?: string
     toolCalls?: AgentChatResult['toolCalls']
@@ -241,9 +243,22 @@ export function useAgentChatStream() {
             // 'activity' 帧（agent.py / workflow_generate_stream.py 双发），
             // 两个分支都渲染会导致每条子智能体进度在界面上重复出现。
             // activity 帧是唯一展示源（与 workflow 页一致）。
+            case 'reasoning': {
+              // 模型思考原文：直写 store 草稿，思考面板流式展示；收尾由调用方折叠进活动区
+              const reasoningText = (parsed.data?.text as string) || ''
+              if (reasoningText) {
+                useConversationStore.getState().appendReasoningDelta(reasoningText, contextKey)
+              }
+              break
+            }
             case 'chunk': {
               const text = (parsed.data?.text as string) || ''
               if (text) callbacks?.onChunk?.(text)
+              break
+            }
+            case 'chunk:demote': {
+              const chars = Number(parsed.data?.chars || 0)
+              if (chars > 0) callbacks?.onDemote?.(chars)
               break
             }
             case 'done': {

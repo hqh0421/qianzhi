@@ -64,6 +64,7 @@ test.describe('agent event replay projection', () => {
       isGenerating: true,
       generationSteps: [],
       generationActivities: [],
+      reasoningDraft: '',
     }
 
     expect(canApplyAgentReplay(snapshot, 'conversation-1')).toBe(true)

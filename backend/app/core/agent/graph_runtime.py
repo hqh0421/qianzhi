@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, replace
-from uuid import uuid4
 from typing import Any
+from uuid import uuid4
 from weakref import WeakValueDictionary
 
 from app.core.agent.abort import AbortError
@@ -88,8 +88,22 @@ class HostModelBoundary(Middleware):
             status = "aborted" if isinstance(exc, (asyncio.CancelledError, AbortError)) else "failed"
             await host.emit("model", "completed", status, detail={"attempt": host.run_model_calls})
             raise
-        await host.emit("model", "completed", "succeeded", detail={"attempt": host.run_model_calls})
         message = result.message if isinstance(result, ModelOutcome) else result
+        # 轮次定性随完成事件出站：本回合是否带工具调用，决定 SSE 桥接是否把
+        # 该轮流式文本从回复正文降级进思考区（工具轮的叙述不是给用户的答案）。
+        await host.emit(
+            "model",
+            "completed",
+            "succeeded",
+            detail={
+                "attempt": host.run_model_calls,
+                "tool_calls": [
+                    str(call.get("name") or "")
+                    for call in (getattr(message, "tool_calls", None) or ())
+                    if isinstance(call, dict)
+                ],
+            },
+        )
         return ModelOutcome(message=message, state={"qianzhi_model_calls": host.model_calls})
 
 
@@ -516,9 +530,10 @@ class GraphRuntime:
             #（不经事件落库，delta 不进 agent_events；SSE 端点按事件通道消费）。
             # 作用域限本轮 run/resume；astream 只在无工具绑定轮启用（loop 判定）。
             stream_token = None
+            reasoning_token = None
             progress_callback = context.progress_callback
             if progress_callback is not None:
-                from app.core.agent.engine.streaming import set_stream_sink
+                from app.core.agent.engine.streaming import set_reasoning_sink, set_stream_sink
 
                 def _stream_sink(text: str):
                     return progress_callback({
@@ -530,7 +545,20 @@ class GraphRuntime:
                         "detail": {"delta": text},
                     })
 
+                def _reasoning_sink(text: str):
+                    # 模型思考（reasoning_content）走独立通道进思考区，
+                    # 与正文 sink 分流——合并会让推理原话流进答案。
+                    return progress_callback({
+                        "type": "model",
+                        "phase": "reasoning",
+                        "status": "running",
+                        "run_id": host.run_id,
+                        "name": self.definition.name,
+                        "detail": {"delta": text},
+                    })
+
                 stream_token = set_stream_sink(_stream_sink)
+                reasoning_token = set_reasoning_sink(_reasoning_sink)
             try:
                 remaining_seconds = getattr(context.abort_signal, "remaining_seconds", None)
                 await host.emit(
@@ -585,10 +613,13 @@ class GraphRuntime:
                     detail={**self._usage_detail(), **_cache_detail(state)},
                 )
             finally:
-                if stream_token is not None:
-                    from app.core.agent.engine.streaming import reset_stream_sink
+                if stream_token is not None or reasoning_token is not None:
+                    from app.core.agent.engine.streaming import reset_reasoning_sink, reset_stream_sink
 
-                    reset_stream_sink(stream_token)
+                    if stream_token is not None:
+                        reset_stream_sink(stream_token)
+                    if reasoning_token is not None:
+                        reset_reasoning_sink(reasoning_token)
                 host_invocation.reset(token)
             return GraphRunResult(
                 status,

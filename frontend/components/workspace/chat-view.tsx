@@ -95,6 +95,7 @@ export function ChatView({
     generationSteps,
     isGenerating: storeGenerating,
     messages,
+    reasoningDraft,
   } = useConversationViewStoreAdapter()
   const orderedMessages = useMemo(
     () => [...messages].sort((a, b) => a.timestamp - b.timestamp),
@@ -332,6 +333,7 @@ export function ChatView({
                   activities: generationActivities,
                   defaultExpanded: true,
                 } : undefined}
+                reasoningText={generating && index === lastAssistantIndex ? reasoningDraft : undefined}
                 approvalContent={(
                   <AgentApprovalCards
                     requests={getAgentApprovalRequests(msg)}
@@ -349,6 +351,7 @@ export function ChatView({
               <LiveGenerationMessage
                 steps={generationSteps}
                 activities={generationActivities}
+                reasoningText={reasoningDraft}
                 defaultExpanded
               />
             ) : (

@@ -14,7 +14,14 @@ test.describe('conversation view store adapter', () => {
     const generationSteps: GenerationStep[] = []
     const generationActivities: GenerationActivity[] = []
     const editUserMessage = () => null
-    const source = { editUserMessage, generationActivities, generationSteps, isGenerating: true, messages }
+    const source = {
+      editUserMessage,
+      generationActivities,
+      generationSteps,
+      isGenerating: true,
+      messages,
+      reasoningDraft: '',
+    }
 
     expect(selectConversationViewMessages(source)).toBe(messages)
     expect(selectConversationViewGenerating(source)).toBe(true)

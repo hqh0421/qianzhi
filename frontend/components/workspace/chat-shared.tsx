@@ -458,7 +458,7 @@ function ToolTimeline({ toolCalls }: { toolCalls: WorkflowCopilotToolCall[] }) {
             <span className="toolStepIndex">{index + 1}</span>
             <div className="toolStepBody">
               <strong>{toolLabel(call.name)}</strong>
-              <span>{[toolTarget(call), toolStatus(call)].filter(Boolean).join(' · ')}</span>
+              <ToolStepStatusText text={[toolTarget(call), toolStatus(call)].filter(Boolean).join(' · ')} />
               {browserSteps.length ? (
                 <div className="browserTaskSteps" aria-label="浏览器执行步骤">
                   {browserSteps.map((step, stepIndex) => (
@@ -593,7 +593,8 @@ function ActivityFeed({ activities }: { activities: GenerationActivity[] }) {
 }
 
 function CompletedThinkingPanel({ steps, activities }: { steps: GenerationStep[]; activities: GenerationActivity[] }) {
-  const [expanded, setExpanded] = useState(true)
+  // 默认收起：用户只需要结论，过程按需展开
+  const [expanded, setExpanded] = useState(false)
   if (!activities.length && !steps.length) return null
   const durationMs = activities.length >= 2
     ? Math.max(0, activities[activities.length - 1].timestamp - activities[0].timestamp)
@@ -656,6 +657,25 @@ function CompletedThinkingPanel({ steps, activities }: { steps: GenerationStep[]
   )
 }
 
+/** 工具/子智能体长文本（如研究简报摘要）：超长默认收起，可展开。 */
+function ToolStepStatusText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const limit = 160
+  if (text.length <= limit) return <span>{text}</span>
+  return (
+    <span className="toolStepStatusText">
+      {open ? text : `${text.slice(0, limit)}…`}
+      <button
+        type="button"
+        className="toolStepStatusToggle"
+        onClick={() => setOpen((value) => !value)}
+      >
+        {open ? '收起' : '展开全文'}
+      </button>
+    </span>
+  )
+}
+
 export function AttachedFilesList({
   files,
   onRemove,
@@ -711,6 +731,7 @@ export function BasicMessageBubble({
   message,
   onEdit,
   liveGeneration,
+  reasoningText,
   approvalContent,
   onOpenCitations,
   onRetry,
@@ -722,6 +743,8 @@ export function BasicMessageBubble({
     activities: GenerationActivity[]
     defaultExpanded?: boolean
   }
+  /** 生成中的模型思考原文（reasoning_content），只在最后一条助手消息上透传 */
+  reasoningText?: string
   approvalContent?: ReactNode
   onOpenCitations?: (citations: Citation[]) => void
   onRetry?: () => void
@@ -831,6 +854,7 @@ export function BasicMessageBubble({
             <GenerationThinkingPanel
               steps={liveGeneration.steps}
               activities={liveGeneration.activities}
+              reasoningText={reasoningText}
               defaultExpanded={liveGeneration.defaultExpanded}
             />
           ) : null}
@@ -941,16 +965,23 @@ export function WorkflowMessageBubble({
 export function LiveGenerationMessage({
   steps,
   activities,
+  reasoningText,
   defaultExpanded = false,
 }: {
   steps: GenerationStep[]
   activities: GenerationActivity[]
+  reasoningText?: string
   defaultExpanded?: boolean
 }) {
   return (
     <div className="messageBubble messageAssistant liveGenerationMessage">
       <div className="messageAssistantText">
-        <GenerationThinkingPanel steps={steps} activities={activities} defaultExpanded={defaultExpanded} />
+        <GenerationThinkingPanel
+          steps={steps}
+          activities={activities}
+          reasoningText={reasoningText}
+          defaultExpanded={defaultExpanded}
+        />
       </div>
     </div>
   )
@@ -959,10 +990,12 @@ export function LiveGenerationMessage({
 function GenerationThinkingPanel({
   steps,
   activities,
+  reasoningText,
   defaultExpanded = false,
 }: {
   steps: GenerationStep[]
   activities: GenerationActivity[]
+  reasoningText?: string
   defaultExpanded?: boolean
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded)
@@ -1043,6 +1076,11 @@ function GenerationThinkingPanel({
 
         {expanded && (
           <div className="thinkingExpanded">
+            {reasoningText ? (
+              <div className="reasoningDraftBlock" aria-label="模型思考过程">
+                {reasoningText}
+              </div>
+            ) : null}
             <ActivityFeed activities={visibleActivities} />
           </div>
         )}

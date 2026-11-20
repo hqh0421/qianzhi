@@ -107,7 +107,7 @@ class QianzhiChatModel(ChatModelBase):
         未回传则缺失，sum_usage 忽略 None 口径安全）。full_url / Anthropic 形态
         provider 无 events 方法 → 降级 ainvoke（非流式）。
         """
-        from app.core.agent.engine.streaming import emit_delta
+        from app.core.agent.engine.streaming import emit_delta, emit_reasoning_delta
 
         events_iter = getattr(self._provider, "chat_completion_stream_events", None)
         if not callable(events_iter):
@@ -128,6 +128,10 @@ class QianzhiChatModel(ChatModelBase):
             if event["type"] == "text_delta":
                 parts.append(event["text"])
                 await emit_delta(event["text"])
+            elif event["type"] == "reasoning_delta":
+                # 模型思考走独立通道进思考区；绝不并入 content 聚合，
+                # 否则推理原话会污染正文与落库消息。
+                await emit_reasoning_delta(event["text"])
             elif event["type"] == "finish":
                 finish_reason = event.get("finish_reason") or finish_reason
                 usage = event.get("usage")

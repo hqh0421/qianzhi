@@ -527,7 +527,8 @@ async def run_agent_chat_stream(
         planning_started = False
         executing_started = False
         executing_failed = False
-        _streamed_any_text = False
+        # 尚未被降级进思考区的流式字符数（收尾轮正文）。工具轮收口时清零。
+        _streamed_uncollected_chars = 0
         emitted_approval_keys: set[str] = set()
         heartbeat_index = 0
         try:
@@ -647,7 +648,7 @@ async def run_agent_chat_stream(
                         step_id="analyzing",
                     )
                 elif event_type == "model_step_completed":
-                    tool_calls = event.get("toolCalls") or []
+                    tool_calls = event.get("toolCalls") or event.get("tool_calls") or []
                     detail = "模型已完成本轮分析"
                     if tool_calls:
                         detail = f"模型已规划下一步动作：{', '.join(str(name) for name in tool_calls)}"
@@ -664,6 +665,18 @@ async def run_agent_chat_stream(
                     content_preview = str(event.get("contentPreview") or "").strip()
                     if content_preview:
                         yield _activity("模型输出", content_preview, kind="analysis", step_id="analyzing")
+                    # 工具轮收口：该轮已流入正文的叙述性文本不是最终答案，降级进
+                    # 思考区（chunk:demote 让前端把正文末尾 N 字符迁移到生成活动）。
+                    # 收尾轮（无 tool_calls）不打扰正文，保持 token 级流式体验。
+                    if tool_calls:
+                        if _streamed_uncollected_chars > 0:
+                            yield _sse_data(
+                                {
+                                    "type": "chunk:demote",
+                                    "data": {"chars": _streamed_uncollected_chars},
+                                }
+                            )
+                        _streamed_uncollected_chars = 0
                 elif event_type == "tool_started":
                     tool_name = str(event.get("tool") or "")
                     if planning_started:
@@ -934,10 +947,18 @@ async def run_agent_chat_stream(
                         kind="success" if ok else "error",
                         step_id="executing",
                     )
+                elif event_type == "model_reasoning_delta":
+                    # 模型思考原文：前端在思考面板内流式展示
+                    reasoning_text = str(event.get("text") or "")
+                    if reasoning_text:
+                        yield _sse_data({"type": "reasoning", "data": {"text": reasoning_text}})
                 elif event_type == "model_text_chunk":
-                    # 流式文本片段：实时推送给前端
-                    _streamed_any_text = True
-                    yield _sse_data({"type": "chunk", "data": {"text": event.get("text", "")}})
+                    # 流式文本片段：实时推送给前端；是否属于最终回答由该轮
+                    # model_step_completed（tool_calls 定性）决定的降级帧裁决。
+                    delta_text = str(event.get("text") or "")
+                    if delta_text:
+                        _streamed_uncollected_chars += len(delta_text)
+                        yield _sse_data({"type": "chunk", "data": {"text": delta_text}})
 
             result = await agent_task
             if result.status in {"succeeded", "waiting_approval"}:
@@ -989,8 +1010,9 @@ async def run_agent_chat_stream(
             yield _activity("整理回复", "正在汇总执行结果并输出最终回答", step_id="summarizing")
 
             # 文本已通过流式 chunk 实时推送，无需再次发送
-            # 如果流式过程中没有推送过文本（如 fallback 场景），这里兜底发送
-            if result.content and not _streamed_any_text:
+            # 如果收尾轮没有推送过文本（如预算截断 notice、fallback 场景），这里兜底发送；
+            # 判据是"未降级字符数"而非"推送过任意文本"——工具轮叙述不算数
+            if result.content and _streamed_uncollected_chars == 0:
                 for chunk in _chunk_text(result.content):
                     yield _sse_data({"type": "chunk", "data": {"text": chunk}})
 
@@ -1060,10 +1082,18 @@ def _normalize_native_progress_event(event: dict) -> dict | None:
             # 19/FR-6 token 流式：映射为既有 model_text_chunk 协议（前端 chunk 帧）。
             delta = str(detail.get("delta") or "")
             return {"type": "model_text_chunk", "text": delta} if delta else None
+        if phase == "reasoning":
+            # 模型思考（reasoning_content）：独立通道进思考区，不进正文。
+            delta = str(detail.get("delta") or "")
+            return {"type": "model_reasoning_delta", "text": delta} if delta else None
         if phase == "started":
             return {"type": "model_step_started", "step": detail.get("attempt", 1)}
         if phase == "completed":
-            return {"type": "model_step_completed", "step": detail.get("attempt", 1)}
+            return {
+                "type": "model_step_completed",
+                "step": detail.get("attempt", 1),
+                "tool_calls": detail.get("tool_calls") or [],
+            }
     if event_type == "tool":
         if phase == "started":
             return {"type": "tool_started", "tool": event.get("name") or "tool"}
