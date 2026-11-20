@@ -6,6 +6,7 @@ import asyncio
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, replace
 from uuid import uuid4
+from typing import Any
 from weakref import WeakValueDictionary
 
 from app.core.agent.abort import AbortError
@@ -358,7 +359,6 @@ class GraphRuntime:
         ``scope_thread_id`` 是 adapt_native_subagent 派生的 thread_scope_id；
         child runtime 的最终 thread_id 由其自身 ``_config`` 再 digest 一层。
         """
-        from types import SimpleNamespace
 
         child_context = replace(
             context,
