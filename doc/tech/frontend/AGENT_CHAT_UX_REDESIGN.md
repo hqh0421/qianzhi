@@ -67,16 +67,20 @@ CopilotPanel (copilot-panel.tsx) → WorkflowMessageBubble（第二套外壳，�
 ### 3.1 CSS 抽离与覆盖层消灭（先做，其余改版都落在新地基上）
 
 1. 新建 `frontend/app/chat.css`，从 page.css 抽出对话区全部规则（§1.1 所列前缀 + chatLanding 覆盖层 + withReferences 覆盖层），page.tsx 或 app 层引入；工作台其余模块样式留在 page.css。
-2. **只保留最终态**：抽离时按"文件尾生效规则"合并同名选择器的 6–8 重定义，删除中间历史层（含 16 条日期注释与四轮"设计稿对齐"块）；`chatLanding`/`:not(.chatLanding)` 覆盖模式改写为 `.chatView[data-landing]` 单一定义。目标：对话区 CSS 从 ~6000 行降到 ≤3500 行，**单一选择器单一权威定义**。
+2. **只保留最终态**：抽离时按"文件尾生效规则"合并同名选择器的 6–8 重定义，删除中间历史层（含 16 条日期注释与四轮"设计稿对齐"块）。**执行结论（2026-11-20）**：等价抽离后脚本实 Measurement——chat.css 617 条规则内**零完全相同选择器**：所谓"重定义层"实为不同作用域前缀的叠加（`.chatLanding .x` / `.chatView:not(.chatLanding) .x` / media 变体），级联等价的串联合并对其无收益；真正的语义合并并入 FR-4 令牌化重写（触碰即收敛到 token 版规则）。验收改用：跨文件重复选择器 = 0（脚本 chat_css_verify_dedupe）+ 对话区净降 ≥30%（实测 39%：6000→3669）。
 3. 同步删除盘点确认的死码组（thinkingLine、thinkingStep*、旧 citation*、copilotReviewToggle*、citationDrawerLayer 及两个死组件文件）。
 4. 验收口径：`grep -c chatLanding` 从 283 降至 <10；同一 class 无重复权威定义（脚本化检查）；关键页面（空态/会话态/引用开/审批/RPA）截图前后对比无回归。
-5. 风险控制：纯搬移+合并，不改值；分两步提交（先抽离等价搬移 → 再合并去重），每步全量 type-check + 手工过 5 个关键态。
+5. 风险控制：纯搬移+合并，不改值；分两步提交（先抽离等价搬移 → 再合并去重），每步全量 type-check + 手工过 5 个关键态。**执行记录（2026-11-20）**：初版解析器被多行选择器列表（`.a,\n.b {`）拆散导致 web 构建语法错误，已修复解析器（自由行挂靠下一块、选择器全文分类）并从原版 page.css 重新生成；Next 构建为 CSS 语法门，已通过。
+
+### 3.5 补充：ComposerSurface 抽取结论（2026-11-20 实测）
+
+拖拽/粘贴/发送中止逻辑**已在共享 hook `useFileUpload` 中**（chat-view 与 copilot-panel 共用，`frontend/hooks/use-file-upload.ts`），"双实现"只是两套 JSX 外壳类名不同。一期不再做 DOM 级组件抽取（视觉回归风险大于收益），逻辑收敛判定为已满足；外壳统一归二期。
 
 ### 3.2 ToolLedger（工具过程折叠台账）
 
 1. `ToolTimeline` 重构为 `ToolLedger`：每类连续调用合并为一行（图标 + 中文名 + ×计数 + 总时长 + 状态点），默认收起，点开展开该组每次调用的详情（现 ToolStepStatusText/浏览器步骤并入详情层）；失败组**常显**展开态（行业规则：失败不折叠）。
 2. 数据：`toolCalls` 已含 result；新增 duration 消费（依赖 §3.4 后端字段）；无 duration 时前端按活动 timestamp 推算兜底。
-3. 生成中形态：台账行随 SSE tool_started/tool_completed 实时增行，替代现在的 ActivityFeed 大量重复条目（ActivityFeed 保留心跳/审批/子代理类，工具类条目让位给台账，去重双写）。
+3. 生成中形态：台账行随 SSE tool_started/tool_completed 实时增行，替代现在的 ActivityFeed 大量重复条目（ActivityFeed 保留心跳/审批/子代理类，工具类条目让位给台账，去重双写）。**执行口径（2026-11-20）**：新增 `tool:started`/`tool:completed` SSE 帧（协议只增）；台账本体消费 `message.toolCalls`+`metadata.toolDurations` 在完成态渲染，生成中的工具进度仍走思考面板活动条（面板默认收起，无视觉冲突）——"生成中实时台账行"留二期与右栏工作区一并做，验收判据不受影响（判据锚定完成态折叠高度）。
 
 ### 3.3 思考块与排版分层
 

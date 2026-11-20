@@ -38,6 +38,9 @@ export interface GenerationActivity {
   timestamp: number
 }
 
+/** 工具折叠台账时长（模块 20 FR-6）：来自 SSE tool:completed 的协议时长 */
+export type ToolDurationMap = Record<string, { totalMs: number; count: number }>
+
 interface ConversationStore {
   messages: Message[]
   isGenerating: boolean
@@ -47,6 +50,7 @@ interface ConversationStore {
   generationSteps: GenerationStep[]
   generationActivities: GenerationActivity[]
   reasoningDraft: string
+  toolDurations: ToolDurationMap
 
   addUserMessage: (content: string, contextKey?: string) => void
   addAssistantMessage: (content: string, meta?: Pick<Message, 'toolCalls' | 'workflowDiff' | 'metadata'>, contextKey?: string) => void
@@ -65,6 +69,7 @@ interface ConversationStore {
   appendGenerationActivity: (activity: Omit<GenerationActivity, 'id'>, contextKey?: string) => void
   appendReasoningDelta: (text: string, contextKey?: string) => void
   clearReasoningDraft: (contextKey?: string) => void
+  recordToolDuration: (tool: string, durationMs: number | null, contextKey?: string) => void
   clearGenerationSteps: (contextKey?: string) => void
   clear: () => void
 }
@@ -79,6 +84,7 @@ export type ConversationSnapshot = {
   generationSteps: GenerationStep[]
   generationActivities: GenerationActivity[]
   reasoningDraft: string
+  toolDurations: ToolDurationMap
 }
 
 const contextSnapshots: Record<string, ConversationSnapshot> = {}
@@ -112,6 +118,7 @@ function snapshotState(state: ConversationStore): ConversationSnapshot {
     generationSteps: state.generationSteps,
     generationActivities: state.generationActivities,
     reasoningDraft: state.reasoningDraft,
+    toolDurations: state.toolDurations,
   }
 }
 
@@ -126,6 +133,7 @@ function emptySnapshot(contextKey: string): ConversationSnapshot {
     generationSteps: [],
     generationActivities: [],
     reasoningDraft: '',
+    toolDurations: {},
   }
 }
 
@@ -151,6 +159,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
   generationSteps: [],
   generationActivities: [],
   reasoningDraft: '',
+  toolDurations: {},
 
   addUserMessage: (content, contextKey) => {
     const msg: Message = {
@@ -380,12 +389,30 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
     updateContext(contextKey, (snapshot) => ({ ...snapshot, reasoningDraft: '' }))
   },
 
+  recordToolDuration: (tool, durationMs, contextKey) => {
+    if (!tool) return
+    updateContext(contextKey, (snapshot) => {
+      const current = snapshot.toolDurations[tool] ?? { totalMs: 0, count: 0 }
+      return {
+        ...snapshot,
+        toolDurations: {
+          ...snapshot.toolDurations,
+          [tool]: {
+            totalMs: current.totalMs + (typeof durationMs === 'number' ? durationMs : 0),
+            count: current.count + 1,
+          },
+        },
+      }
+    })
+  },
+
   clearGenerationSteps: (contextKey) => {
     updateContext(contextKey, (snapshot) => ({
       ...snapshot,
       generationSteps: [],
       generationActivities: [],
       reasoningDraft: '',
+      toolDurations: {},
     }))
   },
 
@@ -400,6 +427,7 @@ export const useConversationStore = create<ConversationStore>()((set, get) => {
       generationActivities: [],
       generationSteps: [],
       reasoningDraft: '',
+      toolDurations: {},
     })
   },
   }

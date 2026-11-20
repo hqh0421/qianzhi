@@ -64,7 +64,22 @@ def test_native_events_are_adapted_to_existing_public_event_names():
     ) == {"type": "model_step_started", "step": 2}
     assert agent._normalize_native_progress_event(
         {"type": "tool", "phase": "completed", "status": "failed", "name": "search", "detail": {"ok": False}}
-    ) == {"type": "tool_completed", "tool": "search", "ok": False, "summary": "", "trace": {}}
+    ) == {
+        "type": "tool_completed",
+        "tool": "search",
+        "ok": False,
+        "summary": "",
+        "trace": {},
+        "durationMs": None,
+    }
+    duration_event = {
+        "type": "tool",
+        "phase": "completed",
+        "status": "succeeded",
+        "name": "web_search",
+        "detail": {"ok": True, "duration_ms": 812},
+    }
+    assert agent._normalize_native_progress_event(duration_event)["durationMs"] == 812
     assert agent._normalize_native_progress_event(
         {"type": "model", "phase": "reasoning", "detail": {"delta": "内心推理"}}
     ) == {"type": "model_reasoning_delta", "text": "内心推理"}

@@ -331,7 +331,8 @@ export function ChatView({
                 liveGeneration={generating && index === lastAssistantIndex ? {
                   steps: generationSteps,
                   activities: generationActivities,
-                  defaultExpanded: true,
+                  // FR-3：正文开始流式后过程退为一行；点开可回看
+                  defaultExpanded: false,
                 } : undefined}
                 reasoningText={generating && index === lastAssistantIndex ? reasoningDraft : undefined}
                 approvalContent={(
@@ -438,11 +439,8 @@ export function ChatView({
             >
               {uploading ? <Loader2 size={17} className="spin" /> : <img src="/home-ui/attachment.png" alt="" />}
             </button>
-                        <button type="button" className="chatToolbarBtn" title="工具"><img src="/home-ui/resources.png" alt="" /></button>
-
           </div>
           <div className="chatToolbarRight">
-            <button type="button" className="chatToolbarBtn chatVoiceButton" title="语音"><img src="/home-ui/microphone.png" alt="" /></button>
             {generating ? (
               <button
                 type="button"

@@ -73,10 +73,14 @@ def _one_class(selector: str) -> str:
 
 
 def parse_blocks(lines: list[str]):
-    """按顶层块切分：返回 [(kind, start, end, header_or_None)]，kind in comment/rule/media/keyframes/other。"""
+    """按顶层块切分：返回 [(kind, start, end, header_or_None)]。
+
+    多行选择器列表（如 ``.a,\\n.b {``）与独立注释一样先挂 pending，归属下一块。
+    """
     blocks = []
     i = 0
     n = len(lines)
+    pending = 0  # pending 起始行（注释/自由行），随下一块走
 
     def depth_of(line: str) -> int:
         return line.count("{") - line.count("}")
@@ -86,34 +90,39 @@ def parse_blocks(lines: list[str]):
         if not stripped:
             i += 1
             continue
-        # 独立注释块（/* … */ 可跨行）
         if stripped.startswith("/*"):
             j = i
             while j < n and "*/" not in lines[j]:
                 j += 1
             j = min(j, n - 1)
-            blocks.append(("comment", i, j + 1, None))
+            if pending == i:
+                pending = i
+            blocks.append(("comment", pending, j + 1, None) if pending < i else ("comment", i, j + 1, None))
             i = j + 1
+            pending = i
+            continue
+        if "{" not in stripped and not stripped.startswith("@"):
+            # 选择器列表的续行（无 {）：并入 pending，等 { 所在块一并处理
+            if pending >= i:
+                pending = i
+            i += 1
             continue
         header = stripped
+        start = pending if pending < i else i
         if header.startswith("@media"):
             kind = "media"
         elif header.startswith("@keyframes") or header.startswith("@-webkit-keyframes"):
             kind = "keyframes"
-        elif "{" in stripped:
-            kind = "rule"
         else:
-            # 游离行（罕见）：单行块处理
-            blocks.append(("other", i, i + 1, None))
-            i += 1
-            continue
+            kind = "rule"
         depth = depth_of(lines[i])
         j = i
         while depth > 0 and j + 1 < n:
             j += 1
             depth += depth_of(lines[j])
-        blocks.append((kind, i, j + 1, header if kind in {"media", "keyframes"} else None))
+        blocks.append((kind, start, j + 1, header if kind in {"media", "keyframes"} else None))
         i = j + 1
+        pending = i
     return blocks
 
 
@@ -141,11 +150,17 @@ def classify_media(lines: list[str], start: int, end: int):
 
 
 def _inner_selector_text(seg_lines: list[str]) -> str:
+    """块的选择器全文（多行选择器列表拼接到 { 前为止）。"""
+    parts: list[str] = []
     for line in seg_lines:
         s = line.strip()
-        if s and not s.startswith("/*") and not s.startswith("}"):
-            return s.split("{")[0]
-    return ""
+        if not s or s.startswith("/*"):
+            continue
+        if "{" in s:
+            parts.append(s.split("{")[0])
+            break
+        parts.append(s)
+    return " ".join(p.strip() for p in parts if p)
 
 
 def main() -> None:

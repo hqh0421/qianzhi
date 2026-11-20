@@ -1108,6 +1108,8 @@ export default function HomePage() {
           )
         }
         conversation.clearReasoningDraft(chatContextKey)
+        // 工具台账时长（FR-6 协议值）折叠进消息 metadata，完成后台账行仍可显示耗时
+        const toolDurations = useConversationStore.getState().getContextSnapshot(chatContextKey).toolDurations
         const snapshot = useConversationStore.getState().getContextSnapshot(chatContextKey)
         const completedActivities = [
           ...snapshot.generationActivities,
@@ -1127,6 +1129,7 @@ export default function HomePage() {
               citations: meta?.citations || [],
               generationSteps: completedSteps,
               generationActivities: completedActivities,
+              toolDurations,
               approvalRequests: meta?.approvalRequests || [],
               selectedSkill: meta?.selectedSkill || null,
               loadedSkills: meta?.loadedSkills || [],

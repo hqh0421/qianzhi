@@ -6,6 +6,7 @@ import asyncio
 import hashlib
 import inspect
 import json
+import time
 from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -199,6 +200,7 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
             host.check_cancelled()
 
             async def operation():
+                started_at = time.perf_counter()
                 await host.emit("tool", "started", "running", name=definition.name, detail={"call_id": qianzhi_call_id})
                 context_payload = {
                     "workspace_id": host.context.workspace_id,
@@ -237,7 +239,12 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
                     "completed",
                     "succeeded" if result.ok else "failed",
                     name=definition.name,
-                    detail={"call_id": qianzhi_call_id, "ok": result.ok},
+                    detail={
+                        "call_id": qianzhi_call_id,
+                        "ok": result.ok,
+                        # 模块 20 FR-6：工具耗时随事件出站，前端折叠台账行展示
+                        "duration_ms": max(0, int((time.perf_counter() - started_at) * 1000)),
+                    },
                 )
                 return json.dumps(result.to_dict(), ensure_ascii=False)
 

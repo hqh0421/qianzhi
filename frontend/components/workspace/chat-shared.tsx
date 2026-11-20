@@ -21,7 +21,6 @@ import {
   Loader2,
   Maximize2,
   Minimize2,
-  MoreHorizontal,
   Pencil,
   RotateCcw,
   Share2,
@@ -430,58 +429,151 @@ function AssistantMessageActions({ content, onRetry }: { content: string; onRetr
         <button className="chatAssistantActionBtn" onClick={() => void handleShare()} title="分享" type="button">
           <Share2 size={19} />
         </button>
-        <button className="chatAssistantActionBtn" title="更多" type="button">
-          <MoreHorizontal size={20} />
-        </button>
+      </div>
+    </div>
+  )
+}function formatToolDuration(totalMs: number) {
+  if (totalMs < 1000) return `${Math.max(1, Math.round(totalMs))}ms`
+  return `${(totalMs / 1000).toFixed(1)}s`
+}
+
+function toolCallNeedsBrowser(call: WorkflowCopilotToolCall) {
+  const data = browserResultData(call) || call.result?.data
+  const status = data && typeof data.status === 'string' ? data.status : ''
+  return status === 'waiting_login'
+}
+
+/**
+ * 工具过程折叠台账（模块 20 FR-2）：连续同类调用合并一行（×计数+总时长+状态字形），
+ * 默认收起、点开看每次调用详情；失败组与等待登录组例外常显（失败不折叠）。
+ */
+function ToolLedger({
+  toolCalls,
+  durations,
+}: {
+  toolCalls: WorkflowCopilotToolCall[]
+  durations?: Record<string, { totalMs: number; count: number }>
+}) {
+  if (!toolCalls.length) return null
+  const groups: { name: string; calls: WorkflowCopilotToolCall[] }[] = []
+  for (const call of toolCalls) {
+    const last = groups[groups.length - 1]
+    if (last && last.name === call.name) last.calls.push(call)
+    else groups.push({ name: call.name, calls: [call] })
+  }
+  return (
+    <div className="toolLedger">
+      {groups.map((group, index) => (
+        <ToolLedgerRow
+          key={`${group.name}-${index}`}
+          group={group}
+          duration={durations?.[group.name]}
+        />
+      ))}
+    </div>
+  )
+}
+
+function ToolLedgerRow({
+  group,
+  duration,
+}: {
+  group: { name: string; calls: WorkflowCopilotToolCall[] }
+  duration?: { totalMs: number; count: number }
+}) {
+  const failedCount = group.calls.filter((call) => call.result?.ok === false).length
+  const waitingBrowser = group.calls.some((call) => toolCallNeedsBrowser(call))
+  // 失败不折叠；托管浏览器等待登录强制展开
+  const [open, setOpen] = useState(failedCount > 0 || waitingBrowser)
+  const countLabel = group.calls.length > 1 ? ` ×${group.calls.length}` : ''
+  const hasDuration = typeof duration?.totalMs === 'number' && duration.totalMs > 0
+  return (
+    <div className={`toolLedgerRow ${failedCount > 0 ? 'hasFailure' : ''}`}>
+      <button
+        type="button"
+        className="toolLedgerHeader"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+      >
+        <span className={`toolLedgerGlyph ${failedCount > 0 ? 'failed' : 'ok'}`}>
+          {failedCount > 0 ? <AlertTriangle size={13} /> : <Check size={13} />}
+        </span>
+        <strong>{toolLabel(group.name)}</strong>
+        {countLabel ? <span className="toolLedgerCount">{countLabel}</span> : null}
+        {hasDuration ? (
+          <span className="toolLedgerDuration">{formatToolDuration(duration!.totalMs)}</span>
+        ) : null}
+        <span className="toolLedgerChevron">{open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span>
+      </button>
+      {open ? (
+        <div className="toolLedgerDetails">
+          {group.calls.map((call, index) => (
+            <ToolLedgerDetail
+              key={`${group.name}-${index}`}
+              call={call}
+              index={index + 1}
+              total={group.calls.length}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function ToolLedgerDetail({
+  call,
+  index,
+  total,
+}: {
+  call: WorkflowCopilotToolCall
+  index: number
+  total: number
+}) {
+  // RPA 的实际工具结果嵌套在专业子智能体 data.toolCalls 中。
+  const data = browserResultData(call) || call.result?.data
+  const hostedBrowser = data && typeof data.hostedBrowser === 'object'
+    ? data.hostedBrowser as Record<string, unknown>
+    : null
+  const liveViewUrl = typeof hostedBrowser?.liveViewUrl === 'string' ? hostedBrowser.liveViewUrl : ''
+  const browserSessionId = typeof data?.browserSessionId === 'string' ? data.browserSessionId : ''
+  const browserStatus = data && typeof data.status === 'string' ? data.status : ''
+  const browserSteps = data && Array.isArray(data.steps)
+    ? data.steps.filter((step): step is Record<string, unknown> => Boolean(step) && typeof step === 'object')
+    : []
+  const countSuffix = total > 1 ? ` #${index}` : ''
+  return (
+    <div className={`copilotToolStep ${call.result?.ok === false ? 'toolStepError' : ''}`}>
+      <span className="toolStepIndex">{index}</span>
+      <div className="toolStepBody">
+        <strong>{toolLabel(call.name)}{countSuffix}</strong>
+        <ToolStepStatusText text={[toolTarget(call), toolStatus(call)].filter(Boolean).join(' · ')} />
+        {browserSteps.length ? (
+          <div className="browserTaskSteps" aria-label="浏览器执行步骤">
+            {browserSteps.map((step, stepIndex) => (
+              <span className={step.ok === false ? 'failed' : 'completed'} key={`${String(step.action || 'step')}-${stepIndex}`}>
+                {step.ok === false ? '失败' : '完成'} · {String(step.action || '浏览器动作')}
+                {typeof step.durationMs === 'number' ? ` · ${step.durationMs}ms` : ''}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {liveViewUrl ? (
+          <HostedBrowserView
+            liveViewUrl={liveViewUrl}
+            sessionId={browserSessionId}
+            status={browserStatus}
+          />
+        ) : null}
       </div>
     </div>
   )
 }
-function ToolTimeline({ toolCalls }: { toolCalls: WorkflowCopilotToolCall[] }) {
-  if (!toolCalls.length) return null
-  return (
-    <div className="copilotToolTimeline">
-      {toolCalls.map((call, index) => {
-        // RPA 的实际工具结果嵌套在专业子智能体 data.toolCalls 中。
-        const data = browserResultData(call) || call.result?.data
-        const hostedBrowser = data && typeof data.hostedBrowser === 'object'
-          ? data.hostedBrowser as Record<string, unknown>
-          : null
-        const liveViewUrl = typeof hostedBrowser?.liveViewUrl === 'string' ? hostedBrowser.liveViewUrl : ''
-        const browserSessionId = typeof data?.browserSessionId === 'string' ? data.browserSessionId : ''
-        const browserStatus = data && typeof data.status === 'string' ? data.status : ''
-        const browserSteps = data && Array.isArray(data.steps)
-          ? data.steps.filter((step): step is Record<string, unknown> => Boolean(step) && typeof step === 'object')
-          : []
-        return (
-          <div className={`copilotToolStep ${call.result?.ok === false ? 'toolStepError' : ''}`} key={`${call.name}-${index}`}>
-            <span className="toolStepIndex">{index + 1}</span>
-            <div className="toolStepBody">
-              <strong>{toolLabel(call.name)}</strong>
-              <ToolStepStatusText text={[toolTarget(call), toolStatus(call)].filter(Boolean).join(' · ')} />
-              {browserSteps.length ? (
-                <div className="browserTaskSteps" aria-label="浏览器执行步骤">
-                  {browserSteps.map((step, stepIndex) => (
-                    <span className={step.ok === false ? 'failed' : 'completed'} key={`${String(step.action || 'step')}-${stepIndex}`}>
-                      {step.ok === false ? '失败' : '完成'} · {String(step.action || '浏览器动作')}
-                      {typeof step.durationMs === 'number' ? ` · ${step.durationMs}ms` : ''}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-              {liveViewUrl ? (
-                <HostedBrowserView
-                  liveViewUrl={liveViewUrl}
-                  sessionId={browserSessionId}
-                  status={browserStatus}
-                />
-              ) : null}
-            </div>
-          </div>
-        )
-      })}
-    </div>
-  )
+
+function getMessageToolDurations(message: Message): Record<string, { totalMs: number; count: number }> | undefined {
+  const value = message.metadata?.toolDurations
+  if (value && typeof value === 'object') return value as Record<string, { totalMs: number; count: number }>
+  return undefined
 }
 
 function HostedBrowserView({ liveViewUrl, sessionId, status }: { liveViewUrl: string; sessionId: string; status: string }) {
@@ -600,6 +692,14 @@ function CompletedThinkingPanel({ steps, activities }: { steps: GenerationStep[]
     ? Math.max(0, activities[activities.length - 1].timestamp - activities[0].timestamp)
     : 0
   const durationSeconds = Math.max(1, Math.round(durationMs / 1000))
+  // FR-3：动作数排除被后续同 step 心跳覆盖的条目（与 ActivityFeed 口径一致）
+  const actionCount = activities.filter((activity, index) => {
+    if (activity.kind !== 'heartbeat' && activity.title !== '持续处理中') return true
+    return !activities.slice(index + 1).some((item) => (
+      (item.kind === 'heartbeat' || item.title === '持续处理中') &&
+      (item.stepId || '') === (activity.stepId || '')
+    ))
+  }).length
 
   return (
     <div className="completedThinkingPanel">
@@ -616,7 +716,7 @@ function CompletedThinkingPanel({ steps, activities }: { steps: GenerationStep[]
         <div className="thinkingCopy">
           <div className="thinkingTitle completedThinkingTitle">
             <span>已思考</span>
-            <span className="thinkingEventCount">用时 {durationSeconds} 秒</span>
+            <span className="thinkingEventCount">用时 {durationSeconds} 秒 · {actionCount} 个动作</span>
           </div>
         </div>
         <div className="thinkingToggleIcon">
@@ -859,7 +959,7 @@ export function BasicMessageBubble({
             />
           ) : null}
           <CompletedThinkingPanel steps={completedSteps} activities={activities} />
-          <ToolTimeline toolCalls={message.toolCalls || []} />
+          <ToolLedger toolCalls={message.toolCalls || []} durations={getMessageToolDurations(message)} />
           {selectedSkill ? (
             <div className="selectedSkillBadge">
               <Sparkles size={13} />
@@ -938,7 +1038,7 @@ export function WorkflowMessageBubble({
             </div>
           ) : null}
           <CompletedThinkingPanel steps={completedSteps} activities={activities} />
-          <ToolTimeline toolCalls={toolCalls} />
+          <ToolLedger toolCalls={toolCalls} durations={getMessageToolDurations(message)} />
           <MarkdownRenderer content={assistantContent} />
           {toolCalls.length > 0 || lines.length > 0 ? (
             <div className="copilotChangeSummary">

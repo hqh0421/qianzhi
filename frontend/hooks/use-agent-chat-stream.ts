@@ -251,6 +251,17 @@ export function useAgentChatStream() {
               }
               break
             }
+            case 'tool:completed': {
+              // 模块 20 FR-2/FR-6：工具协议时长入台账（完成后由调用方折叠进消息 metadata）
+              const toolName = String(parsed.data?.tool || '')
+              if (toolName) {
+                const raw = parsed.data?.durationMs
+                useConversationStore
+                  .getState()
+                  .recordToolDuration(toolName, typeof raw === 'number' ? raw : null, contextKey)
+              }
+              break
+            }
             case 'chunk': {
               const text = (parsed.data?.text as string) || ''
               if (text) callbacks?.onChunk?.(text)

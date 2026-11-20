@@ -709,6 +709,8 @@ async def run_agent_chat_stream(
                         }
                     )
                     yield _activity(f"调用 {tool_name}", "正在执行工具", kind="tool", step_id="executing")
+                    # 模块 20 FR-2：工具帧供前端折叠台账实时消费（activity 仍发，面板收起态不冲突）
+                    yield _sse_data({"type": "tool:started", "data": {"tool": tool_name}})
                 elif event_type == "tool_completed":
                     tool_name = str(event.get("tool") or "")
                     ok = bool(event.get("ok"))
@@ -754,6 +756,12 @@ async def run_agent_chat_stream(
                         activity_detail,
                         kind="success" if ok else "error",
                         step_id="executing",
+                    )
+                    yield _sse_data(
+                        {
+                            "type": "tool:completed",
+                            "data": {"tool": tool_name, "ok": ok, "durationMs": event.get("durationMs")},
+                        }
                     )
                 elif event_type in {"tool_approval_required", "subagent_tool_approval_required"}:
                     tool_name = str(event.get("tool") or "")
@@ -1105,6 +1113,8 @@ def _normalize_native_progress_event(event: dict) -> dict | None:
                 "ok": ok,
                 "summary": detail.get("summary") or "",
                 "trace": detail.get("trace") or {},
+                # 模块 20 FR-6：工具耗时（毫秒），前端折叠台账行消费；只增字段
+                "durationMs": detail.get("duration_ms"),
             }
     if event_type in {"run", "approval"}:
         return None
