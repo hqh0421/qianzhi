@@ -1,0 +1,3669 @@
+/* ============================================================
+ * Agent 对话区样式（模块 20 FR-1：自 page.css 等价抽离）
+ * 规格基线：dsh 圆角阶梯/发丝线（见 doc/tech/frontend/AGENT_CHAT_UX_REDESIGN.md）
+ * 令牌化进行中：新写/改写规则一律使用 --chat-* 令牌
+ * ============================================================ */
+
+.copilotPane {
+  background: #fff;
+  border-left: 1px solid #dfe5ee;
+  display: grid;
+  grid-template-rows: 48px minmax(0, 1fr);
+  height: 100vh;
+  min-width: 0;
+  overflow: hidden;
+}
+.copilotContent {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100%;
+  min-height: 0;
+}
+.copilotTranscript {
+  overflow: auto;
+  padding: 12px 16px;
+}
+.copilotTranscript h2 {
+  font-size: 18px;
+  margin: 0 0 8px;
+}
+.copilotTranscript p {
+  font-size: 16px;
+  line-height: 1.65;
+}
+/* ── 工作流生成对话反馈 ── */
+.copilotGenerating .copilotTranscript {
+  scroll-behavior: smooth;
+}
+.workflowLiveProcess .messageAssistantText {
+  margin: 0;
+  padding: 0;
+}
+.messageAssistantText > .copilotToolTimeline:first-of-type {
+  margin-top: 2px;
+  margin-bottom: 10px;
+}
+.liveGenerationMessage {
+  animation: fadeInUp 0.25s ease-out;
+  min-height: 52px;
+}
+/* ── Thinking 折叠区 ── */
+.thinkingToggle {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  gap: 8px;
+  min-height: 42px;
+  user-select: none;
+}
+.thinkingToggle:hover {
+  opacity: 0.85;
+}
+.thinkingToggleIcon {
+  align-items: center;
+  color: #94a3b8;
+  display: flex;
+  height: 24px;
+  justify-content: center;
+  margin-top: 2px;
+  min-width: 20px;
+}
+.thinkingEventCount {
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 400;
+  margin-left: 4px;
+}
+.thinkingDetailSep {
+  color: #cbd5e1;
+  margin: 0 4px;
+}
+.thinkingDetailText {
+  color: #94a3b8;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thinkingExpanded {
+  animation: fadeInUp 0.2s ease-out;
+  margin-top: 6px;
+  max-height: 220px;
+  overflow: auto;
+  padding-left: 32px;
+}
+.completedThinkingPanel {
+  background: linear-gradient(90deg, #feffff 0%, #fdfeff 55%, #fcfeff 100%);
+  border: 1px solid #f0f1f3;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+}
+.completedThinkingToggle {
+  min-height: 28px;
+}
+.completedThinkingBrain {
+  background: #f3f4f6;
+  border-color: #e5e7eb;
+  color: #6b7280;
+}
+.completedThinkingBrain::after {
+  animation: none;
+  display: none;
+}
+.completedThinkingTitle {
+  color: #6b7280;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.completedThinkingExpanded {
+  max-height: none;
+  margin-top: 4px;
+}
+.thinkingBrain {
+  align-items: center;
+  background: #eef5ff;
+  border: 1px solid #d9e7ff;
+  border-radius: 999px;
+  color: #2457d6;
+  display: flex;
+  height: 26px;
+  justify-content: center;
+  min-width: 26px;
+  position: relative;
+  width: 26px;
+}
+.thinkingBrain::after {
+  animation: thinkingPulse 1.6s ease-out infinite;
+  border: 1px solid #93b8ff;
+  border-radius: inherit;
+  content: "";
+  inset: -4px;
+  position: absolute;
+}
+.thinkingCopy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.thinkingTitle {
+  align-items: center;
+  color: #2457d6;
+  display: flex;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 5px;
+  letter-spacing: 0.02em;
+  margin-bottom: 2px;
+}
+.thinkingDetail {
+  align-items: center;
+  color: #64748b;
+  display: flex;
+  font-size: 13px;
+  gap: 0;
+  height: 20px;
+  line-height: 1.5;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.thinkingDetailLabel {
+  color: #0f172a;
+  flex: 0 1 auto;
+  font-size: 13px;
+  font-weight: 650;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Generation Steps - 阶段性进度展示 */
+.generationSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0 6px 32px;
+}
+.completedGenerationSteps .generationStep {
+  padding: 2px 0;
+}
+.completedGenerationSteps .generationStep.step-completed .stepContent {
+  color: #4b5563;
+  font-size: 12.5px;
+}
+.completedGenerationSteps .generationStep.step-completed .stepIndicator {
+  background: #f0fdf4;
+  border-color: #dcfce7;
+  color: #22c55e;
+}
+.generationStep {
+  align-items: center;
+  display: flex;
+  font-size: 13px;
+  gap: 8px;
+  padding: 4px 0;
+}
+.generationStep .stepIndicator {
+  align-items: center;
+  border-radius: 999px;
+  color: #94a3b8;
+  display: flex;
+  flex-shrink: 0;
+  height: 18px;
+  justify-content: center;
+  width: 18px;
+}
+.generationStep.step-running .stepIndicator {
+  background: #eef5ff;
+  border: 1px solid #bfd5ff;
+  color: #2457d6;
+}
+.generationStep.step-completed .stepIndicator {
+  background: #dcfce7;
+  border: 1px solid #bbf7d0;
+  color: #16a34a;
+}
+.generationStep.step-error .stepIndicator {
+  background: #fee2e2;
+  border: 1px solid #fecaca;
+  color: #dc2626;
+}
+.generationStep.step-pending .stepIndicator {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+}
+.generationStep .stepDot {
+  background: #cbd5e1;
+  border-radius: 999px;
+  height: 6px;
+  width: 6px;
+}
+.generationStep .stepContent {
+  align-items: center;
+  color: #64748b;
+  display: flex;
+  flex-direction: row;
+  font-size: 13px;
+  gap: 6px;
+  min-width: 0;
+}
+.generationStep.step-running .stepContent {
+  color: #1e293b;
+}
+.generationStep.step-completed .stepContent {
+  color: #15803d;
+}
+.generationStep.step-error .stepContent {
+  color: #dc2626;
+}
+.generationStep .stepLabel {
+  font-weight: 500;
+}
+.generationStep .stepDetail {
+  color: #94a3b8;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.generationStep .stepError {
+  color: #dc2626;
+  font-size: 12px;
+}
+.thinkingActivityList {
+  border-left: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-left: 12px;
+  padding-left: 20px;
+}
+.thinkingActivityItem {
+  align-items: flex-start;
+  display: grid;
+  gap: 6px;
+  grid-template-columns: 18px minmax(0, 1fr);
+}
+.thinkingActivityIcon {
+  align-items: center;
+  background: #eaf2ff;
+  border-radius: 999px;
+  color: #2457d6;
+  display: flex;
+  height: 18px;
+  justify-content: center;
+  width: 18px;
+}
+.thinkingActivityItem.kind-success .thinkingActivityIcon {
+  background: #dcfce7;
+  color: #16a34a;
+}
+.thinkingActivityItem.kind-error .thinkingActivityIcon {
+  background: #fee2e2;
+  color: #dc2626;
+}
+.thinkingActivityItem.kind-subagent .thinkingActivityIcon {
+  background: #ede9fe;
+  color: #7c3aed;
+}
+.thinkingActivityItem.kind-tool .thinkingActivityIcon {
+  background: #e0e7ff;
+  color: #4338ca;
+}
+.thinkingActivityItem.kind-analysis .thinkingActivityIcon {
+  background: #fef3c7;
+  color: #b45309;
+}
+.thinkingActivityBody {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.thinkingActivityTitle {
+  color: #0f172a;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.thinkingActivityDetail {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.4;
+  word-break: break-word;
+}
+.composerDisabled .chatSendCircle {
+  pointer-events: auto;
+}
+@keyframes thinkingPulse {
+  from {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+.copilotPreviewCard {
+  background: linear-gradient(135deg, #f8fafc 0%, #eef6ff 100%);
+  border: 1px solid #bfdbfe;
+  border-radius: 14px;
+  box-shadow: 0 14px 36px rgba(37, 99, 235, 0.12);
+  display: grid;
+  gap: 12px;
+  margin: 16px 2px 8px;
+  padding: 14px;
+}
+.copilotPreviewHeader {
+  display: grid;
+  gap: 4px;
+}
+.copilotPreviewHeader span {
+  align-items: center;
+  color: #0f172a;
+  display: flex;
+  font-size: 14px;
+  font-weight: 700;
+  gap: 7px;
+}
+.copilotPreviewHeader small {
+  color: #64748b;
+  font-size: 12px;
+}
+.copilotPreviewStats {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.copilotPreviewStats span {
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  border-radius: 10px;
+  color: #334155;
+  font-size: 12px;
+  padding: 7px 6px;
+  text-align: center;
+}
+.copilotPreviewBody {
+  display: grid;
+  gap: 6px;
+}
+.copilotPreviewBody p {
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+.copilotPreviewActions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.copilotPreviewActions button {
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid #cbd5e1;
+  border-radius: 999px;
+  color: #334155;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 8px 14px;
+}
+.copilotPreviewActions button.primary {
+  background: #0f172a;
+  border-color: #0f172a;
+  color: #fff;
+}
+.copilotPreviewActions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+/* ── 对话消息气泡（Sim 风格）── */
+.messageBubble {
+  margin-bottom: 16px;
+  padding: 0 4px;
+}
+.messageUser {
+  display: flex;
+  justify-content: flex-end;
+}
+.messageAssistant {
+  display: block;
+}
+/* 用户消息：白色小气泡，自适应宽度 */
+.messageUserBubble {
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  color: #1e293b;
+  display: inline-block;
+  font-size: 13px;
+  line-height: 1.5;
+  max-width: 80%;
+  padding: 8px 14px;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+/* AI 回复：无气泡，纯文本 */
+.messageAssistantText {
+  color: #334155;
+  font-size: 13px;
+  line-height: 1.7;
+  padding: 0 2px;
+  white-space: normal;
+  word-break: break-word;
+}
+.copilotChangeSummary {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  color: #475569;
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  white-space: normal;
+}
+.copilotChangeLine {
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  line-height: 1.4;
+}
+.copilotChangeLine svg {
+  color: #2563eb;
+  flex: 0 0 auto;
+}
+.copilotToolTimeline {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  white-space: normal;
+}
+.copilotToolStep {
+  align-items: flex-start;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+}
+.copilotToolStep.toolStepError {
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+.toolStepIndex {
+  align-items: center;
+  background: #2563eb;
+  border-radius: 999px;
+  color: #fff;
+  display: flex;
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  height: 20px;
+  justify-content: center;
+  line-height: 1;
+  width: 20px;
+}
+.toolStepError .toolStepIndex {
+  background: #f97316;
+}
+.toolStepBody {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  width: 100%;
+}
+.toolStepBody strong {
+  color: #1e293b;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.toolStepBody span {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.45;
+}
+/* 工具/子智能体长文本摘要：默认收起，展开全文按钮 */
+.toolStepStatusText {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.toolStepStatusToggle {
+  background: none;
+  border: none;
+  color: #2563eb;
+  cursor: pointer;
+  font-size: 12px;
+  margin-left: 6px;
+  padding: 0;
+}
+.toolStepStatusToggle:hover { text-decoration: underline; }
+/* 生成中的模型思考原文（reasoning 通道）：思考面板内的滚动草稿块 */
+.reasoningDraftBlock {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.55;
+  margin-bottom: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.hostedBrowserLoginPanel {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  margin-top: 8px;
+  overflow: hidden;
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 10px 12px;
+}
+.hostedBrowserLoginPanel > div { display: grid; gap: 2px; min-width: 0; }
+.hostedBrowserLoginPanel > div span { color: #64748b; font-size: 12px; }
+.hostedBrowserDock button {
+  background: #fff;
+  border: 1px solid #dbe2ea;
+  border-radius: 7px;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  min-height: 32px;
+  padding: 0 12px;
+}
+.hostedBrowserDock {
+  background: #fff;
+  border-left: 1px solid #dfe5ee;
+  bottom: 0;
+  box-shadow: -12px 0 32px rgba(15, 23, 42, .12);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  position: fixed;
+  right: 0;
+  top: 0;
+  width: min(1040px, 64vw);
+  z-index: 90;
+}
+.hostedBrowserDock.isFullscreen {
+  border-left: 0;
+  width: 100vw;
+}
+.hostedBrowserDock footer { padding: 12px 14px; }
+.hostedBrowserDock header { align-items: center; border-bottom: 1px solid #e5eaf1; display: flex; gap: 16px; justify-content: space-between; }
+.hostedBrowserDock header > div { display: grid; gap: 2px; }
+.hostedBrowserDock header span { color: #64748b; font-size: 12px; }
+.hostedBrowserDock .hostedBrowserDockActions { align-items: center; display: flex; flex: 0 0 auto; gap: 8px; }
+.hostedBrowserDock .hostedBrowserDockActions button { align-items: center; display: inline-flex; gap: 6px; justify-content: center; padding: 0 10px; }
+.hostedBrowserDock .hostedBrowserDockActions button:last-child { padding: 0; width: 34px; }
+.hostedBrowserViewport { background: #eef2f6; min-height: 0; overflow: hidden; position: relative; }
+.hostedBrowserDock iframe { background: #f8fafc; border: 0; display: block; height: 100%; width: 100%; }
+.hostedBrowserDock footer { align-items: center; border-top: 1px solid #e5eaf1; display: flex; gap: 12px; justify-content: space-between; }
+.hostedBrowserDock footer p { color: #64748b; font-size: 12px; line-height: 1.45; margin: 0; }
+.hostedBrowserDock button.primary { background: #111827; border-color: #111827; color: #fff; flex: 0 0 auto; }
+@media (max-width: 900px) {
+  .hostedBrowserDock { width: 100vw; }
+  .hostedBrowserDock header,
+  .hostedBrowserDock footer { padding-left: 12px; padding-right: 12px; }
+  .hostedBrowserDock footer { align-items: stretch; flex-direction: column; }
+  .hostedBrowserDock footer button.primary { min-height: 40px; width: 100%; }
+}
+@media (max-width: 520px) {
+  .hostedBrowserDock .hostedBrowserDockActions button span { display: none; }
+  .hostedBrowserDock .hostedBrowserDockActions button { padding: 0; width: 34px; }
+}
+.browserTaskSteps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.browserTaskSteps span {
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 999px;
+  color: var(--text-secondary, #667085);
+  font-size: 12px;
+  line-height: 20px;
+  padding: 0 8px;
+}
+.browserTaskSteps span.failed {
+  border-color: rgba(220, 38, 38, 0.28);
+  color: #b42318;
+}
+.copilotComposer {
+  border: 1px solid #dfe5ee;
+  border-radius: 16px;
+  margin: 12px;
+  padding: 10px;
+}
+.copilotComposer .copilotToolbar {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.copilotComposer button:not(.chatSendCircle) {
+  background: transparent;
+  border: 0;
+}
+@media (max-width: 1180px) {
+  .copilotPane {
+    border-left: 0;
+    border-top: 1px solid #dfe5ee;
+    height: auto;
+    min-height: 620px;
+  }
+}
+/* ── 独立聊天界面（Sim "New chat" 风格）── */
+.chatModule {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.chatExperience {
+  background: #fff;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+.chatView {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+.chatHistoryToggle {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 7px;
+  color: #526070;
+  cursor: pointer;
+  display: none;
+  height: 34px;
+  justify-content: center;
+  position: absolute;
+  right: 18px;
+  top: 16px;
+  width: 34px;
+  z-index: 4;
+}
+.chatHistoryToggle:hover {
+  background: linear-gradient(90deg, #fafcff 0%, #f5f8fd 100%);
+  border-color: #c6d0dd;
+  color: #1f2937;
+}
+.chatMessages {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 24px 28px 32px;
+  scrollbar-gutter: stable;
+  scroll-behavior: smooth;
+}
+.chatInputHistory {
+  background: transparent;
+  border: 1px solid transparent;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 40px);
+  min-height: 44px;
+  overflow: hidden;
+  padding: 0 12px 0 0;
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  transition:
+    width 0.18s ease,
+    padding 0.18s ease,
+    background 0.18s ease,
+    border-color 0.18s ease,
+    border-radius 0.18s ease,
+    box-shadow 0.18s ease;
+  width: 44px;
+  z-index: 8;
+}
+.chatInputHistory.open {
+  background: #fff;
+  border-color: #e3e5e9;
+  border-radius: 18px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
+  padding: 14px 12px 14px 20px;
+  width: min(340px, calc(100% - 40px));
+}
+.chatInputHistoryClose {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #7b8490;
+  cursor: pointer;
+  display: inline-flex;
+  height: 30px;
+  justify-content: center;
+  opacity: 0;
+  padding: 0;
+  pointer-events: none;
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  width: 30px;
+  z-index: 2;
+}
+.chatInputHistoryClose:hover {
+  background: #edf0f4;
+  color: #28313d;
+}
+.chatInputHistoryList {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overscroll-behavior: contain;
+  overflow-y: auto;
+  padding: 0;
+  scrollbar-width: none;
+  width: 100%;
+}
+.chatInputHistoryList::-webkit-scrollbar {
+  display: none;
+}
+.chatInputHistoryItem {
+  align-items: center;
+  display: grid;
+  flex: 0 0 38px;
+  grid-template-columns: minmax(0, 1fr) 18px;
+  height: 38px;
+  min-width: 0;
+}
+.chatInputHistory.open .chatInputHistoryItem {
+  grid-template-columns: minmax(0, 1fr) 18px;
+}
+.chatInputHistoryJump {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: #858d98;
+  cursor: pointer;
+  display: flex;
+  font-family: inherit;
+  height: 38px;
+  justify-content: flex-end;
+  min-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  padding: 0 8px 0 0;
+  pointer-events: none;
+  text-align: right;
+  transition: color 0.15s ease, opacity 0.12s ease;
+}
+.chatInputHistoryJump:hover {
+  color: #3f4854;
+}
+.chatInputHistoryText {
+  font-size: 14px;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chatInputHistory.open .chatInputHistoryJump {
+  opacity: 1;
+  pointer-events: auto;
+}
+.chatInputHistoryMarker {
+  background: #d4d8de;
+  border-radius: 999px;
+  height: 3px;
+  justify-self: end;
+  transition: background 0.15s ease, width 0.15s ease;
+  width: 11px;
+}
+.chatInputHistoryItem.active .chatInputHistoryJump {
+  color: #315efb;
+}
+.chatInputHistoryItem.active .chatInputHistoryText {
+  font-weight: 600;
+}
+.chatInputHistoryItem.active .chatInputHistoryMarker {
+  background: #315efb;
+  width: 18px;
+}
+.chatInputHistoryItem:hover .chatInputHistoryMarker {
+  background: #20242a;
+}
+.chatInputHistoryEmpty {
+  color: #9aa2ad;
+  font-size: 12px;
+  padding: 18px 12px;
+  text-align: center;
+}
+.chatGreeting {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 8px;
+  justify-content: center;
+  padding: 0 24px;
+  text-align: center;
+}
+.chatGreeting h1 {
+  color: #1e293b;
+  font-size: 24px;
+  font-weight: 600;
+  margin: 0;
+}
+.chatGreeting p {
+  color: #64748b;
+  font-size: 14px;
+  margin: 0;
+}
+.chatInputArea {
+  border-top: 1px solid #e2e8f0;
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  max-width: 100%;
+  min-width: 0;
+  padding: 16px 24px 20px;
+  width: 100%;
+}
+@media (max-width: 760px) {
+  .chatHistoryToggle {
+    display: inline-flex;
+    right: 16px;
+    top: 16px;
+  }
+  .chatExperience.historyOpen .chatHistoryToggle {
+    display: none;
+  }
+  .chatMessages {
+    padding-top: 58px;
+  }
+  .chatInputHistory {
+    display: none;
+  }
+  .chatInputHistory.open {
+    background: #fff;
+    border-color: #e3e5e9;
+    border-radius: 16px;
+    box-shadow: 0 16px 42px rgba(15, 23, 42, 0.16);
+    display: flex;
+    max-height: min(58vh, 380px);
+    padding: 40px 12px 14px 18px;
+    right: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: min(340px, calc(100% - 24px));
+    z-index: 61;
+  }
+  .chatInputHistory.open .chatInputHistoryClose {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.chatInputForm {
+  border: 1px solid #d1d5db;
+  border-radius: 12px;
+  box-sizing: border-box;
+  display: flex;
+  gap: 8px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 12px;
+  transition: border-color 0.2s;
+  width: 100%;
+}
+.chatInputForm:focus-within {
+  border-color: #6366f1;
+  box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.15);
+}
+.chatInput {
+  border: none;
+  box-sizing: border-box;
+  flex: 1;
+  font-size: 14px;
+  line-height: 1.5;
+  outline: none;
+  resize: none;
+  min-width: 0;
+  width: 100%;
+  font-family: inherit;
+  color: #1e293b;
+}
+.chatInput::placeholder {
+  color: #94a3b8;
+}
+.copilotToolbar {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.chatToolbarRight {
+  align-items: center;
+  display: flex;
+  gap: 2px;
+}
+.chatToolbarBtn {
+  align-items: center;
+  background: none;
+  border: none;
+  border-radius: 6px;
+  color: #64748b;
+  cursor: pointer;
+  display: flex;
+  height: 32px;
+  justify-content: center;
+  padding: 0;
+  transition: all 0.15s;
+  width: 32px;
+}
+.chatToolbarBtn:hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+.chatSendCircle {
+  align-items: center;
+  background: #1a1a1a;
+  border: none;
+  border-radius: 50%;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  flex-shrink: 0;
+  height: 36px;
+  justify-content: center;
+  transition: background 0.15s;
+  width: 36px;
+}
+.chatSendCircle:hover {
+  background: #333;
+}
+.chatSendCircle:disabled {
+  background: #999;
+  cursor: not-allowed;
+}
+.chatSuggestions {
+  margin-top: 16px;
+}
+.chatSuggestionsLabel {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+}
+.chatSuggestionsGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+/* ── 消息气泡 ── */
+.chatMessage {
+  margin-bottom: 12px;
+  padding: 0;
+}
+.chatMessageUser {
+  display: flex;
+  justify-content: flex-end;
+}
+.chatMessageAssistant {
+  display: block;
+}
+/* 用户消息随内容自然伸缩，达到可读上限后再换行。 */
+.chatMessageUserBubble {
+  background: #eef2f7;
+  border: 0;
+  border-radius: 18px;
+  color: #1e293b;
+  display: inline-block;
+  font-size: 14px;
+  line-height: 1.6;
+  max-width: min(720px, 72%);
+  overflow-wrap: anywhere;
+  padding: 10px 16px;
+  text-align: left;
+  white-space: pre-wrap;
+  width: fit-content;
+  word-break: normal;
+}
+.chatMessageInlineEditor {
+  background: #fff;
+  border: 1px solid #d7dee8;
+  border-radius: 8px;
+  box-sizing: border-box;
+  box-shadow: 0 5px 18px rgba(15, 23, 42, 0.07);
+  max-width: 620px;
+  min-width: 280px;
+  overflow: hidden;
+  padding: 0;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  width: 64%;
+}
+.chatMessageInlineEditor:focus-within {
+  border-color: #9aaefc;
+  box-shadow: 0 0 0 3px rgba(49, 94, 251, 0.09);
+}
+.chatMessageInlineEditor textarea {
+  background: transparent;
+  border: 0;
+  box-sizing: border-box;
+  color: #1e293b;
+  display: block;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  max-height: 180px;
+  min-height: 24px;
+  outline: none;
+  overflow-y: hidden;
+  padding: 11px 13px 9px;
+  resize: none;
+  width: 100%;
+}
+.chatMessageInlineEditorActions {
+  align-items: center;
+  display: flex;
+  border-top: 1px solid #edf1f5;
+  gap: 5px;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 6px 8px;
+}
+.chatMessageInlineCancel {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #64748b;
+  cursor: pointer;
+  display: inline-flex;
+  height: 30px;
+  justify-content: center;
+  padding: 0;
+  width: 30px;
+}
+.chatMessageInlineCancel:hover:not(:disabled) {
+  background: #f1f5f9;
+  color: #334155;
+}
+.chatMessageInlineSend {
+  align-items: center;
+  background: #1f2937;
+  border: 0;
+  border-radius: 6px;
+  color: #fff;
+  cursor: pointer;
+  display: inline-flex;
+  height: 30px;
+  justify-content: center;
+  padding: 0;
+  width: 30px;
+}
+.chatMessageInlineSend:hover:not(:disabled) {
+  background: #111827;
+}
+.chatMessageInlineCancel:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+@media (max-width: 520px) {
+  .chatMessageUserBubble {
+    max-width: 88%;
+  }
+  .chatMessageInlineEditor {
+    max-width: 94%;
+    min-width: 0;
+    width: 94%;
+  }
+  .chatInputArea {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+}
+/* AI 回复：无气泡，纯文本 */
+.chatMessageAssistantText {
+  color: #334155;
+  font-size: 14px;
+  line-height: 1.75;
+  padding: 0;
+  white-space: normal;
+  word-break: break-word;
+}
+.messageCitations {
+  margin-top: 12px;
+  white-space: normal;
+}
+.skillArtifactPanel {
+  margin-top: 14px;
+  max-width: 560px;
+}
+.skillArtifactHeading {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 650;
+  margin-bottom: 7px;
+}
+.skillArtifactList {
+  display: grid;
+  gap: 8px;
+}
+.skillArtifactItem {
+  align-items: center;
+  background: #f8fafc;
+  border: 1px solid #dbe3ef;
+  border-radius: 10px;
+  color: #1e293b;
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 12px;
+  text-decoration: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.skillArtifactItem:hover {
+  background: #edf4ff;
+  border-color: #9db7db;
+}
+.skillArtifactIcon {
+  align-items: center;
+  color: #2563eb;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.skillArtifactBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.skillArtifactName {
+  font-size: 13px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skillArtifactMeta {
+  color: #64748b;
+  font-size: 11px;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* ── 用户消息操作按钮 ── */
+.chatMessageUserWrap {
+  align-items: flex-end;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+}
+.chatMessageActions {
+  display: flex;
+  gap: 2px;
+  justify-content: flex-end;
+  margin-top: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.messageBubble:hover .chatMessageActions {
+  opacity: 1;
+}
+.messageUserWrap {
+  align-items: flex-end;
+  display: flex;
+  flex-direction: column;
+}
+.chatMessageActionBtn {
+  align-items: center;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: #94a3b8;
+  cursor: pointer;
+  display: flex;
+  height: 22px;
+  justify-content: center;
+  padding: 0 4px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.chatMessageActionBtn:hover {
+  background: #f1f5f9;
+  color: #475569;
+}
+/* ── 打字动画 ── */
+.chatTyping {
+  display: flex;
+  gap: 4px;
+  padding: 12px 16px;
+}
+.typingDot {
+  animation: typingBounce 1.4s infinite;
+  background: #94a3b8;
+  border-radius: 50%;
+  height: 8px;
+  width: 8px;
+}
+.typingDot:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.typingDot:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes typingBounce {
+  0%, 60%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-6px); }
+}
+.selectedSkillBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1;
+}
+/* ── 附件卡片 ─ */
+.attachedFilesList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.attachedFile {
+  align-items: center;
+  background: linear-gradient(135deg, #f8fafc, #f1f5f9);
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  display: inline-flex;
+  gap: 8px;
+  max-width: 280px;
+  padding: 8px 12px;
+  transition: all 0.2s;
+}
+.attachedFile:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+.attachedFileIcon {
+  align-items: center;
+  background: #6366f1;
+  border-radius: 6px;
+  color: #fff;
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 28px;
+  justify-content: center;
+  width: 28px;
+}
+.attachedFileIcon svg {
+  width: 14px;
+  height: 14px;
+}
+.attachedImageThumb {
+  background: #e2e8f0;
+  border: 0;
+  border-radius: 7px;
+  cursor: zoom-in;
+  height: 44px;
+  overflow: hidden;
+  padding: 0;
+  width: 44px;
+}
+.attachedImageThumb img {
+  height: 100%;
+  object-fit: cover;
+  width: 100%;
+}
+.attachedImagePreview {
+  align-items: center;
+  background: rgba(15, 23, 42, 0.78);
+  display: flex;
+  inset: 0;
+  justify-content: center;
+  position: fixed;
+  z-index: 1000;
+}
+.attachedImagePreview img {
+  max-height: 88vh;
+  max-width: 90vw;
+  object-fit: contain;
+}
+.attachedImagePreviewClose {
+  background: rgba(255, 255, 255, 0.12);
+  border: 0;
+  border-radius: 999px;
+  color: #fff;
+  cursor: pointer;
+  padding: 8px;
+  position: absolute;
+  right: 24px;
+  top: 24px;
+}
+.attachedFileName {
+  color: #334155;
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attachedFileRemove {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: #94a3b8;
+  cursor: pointer;
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 20px;
+  justify-content: center;
+  padding: 0;
+  transition: all 0.15s;
+  width: 20px;
+}
+.attachedFileRemove:hover {
+  background: #fee2e2;
+  color: #dc2626;
+}
+.uploadError {
+  align-items: center;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  color: #dc2626;
+  display: flex;
+  font-size: 13px;
+  gap: 8px;
+  justify-content: space-between;
+  margin-top: 8px;
+  padding: 8px 12px;
+}
+.uploadErrorClose {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: #dc2626;
+  cursor: pointer;
+  display: inline-flex;
+  height: 20px;
+  justify-content: center;
+  padding: 0;
+  width: 20px;
+}
+.uploadErrorClose:hover {
+  background: #fee2e2;
+}
+.copilotComposer {
+  position: relative;
+}
+.copilotComposer.dragging {
+  outline: 2px solid #6d72f6;
+  outline-offset: -2px;
+}
+.chatToolbarDivider {
+  background: #e2e8f0;
+  height: 18px;
+  margin: 0 5px;
+  width: 1px;
+}
+.agentApprovalMode {
+  align-items: center;
+  background: transparent;
+  border-radius: 7px;
+  color: #64748b;
+  display: inline-flex;
+  gap: 5px;
+  height: 32px;
+  padding: 0 6px;
+  transition: background 0.15s, color 0.15s;
+}
+.agentApprovalMode:hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+.agentApprovalModeLabel {
+  font-size: 12px;
+  line-height: 1;
+}
+.agentApprovalMode select {
+  background: transparent;
+  border: 0;
+  color: #334155;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  max-width: 104px;
+  outline: none;
+  padding: 0 2px 0 0;
+}
+.agentApprovalMode select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.agentApprovalCards {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.agentApprovalCard {
+  align-items: center;
+  background: #f8fafc;
+  border: 1px solid #dbe3ee;
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  padding: 11px 12px;
+}
+.agentApprovalCardIcon {
+  align-items: center;
+  align-self: start;
+  background: #eef2ff;
+  border: 1px solid #e0e7ff;
+  border-radius: 9px;
+  color: #4f46e5;
+  display: inline-flex;
+  height: 32px;
+  justify-content: center;
+  width: 32px;
+}
+.agentApprovalCardBody {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.agentApprovalCardEyebrow {
+  color: #6366f1;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.agentApprovalCard b {
+  color: #1e293b;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.agentApprovalCard p {
+  color: #64748b;
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 1px 0 0;
+}
+.agentApprovalCard button {
+  align-items: center;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  color: #334155;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 600;
+  gap: 5px;
+  padding: 7px 10px;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+.agentApprovalCard button:hover:not(:disabled) {
+  background: #eef2ff;
+  border-color: #a5b4fc;
+  color: #4338ca;
+}
+.agentApprovalCard button:disabled {
+  background: #f1f5f9;
+  color: #94a3b8;
+  cursor: not-allowed;
+}
+@media (max-width: 640px) {
+  .agentApprovalModeLabel {
+    display: none;
+  }
+  .agentApprovalCard {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+  .agentApprovalCard button {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
+.chatModule {
+  height: calc(100vh - 28px);
+  margin: 14px 12px 14px 0;
+  border: 1px solid #edf0f4;
+  border-radius: 16px;
+  background: #fff;
+}
+.chatExperience {
+  border-radius: inherit;
+  background: #fff;
+}
+.chatView.chatLanding {
+  align-items: center;
+  justify-content: flex-start;
+  overflow: auto;
+  padding: clamp(90px, 17vh, 140px) 24px 64px;
+}
+.chatLanding .chatGreeting {
+  flex: 0 0 auto;
+  gap: 6px;
+  padding: 0;
+}
+.chatLanding .chatGreeting h1 {
+  color: #17191f;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+.chatLanding .chatGreeting p {
+  color: #717a88;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.chatLanding .chatInputArea {
+  width: min(736px, 100%);
+  margin-top: 36px;
+  padding: 0;
+  border: 0;
+}
+.chatLanding .chatInputForm {
+  min-height: 82px;
+  padding: 15px 20px 6px;
+  border: 1px solid #e7ebf0;
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  background: #fff;
+  box-shadow: 0 10px 20px rgba(25, 42, 70, .06);
+}
+.chatLanding .chatInputForm:focus-within {
+  border-color: #dce3ec;
+  box-shadow: 0 10px 24px rgba(67, 83, 111, .11);
+}
+.chatLanding .chatInput {
+  min-height: 48px;
+  color: #3e4654;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.chatLanding .chatInputToolbar {
+  min-height: 48px;
+  margin-top: 0;
+  padding: 0 18px;
+  border: 1px solid #e7ebf0;
+  border-top: 0;
+  border-radius: 0 0 18px 18px;
+  background: #fff;
+  box-shadow: 0 13px 18px rgba(25, 42, 70, .06);
+}
+.chatLanding .chatToolbarBtn {
+  width: 30px;
+  height: 30px;
+  color: #606b79;
+}
+.chatLanding .agentApprovalMode > img {
+  display: block;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+.chatLanding .agentApprovalMode {
+  gap: 5px;
+  color: #7c8592;
+  font-size: 12px;
+}
+.chatLanding .chatSendCircle {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: transparent;
+}
+.chatLanding .chatSendCircle:hover {
+  background: #f3f5f8;
+}
+.chatLanding .chatSendCircle img {
+  display: block;
+  width: 32px;
+  height: 32px;
+}
+.chatLanding .chatSuggestions {
+  margin-top: 62px;
+}
+.chatLanding .chatSuggestionsLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #414957;
+  font-size: 14px;
+  font-weight: 600;
+}
+.chatLanding .chatSuggestionsLabel img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+.chatLanding .chatSuggestionsGrid {
+  gap: 12px 18px;
+  margin-top: 16px;
+}
+.chatLanding .chatSuggestionItem {
+  min-height: 44px;
+  padding: 0 14px;
+  border-color: #edf0f3;
+  border-radius: 9px;
+  background: #fff;
+  color: #697382;
+  font-size: 13px;
+}
+.chatLanding .chatSuggestionItem::after {
+  margin-left: auto;
+  color: #929aa7;
+  content: '›';
+  font-size: 22px;
+  font-weight: 300;
+  line-height: 1;
+}
+.chatLanding .chatSuggestionItem:hover {
+  border-color: #dce4fb;
+  background: #f9faff;
+  color: #4c61e8;
+}
+.chatLanding .chatSuggestionIcon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+@media (max-width: 1000px) {
+  .chatModule {
+    margin-right: 10px;
+  }
+  .chatLanding .chatInputArea {
+    width: min(736px, calc(100vw - 264px));
+  }
+}
+@media (max-width: 760px) {
+  .chatModule {
+    height: calc(100dvh - 24px);
+    margin: 12px;
+  }
+  .chatView.chatLanding {
+    padding: 90px 18px 40px;
+  }
+  .chatLanding .chatInputArea {
+    width: 100%;
+  }
+  .chatLanding .chatSuggestionsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+.chatModule {
+  margin: 12px 12px 12px 0;
+  height: calc(100vh - 24px);
+  border-color: #eceef4;
+  border-radius: 18px;
+}
+.chatView.chatLanding {
+  padding: clamp(84px, 14vh, 126px) 28px 64px;
+}
+.chatLanding .chatGreeting {
+  gap: 9px;
+}
+.chatLanding .chatGreeting h1 {
+  font-size: 28px;
+  letter-spacing: -.4px;
+}
+.chatGreetingBrand {
+  position: relative;
+  display: inline-block;
+  margin-left: 2px;
+}
+.chatGreetingUnderline {
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  display: block;
+  width: 62px;
+  height: auto;
+  max-width: none;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.chatLanding .chatGreeting p {
+  color: #7b8391;
+  font-size: 14px;
+}
+.chatLanding .chatInputArea {
+  position: relative;
+  width: min(736px, 100%);
+  margin-top: 38px;
+}
+.chatLanding .chatInputForm {
+  min-height: 88px;
+  padding: 17px 20px 8px;
+  border-color: #e8ebf1;
+  border-radius: 16px 16px 0 0;
+  box-shadow: 0 8px 20px rgba(30, 41, 59, .055);
+}
+.chatLanding .chatInputToolbar {
+  min-height: 50px;
+  padding: 0 18px;
+  border-color: #e8ebf1;
+  border-radius: 0 0 16px 16px;
+  box-shadow: 0 11px 18px rgba(30, 41, 59, .055);
+}
+.chatToolbarMenuAnchor {
+  position: relative;
+  display: inline-flex;
+}
+@media (max-width: 760px) {
+  .chatLanding .chatInputArea {
+    width: 100%;
+  }
+}
+/* 设计稿中审批位于工具栏第二行，页脚仅展示账户与帮助反馈。 */
+.chatLanding .chatInputToolbar {
+  position: relative;
+  align-items: flex-start;
+  min-height: 70px;
+  padding: 8px 18px;
+}
+.chatLanding .chatToolbarRight {
+  min-height: 32px;
+}
+.chatLanding .chatToolbarRight {
+  padding-top: 1px;
+}
+.chatLanding .agentApprovalMode {
+  position: absolute;
+  bottom: 9px;
+  left: 18px;
+  min-height: 18px;
+  gap: 4px;
+  color: #88909e;
+  font-size: 10px;
+}
+.chatLanding .agentApprovalMode > img {
+  width: 14px;
+  height: 14px;
+}
+.chatLanding .agentApprovalMode select {
+  height: 18px;
+  padding: 0 14px 0 0;
+  color: #758093;
+  font-size: 10px;
+}
+.chatLanding .chatInputToolbar {
+  min-height: 72px;
+  padding: 7px 18px 8px;
+}
+.chatLanding .chatToolbarRight {
+  min-height: 32px;
+  gap: 4px;
+}
+.chatLanding .chatSendCircle {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+}
+.chatLanding .chatSendCircle img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.chatLanding .agentApprovalMode {
+  bottom: 7px;
+  left: 18px;
+  height: 22px;
+  min-height: 22px;
+  gap: 4px;
+  padding: 0;
+  border-radius: 5px;
+  color: #7d8796;
+  font-size: 12px;
+  line-height: 1;
+}
+.chatLanding .agentApprovalMode:hover {
+  background: transparent;
+  color: #657083;
+}
+.chatLanding .agentApprovalMode > img {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  object-fit: contain;
+}
+.chatLanding .agentApprovalModeLabel {
+  color: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.chatLanding .agentApprovalMode select {
+  width: 91px;
+  max-width: 91px;
+  height: 22px;
+  appearance: none;
+  padding: 0 16px 0 0;
+  border: 0;
+  background-color: transparent;
+  background-image: url('/home-ui/dropdown.png');
+  background-repeat: no-repeat;
+  background-position: right 2px center;
+  background-size: 8px 5px;
+  color: #667285;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 22px;
+}
+.chatLanding .chatToolbarRight {
+  padding-top: 0;
+}
+.chatLanding .chatInputForm {
+  min-height: 82px;
+}
+.chatLanding .chatInputToolbar {
+  position: relative;
+  align-items: center;
+  min-height: 50px;
+  padding: 0 18px;
+  border-radius: 0 0 16px 16px;
+}
+.chatLanding .chatToolbarRight {
+  min-height: 32px;
+}
+.chatApprovalBar {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 18px;
+  border-radius: 0 0 16px 16px;
+  background: #f7f7f8;
+  box-shadow: 0 12px 18px rgba(30, 41, 59, .06);
+}
+.chatLanding .chatApprovalBar .agentApprovalMode {
+  position: static;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  color: #7a8493;
+}
+.chatLanding .chatApprovalBar .agentApprovalMode > img {
+  width: 18px;
+  height: 18px;
+  flex-basis: 18px;
+}
+.chatLanding .chatApprovalBar .agentApprovalMode select {
+  font-size: 12px;
+}
+.chatLanding .chatApprovalBar .agentApprovalMode select {
+  width: 92px;
+  height: 24px;
+  line-height: 24px;
+}
+.chatLanding .chatSuggestionsGrid {
+  box-sizing: border-box;
+  width: min(736px, 100%);
+  max-width: 100%;
+}
+.chatLanding .chatInputForm {
+  min-height: 76px;
+  padding: 14px 20px 4px;
+}
+.chatLanding .chatInput {
+  min-height: 48px;
+}
+.chatLanding .chatSuggestions {
+  margin-top: 54px;
+}
+.chatLanding .chatSuggestionsGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 18px;
+}
+.chatLanding .chatSuggestionItem {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 400;
+}
+@media (max-width: 760px) {
+  .chatLanding .chatInputArea,
+  .chatLanding .chatSuggestions,
+  .chatLanding .chatSuggestionsGrid {
+    width: 100%;
+  }
+  .chatLanding .chatSuggestionsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+/* 输入区域的工具栏与正文之间保留设计稿分隔线。 */
+.chatLanding .chatInputToolbar {
+  border-top: 1px solid #edf0f4;
+}
+.chatLanding .chatSuggestionItem {
+  border-color: #e9edf3;
+  background: #f8f9fb;
+}
+.chatLanding .chatSuggestionItem:hover {
+  border-color: #dce4fb;
+  background: #f3f5fa;
+}
+/* 图3首页主内容比例。 */
+.chatView.chatLanding {
+  padding-top: clamp(110px, 19vh, 148px);
+}
+.chatLanding .chatSuggestionsGrid {
+  width: min(790px, 100%);
+}
+.chatLanding .chatInputArea {
+  margin-top: 40px;
+  overflow: visible;
+}
+.chatLanding .chatInputForm {
+  min-height: 92px;
+  padding: 16px 20px 8px;
+}
+.chatLanding .chatInputToolbar {
+  min-height: 50px;
+  overflow: visible;
+}
+.chatLanding .chatApprovalBar {
+  min-height: 36px;
+}
+.chatLanding .chatSuggestions {
+  margin-top: 62px;
+}
+.chatLanding .chatSuggestionItem {
+  min-height: 46px;
+  background: linear-gradient(90deg, #feffff 0%, #fdfeff 55%, #fcfeff 100%);
+}
+/* 首页 UI 设计稿单一基准：输入区、阴影、推荐卡片与字体 */
+.chatView.chatLanding {
+  color: #273142;
+  font-family: "Source Han Sans CN", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+.chatLanding .chatGreeting {
+  gap: 10px;
+  overflow: visible;
+}
+.chatLanding .chatGreeting h1 {
+  margin: 0;
+  overflow: visible;
+  color: #111827;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 44px;
+}
+.chatLanding .chatGreetingBrand {
+  position: relative;
+  z-index: 0;
+  display: inline-block;
+  margin-left: 2px;
+  overflow: visible;
+}
+.chatLanding .chatGreetingUnderline {
+  position: absolute;
+  right: auto;
+  bottom: -8px;
+  left: 50%;
+  z-index: 1;
+  display: block;
+  width: 71px;
+  height: 15px;
+  max-width: none;
+  object-fit: contain;
+  opacity: 1;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.chatLanding .chatGreeting p {
+  margin: 0;
+  color: #748198;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
+}
+.chatLanding .chatSuggestionsGrid {
+  box-sizing: border-box;
+  width: min(960px, 100%);
+  max-width: 100%;
+}
+.chatLanding .chatInputArea {
+  margin-top: 48px;
+  overflow: visible;
+}
+.chatLanding .chatComposerSurface {
+  position: relative;
+  z-index: 1;
+  overflow: visible;
+  border: 1px solid #e5e9ef;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 12px 24px -12px rgba(31, 45, 61, .24);
+}
+.chatLanding .chatComposerSurface:focus-within {
+  border-color: #dce2ea;
+  box-shadow: 0 12px 24px -12px rgba(31, 45, 61, .24);
+}
+.chatLanding .chatInputForm:focus-within {
+  min-height: 112px;
+  padding: 24px 28px 12px;
+  border: 0;
+  border-radius: 20px 20px 0 0;
+  background: transparent;
+  box-shadow: none;
+}
+.chatLanding .chatInput {
+  min-height: 72px;
+  color: #3f4b5d;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
+}
+.chatLanding .chatInput::placeholder {
+  color: #91a2be;
+  opacity: 1;
+}
+.chatLanding .chatInputToolbar {
+  position: relative;
+  min-height: 60px;
+  margin-top: 0;
+  padding: 0 24px;
+  overflow: visible;
+  border: 0;
+  border-radius: 0 0 20px 20px;
+  background: transparent;
+  box-shadow: none;
+}
+.chatLanding .chatInputToolbar::before {
+  content: none;
+}
+.chatLanding .chatToolbarRight {
+  min-height: 40px;
+}
+.chatLanding .chatToolbarLeft {
+  gap: 4px;
+}
+.chatLanding .chatToolbarRight {
+  gap: 8px;
+}
+.chatLanding .chatToolbarBtn {
+  width: 36px;
+  height: 36px;
+  color: #5f6f84;
+}
+.chatLanding .agentApprovalMode > img {
+  width: 24px;
+  height: 24px;
+}
+.chatLanding .chatSendCircle img {
+  width: 40px;
+  height: 40px;
+}
+.chatLanding .chatApprovalBar {
+  position: relative;
+  z-index: 0;
+  min-height: 44px;
+  padding: 0 26px;
+  overflow: visible;
+  border-radius: 0 0 20px 20px;
+  background: #f7f7f8;
+  box-shadow: none;
+}
+.chatLanding .chatApprovalBar .agentApprovalMode {
+  position: relative;
+  z-index: 1;
+  height: 28px;
+  min-height: 28px;
+  color: #697587;
+}
+.chatLanding .chatApprovalBar .agentApprovalMode > img {
+  width: 20px;
+  height: 20px;
+  flex-basis: 20px;
+}
+.chatLanding .chatApprovalBar .agentApprovalMode select {
+  color: #697587;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 28px;
+}
+.chatLanding .chatApprovalBar .agentApprovalMode select {
+  width: 108px;
+  height: 28px;
+}
+.chatLanding .chatSuggestions {
+  margin-top: 72px;
+}
+.chatLanding .chatSuggestionsLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #2f3744;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.chatLanding .chatSuggestionsLabel img {
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+.chatLanding .chatSuggestionsGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+  margin-top: 20px;
+}
+.chatLanding .chatSuggestionItem {
+  min-width: 0;
+  min-height: 56px;
+  padding: 0 20px;
+  border: 1px solid #e9edf3;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #feffff 0%, #fdfeff 55%, #fcfeff 100%);
+  color: #697382;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
+  box-shadow: none;
+}
+.chatLanding .chatSuggestionIcon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+}
+.chatLanding .chatSuggestionItem::after {
+  margin-left: auto;
+  color: #8d97a5;
+  font-size: 22px;
+  font-weight: 300;
+  line-height: 1;
+}
+.chatLanding .chatSuggestionItem:hover {
+  border-color: #dce2ea;
+  background: linear-gradient(90deg, #fafcff 0%, #f5f8fd 100%);
+  color: #5264d9;
+}
+@media (max-width: 760px) {
+  .chatLanding .chatGreeting h1 {
+    font-size: 28px;
+    line-height: 38px;
+  }
+  .chatLanding .chatGreeting p {
+    font-size: 14px;
+    line-height: 22px;
+  }
+  .chatLanding .chatInputArea {
+    margin-top: 36px;
+  }
+  .chatLanding .chatInputForm,
+  .chatLanding .chatInputForm:focus-within {
+    min-height: 96px;
+    padding: 20px 20px 8px;
+  }
+  .chatLanding .chatInput {
+    min-height: 64px;
+    font-size: 14px;
+  }
+  .chatLanding .chatInputToolbar {
+    min-height: 54px;
+    padding: 0 16px;
+  }
+  .chatLanding .chatSuggestions {
+    margin-top: 48px;
+  }
+  .chatLanding .chatSuggestionsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+/* 工作流右侧 AI 助手：doc/ui/workflow 设计稿基准 */
+.copilotPane:is(.copilotTabActive, .configTabActive) {
+  grid-template-rows: 126px minmax(0, 1fr);
+  background: #fff;
+  font-family: "Source Han Sans CN", "Noto Sans SC", "Microsoft YaHei", sans-serif;
+}
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelHeader {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  padding: 76px 16px 0;
+  border-bottom: 1px solid #eef0f4;
+  background: #fff;
+}
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelTabs {
+  display: grid;
+  width: 100%;
+  height: 32px;
+  box-sizing: border-box;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0;
+  padding: 2px;
+  border-radius: 18px;
+  background: #f4f4f5;
+}
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelTabs button {
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: #4c4c4c;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 28px;
+  box-shadow: none;
+}
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelTabs button.active {
+  background: #fff;
+  color: #4353ff;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .04);
+}
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelHeader::before {
+  position: absolute;
+  top: 58px;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: #eef0f4;
+  content: "";
+}
+.copilotPane:is(.copilotTabActive, .configTabActive) .rightPanelHeader .runButton {
+  position: absolute;
+  top: 10px;
+  right: 16px;
+  display: inline-flex;
+  width: 101px;
+  min-width: 101px;
+  height: 38px;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0 !important;
+  border-radius: 8px;
+  background: #3945ff;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: none;
+}
+.copilotPane.copilotTabActive .rightPanelBody {
+  min-height: 0;
+  overflow: hidden;
+  background: #fff;
+}
+.copilotPane.copilotTabActive .copilotContent {
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  background: #fff;
+}
+.copilotPane.copilotTabActive .copilotTranscript {
+  min-height: 0;
+  padding: 0 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.copilotEmptyState {
+  display: flex;
+  min-height: 100%;
+  box-sizing: border-box;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 126px;
+  text-align: center;
+}
+.copilotEmptyMark {
+  display: block;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+.copilotPane .copilotEmptyState h2 {
+  margin: 16px 0 0;
+  color: #111;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 30px;
+}
+.copilotEmptyState .followUps {
+  display: flex;
+  width: 100%;
+  margin: 28px 0 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+}
+.copilotEmptyState .followUps button {
+  display: inline-flex;
+  width: auto;
+  min-width: 0;
+  height: 42px;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px;
+  border: 1px solid #e8ecf2;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #fff 0%, #fefeff 100%);
+  color: #515967;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  white-space: nowrap;
+  box-shadow: 0 2px 5px rgba(31, 45, 61, .03);
+}
+.copilotEmptyState .followUps button:hover {
+  border-color: #dbe2ee;
+  background: #fafbff;
+  color: #4353ff;
+}
+.copilotComposerDock {
+  position: relative;
+  z-index: 3;
+  box-sizing: border-box;
+  padding: 46px 16px 28px;
+  background: #fff;
+}
+.copilotApprovalBar {
+  position: absolute;
+  top: 0;
+  right: 16px;
+  left: 16px;
+  z-index: 0;
+  height: 68px;
+  box-sizing: border-box;
+  padding: 15px 30px 0;
+  border-radius: 22px;
+  background: #f7f7f8;
+}
+.copilotApprovalMode {
+  position: relative;
+  display: inline-flex;
+  height: 28px;
+  align-items: center;
+  gap: 7px;
+  color: #697587;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 28px;
+  white-space: nowrap;
+}
+.copilotApprovalMode input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.copilotApprovalMode:has(input:focus-visible) {
+  outline: 2px solid rgba(67, 83, 255, .25);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+.copilotApprovalMode:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: .55;
+}
+.copilotApprovalIcon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  object-fit: contain;
+}
+.copilotApprovalChevron {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 12px;
+  object-fit: contain;
+}
+.copilotPane .copilotComposer {
+  position: relative;
+  z-index: 1;
+  display: block;
+  min-height: 138px;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 22px 24px 12px;
+  border: 1px solid #e7ebf1;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(31, 45, 61, .10);
+}
+.copilotPane .copilotComposer textarea {
+  display: block;
+  min-height: 60px;
+  max-height: 120px;
+  box-sizing: border-box;
+  padding: 0;
+  overflow-y: auto;
+  resize: none;
+  color: #3f4b5d;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+}
+.copilotPane .copilotComposer textarea::placeholder {
+  color: #97a3b6;
+  opacity: 1;
+}
+.copilotPane .copilotComposer .copilotToolbar {
+  min-height: 40px;
+  margin-top: 4px;
+}
+.copilotPane .copilotComposer .chatToolbarRight {
+  min-height: 40px;
+  align-items: center;
+}
+.copilotPane .copilotComposer .chatToolbarLeft {
+  gap: 2px;
+}
+.copilotPane .copilotComposer .chatToolbarRight {
+  gap: 8px;
+}
+.copilotPane .copilotComposer button:not(.chatSendCircle) {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #5f6f84;
+}
+.copilotPane .copilotComposer button:not(.chatSendCircle):hover:not(:disabled) {
+  background: #f5f7fa;
+}
+.copilotPane .copilotComposer button:not(.chatSendCircle) img {
+  display: block;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.copilotResourceMenuAnchor {
+  position: relative;
+  display: inline-flex;
+}
+.copilotResourceMenuAnchor .resourcePalette {
+  bottom: calc(100% + 12px);
+  left: -88px;
+}
+.copilotPane .copilotComposer .chatToolbarRight > button:first-child img {
+  width: 20px;
+  height: 20px;
+}
+.copilotPane .copilotComposer .chatSendCircle {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #fff;
+}
+.copilotPane .copilotComposer .chatSendCircle img {
+  display: block;
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+}
+.copilotPane .copilotComposer.composerDisabled .chatSendCircle {
+  background: #1d1d1f;
+}
+@media (max-height: 760px) {
+  .copilotEmptyState {
+    padding-top: 56px;
+  }
+  .copilotEmptyState .followUps {
+    margin-top: 20px;
+    gap: 10px;
+  }
+  .copilotComposerDock {
+    padding-bottom: 16px;
+  }
+}
+.chatSendCircle {
+  background: transparent;
+}
+.chatSendCircle:hover:not(:disabled) {
+  background: #f3f5f8;
+}
+.chatSendCircle:disabled {
+  background: transparent;
+  cursor: not-allowed;
+  opacity: 1;
+}
+.chatSendCircle img {
+  display: block;
+  height: 36px;
+  object-fit: contain;
+  width: 36px;
+}
+.messageCitations {
+  align-items: center;
+  display: inline-flex;
+  margin: 0 0 12px;
+  white-space: normal;
+}
+.citationReferencePill {
+  align-items: center;
+  background: #eef3ff;
+  border: 0;
+  border-radius: 8px;
+  color: #3155ff;
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 14px;
+  font-weight: 700;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+}
+.citationReferencePill:hover {
+  background: #e6edff;
+}
+.citationReferenceArrow {
+  align-items: center;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  display: inline-flex;
+  height: 17px;
+  justify-content: center;
+  width: 17px;
+}
+.citationReferenceArrow svg {
+  margin-left: 1px;
+}
+.citationDrawer {
+  background: #f8faff;
+  border-left: 1px solid #e5e9f2;
+  box-shadow: -12px 0 28px rgba(15, 23, 42, 0.06);
+  color: #1f2937;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  margin-left: auto;
+  max-width: 360px;
+  padding: 20px 12px;
+  width: 320px;
+}
+.citationDrawerHeader {
+  align-items: center;
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: space-between;
+  padding: 0 2px 14px;
+}
+.citationDrawerHeader h2 {
+  color: #1f2937;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.4;
+  margin: 0;
+}
+.citationDrawerClose {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  color: #64748b;
+  cursor: pointer;
+  display: inline-flex;
+  height: 28px;
+  justify-content: center;
+  padding: 0;
+  width: 28px;
+}
+.citationDrawerClose:hover {
+  background: #edf2fb;
+  color: #334155;
+}
+.citationDrawerList {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.citationDrawerItem {
+  background: #fff;
+  border: 0;
+  border-radius: 10px;
+  box-shadow: none;
+  padding: 12px;
+}
+.citationDrawerItem:first-child {
+  background: #edf3ff;
+}
+.citationDrawerItemHeader {
+  align-items: center;
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.citationDrawerSource {
+  align-items: center;
+  color: #5d6a7c;
+  display: inline-flex;
+  font-size: 12px;
+  gap: 6px;
+  min-width: 0;
+}
+.citationDrawerSource span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.citationDrawerIndex {
+  align-items: center;
+  background: #fff;
+  border-radius: 999px;
+  color: #3155ff;
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 11px;
+  height: 18px;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 5px;
+}
+.citationDrawerTitle {
+  align-items: center;
+  color: #3f4650;
+  display: inline-flex;
+  font-size: 13px;
+  font-weight: 650;
+  gap: 5px;
+  line-height: 1.55;
+  margin-bottom: 5px;
+  text-decoration: none;
+}
+.citationDrawerTitle:hover {
+  color: #3155ff;
+}
+.citationDrawerSnippet {
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: #657386;
+  display: -webkit-box;
+  font-size: 12px;
+  line-height: 1.55;
+  overflow: hidden;
+}
+.citationDrawerMeta {
+  color: #8a95a5;
+  font-size: 11px;
+  margin-top: 6px;
+}
+.chatLanding .chatSendCircle {
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  box-shadow: none;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  width: 32px;
+}
+.chatLanding .chatSendCircle:hover:not(:disabled) {
+  background: transparent;
+}
+.copilotPane .copilotComposer .chatSendCircle img {
+  display: block;
+  height: 32px;
+  max-height: 32px;
+  max-width: 32px;
+  object-fit: contain;
+  width: 32px;
+}
+.chatSendCircle:disabled {
+  background: transparent;
+  cursor: not-allowed;
+  opacity: 1;
+}
+/* 2026-08-21: approval dropdown, compact input history, and post-send composer */
+.agentApprovalMode {
+  display: inline-flex;
+  padding: 0;
+  position: relative;
+}
+.agentApprovalMode:hover {
+  background: transparent;
+}
+.agentApprovalTrigger {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: #111827;
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 650;
+  gap: 8px;
+  height: 34px;
+  line-height: 1;
+  padding: 0 7px;
+  white-space: nowrap;
+}
+.agentApprovalTrigger:hover {
+  background: rgba(241, 245, 249, 0.82);
+}
+.agentApprovalTrigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.agentApprovalTrigger img {
+  display: block;
+  height: 24px;
+  object-fit: contain;
+  width: 24px;
+}
+.agentApprovalTrigger svg {
+  color: #6b7280;
+  transition: transform 0.15s ease;
+}
+.agentApprovalTrigger svg.open {
+  transform: rotate(180deg);
+}
+.agentApprovalDropdown {
+  background: #fff;
+  border: 1px solid #e4e7ec;
+  border-radius: 18px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+  display: grid;
+  gap: 2px;
+  left: 42px;
+  min-width: 158px;
+  padding: 11px 10px;
+  position: absolute;
+  top: calc(100% + 6px);
+  z-index: 50;
+}
+.agentApprovalDropdown button {
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: #555;
+  cursor: pointer;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 500;
+  height: 36px;
+  line-height: 1;
+  padding: 0 8px;
+  text-align: left;
+  white-space: nowrap;
+}
+.agentApprovalDropdown button:hover {
+  background: #f2f2f2;
+  color: #333;
+}
+.chatInputHistory.open {
+  max-width: min(340px, calc(100% - 40px));
+  min-width: 0;
+  padding: 22px 16px 22px 24px;
+  width: max-content;
+}
+.chatInputHistoryList {
+  align-items: end;
+  width: max-content;
+}
+.chatInputHistoryItem {
+  width: max-content;
+}
+.chatInputHistoryJump {
+  max-width: 286px;
+  width: max-content;
+}
+.chatInputHistoryText {
+  display: block;
+  max-width: 264px;
+}
+.chatView:not(.chatLanding) .chatMessages {
+  padding-bottom: 178px;
+}
+.chatView:not(.chatLanding) .chatInputArea {
+  background: transparent;
+  border-top: 0;
+  bottom: 22px;
+  box-sizing: border-box;
+  left: 50%;
+  max-width: min(760px, calc(100% - 72px));
+  padding: 0;
+  position: absolute;
+  transform: translateX(-50%);
+  width: min(760px, calc(100% - 72px));
+  z-index: 7;
+}
+.chatView:not(.chatLanding) .chatComposerSurface {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 18px;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.10);
+  overflow: hidden;
+}
+.chatView:not(.chatLanding) .chatInputForm {
+  border: 0;
+  box-shadow: none;
+  min-height: 88px;
+  padding: 0;
+}
+.chatView:not(.chatLanding) .chatInput {
+  color: #1f2937;
+  font-size: 14px;
+  line-height: 1.5;
+  min-height: 76px;
+  padding: 18px 20px 8px;
+}
+.chatView:not(.chatLanding) .chatInput::placeholder {
+  color: #9aa8bd;
+}
+.chatView:not(.chatLanding) .chatInputToolbar {
+  align-items: center;
+  border: 0;
+  box-shadow: none;
+  display: flex;
+  height: 46px;
+  justify-content: space-between;
+  padding: 0 18px 12px;
+}
+.chatView:not(.chatLanding) .chatApprovalBar {
+  background: rgba(249, 250, 252, 0.94);
+  border-radius: 0 0 18px 18px;
+  box-shadow: 0 16px 24px rgba(15, 23, 42, 0.06);
+  margin: 0;
+  min-height: 52px;
+  padding: 9px 22px 11px;
+}
+.chatView:not(.chatLanding) .chatSendCircle {
+  height: 32px;
+  width: 32px;
+}
+/* 2026-08-21: references as split sidebar instead of overlay drawer */
+.chatMainColumn {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  position: relative;
+}
+.chatView.withReferences {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 330px;
+  gap: 40px;
+  padding: 0 24px 0 0;
+}
+.chatView.withReferences .chatMainColumn {
+  justify-self: center;
+  max-width: 920px;
+  width: 100%;
+}
+.chatView.withReferences .chatMessages {
+  padding-left: 36px;
+  padding-right: 36px;
+}
+.chatView.withReferences .chatInputArea {
+  max-width: min(760px, calc(100% - 72px));
+  width: min(760px, calc(100% - 72px));
+}
+.chatView.withReferences .citationDrawer {
+  align-self: stretch;
+  background: #f8faff;
+  border-left: 1px solid #e5e9f2;
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin: 0;
+  max-width: none;
+  min-height: 0;
+  padding: 20px 12px;
+  position: relative;
+  width: 330px;
+  z-index: 1;
+}
+.chatView.withReferences .citationDrawerHeader {
+  padding: 0 2px 18px;
+}
+.chatView.withReferences .citationDrawerList {
+  padding-right: 4px;
+}
+.chatView.withReferences .citationDrawerItem {
+  border-radius: 10px;
+  padding: 12px;
+}
+@media (max-width: 1100px) {
+  .chatView.withReferences {
+    grid-template-columns: minmax(0, 1fr) 300px;
+    gap: 24px;
+    padding-right: 16px;
+  }
+  .chatView.withReferences .citationDrawer {
+    width: 300px;
+  }
+}
+@media (max-width: 860px) {
+  .chatView.withReferences {
+    display: flex;
+    padding: 0;
+  }
+  .chatView.withReferences .citationDrawer {
+    border-left: 1px solid #e5e9f2;
+    bottom: 0;
+    box-shadow: -12px 0 28px rgba(15, 23, 42, 0.06);
+    height: 100%;
+    position: absolute;
+    right: 0;
+    top: 0;
+    width: min(320px, 86vw);
+    z-index: 20;
+  }
+}
+/* 2026-08-21: restore chat landing approval bar and split-reference proportions */
+.chatLanding .chatMainColumn {
+  width: 100%;
+}
+.chatLanding .chatApprovalBar {
+  align-items: center;
+  min-height: 42px;
+  padding: 7px 28px 10px;
+}
+.chatLanding .agentApprovalMode {
+  height: 24px;
+}
+.chatLanding .agentApprovalTrigger {
+  color: #7d8795;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 5px;
+  height: 24px;
+  line-height: 1;
+  padding: 0;
+}
+.chatLanding .agentApprovalTrigger:hover {
+  background: transparent;
+}
+.chatLanding .agentApprovalTrigger img {
+  height: 18px;
+  opacity: 0.78;
+  width: 18px;
+}
+.chatLanding .agentApprovalTrigger svg {
+  height: 12px;
+  width: 12px;
+}
+.chatLanding .agentApprovalDropdown {
+  border-radius: 10px;
+  left: 24px;
+  min-width: 96px;
+  padding: 6px;
+  top: calc(100% + 4px);
+}
+.chatLanding .agentApprovalDropdown button {
+  border-radius: 5px;
+  font-size: 12px;
+  height: 28px;
+  padding: 0 6px;
+}
+.chatView:not(.chatLanding) .agentApprovalTrigger {
+  color: #111827;
+  font-size: 14px;
+  font-weight: 600;
+  gap: 7px;
+  height: 30px;
+  padding: 0 6px;
+}
+.chatView:not(.chatLanding) .agentApprovalTrigger img {
+  height: 22px;
+  width: 22px;
+}
+.chatView:not(.chatLanding) .agentApprovalTrigger svg {
+  height: 13px;
+  width: 13px;
+}
+.chatView:not(.chatLanding) .agentApprovalDropdown {
+  left: 38px;
+}
+.chatView.withReferences {
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr) 342px;
+  padding: 0;
+}
+.chatView.withReferences .chatMainColumn {
+  justify-self: stretch;
+  max-width: none;
+  min-width: 0;
+  width: 100%;
+}
+.chatView.withReferences .chatMessages {
+  padding-left: clamp(72px, 8vw, 188px);
+  padding-right: clamp(72px, 7vw, 160px);
+}
+.chatView.withReferences .chatInputArea {
+  max-width: min(880px, calc(100% - clamp(144px, 16vw, 300px)));
+  width: min(880px, calc(100% - clamp(144px, 16vw, 300px)));
+}
+.chatView.withReferences .citationDrawer {
+  border-left: 1px solid #e7ecf4;
+  box-shadow: none;
+  padding: 20px 18px;
+  width: 342px;
+}
+@media (max-width: 1280px) {
+  .chatView.withReferences {
+    grid-template-columns: minmax(0, 1fr) 318px;
+  }
+  .chatView.withReferences .chatMessages {
+    padding-left: 48px;
+    padding-right: 48px;
+  }
+  .chatView.withReferences .chatInputArea {
+    max-width: min(760px, calc(100% - 96px));
+    width: min(760px, calc(100% - 96px));
+  }
+  .chatView.withReferences .citationDrawer {
+    width: 318px;
+  }
+}
+/* 2026-08-21: unify composer/content axis for new chat and conversation pages */
+.chatView {
+  --chat-design-column-width: 860px;
+  --chat-design-column-gutter: 32px;
+}
+.chatView:not(.chatLanding) .chatInputArea {
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+.chatView:not(.chatLanding) .chatMessages {
+  align-items: center;
+  padding-left: var(--chat-design-column-gutter);
+  padding-right: var(--chat-design-column-gutter);
+}
+.chatView:not(.chatLanding) .liveGenerationMessage {
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+.chatView:not(.chatLanding) .chatMessageUser {
+  align-self: center;
+  display: flex;
+  justify-content: flex-end;
+}
+.chatView:not(.chatLanding) .chatMessageAssistant {
+  align-self: center;
+}
+.chatView.withReferences {
+  gap: 0;
+  grid-template-columns: minmax(0, 1fr) 342px;
+  padding: 0;
+}
+.chatView.withReferences .chatMainColumn {
+  justify-self: stretch;
+  max-width: none;
+  min-width: 0;
+  width: 100%;
+}
+.chatView.withReferences .chatMessages {
+  align-items: center;
+  padding-left: var(--chat-design-column-gutter);
+  padding-right: var(--chat-design-column-gutter);
+}
+.chatView.withReferences .liveGenerationMessage {
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+.chatView.withReferences .citationDrawer {
+  border-left: 1px solid #e7ecf4;
+  box-shadow: none;
+  padding: 20px 18px;
+  width: 342px;
+}
+@media (max-width: 1280px) {
+  .chatView {
+    --chat-design-column-width: 760px;
+    --chat-design-column-gutter: 24px;
+  }
+  .chatView.withReferences {
+    grid-template-columns: minmax(0, 1fr) 318px;
+  }
+  .chatView.withReferences .citationDrawer {
+    width: 318px;
+  }
+}
+/* 2026-08-23: center landing composer block inside the main canvas */
+.chatView.chatLanding .chatMainColumn {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  margin-left: auto;
+  margin-right: auto;
+  max-width: 100%;
+  width: 100%;
+}
+.chatView.chatLanding .chatSuggestionsGrid {
+  margin-left: auto;
+  margin-right: auto;
+  max-width: min(860px, calc(100% - 64px));
+  width: min(860px, calc(100% - 64px));
+}
+.chatView.chatLanding .chatSuggestions {
+  align-self: center;
+}
+.chatView.chatLanding .chatSuggestionsGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 900px) {
+  .chatView.chatLanding .chatInputArea,
+  .chatView.chatLanding .chatSuggestions,
+  .chatView.chatLanding .chatSuggestionsGrid {
+    max-width: calc(100% - 40px);
+    width: calc(100% - 40px);
+  }
+}
+/* 2026-08-23: align conversation answers and composer to the same design column */
+.chatView:not(.chatLanding) {
+  --chat-design-column-width: 860px;
+  --chat-design-column-gutter: 32px;
+}
+.chatView:not(.chatLanding) .chatMessages {
+  align-items: center;
+  padding-left: var(--chat-design-column-gutter);
+  padding-right: var(--chat-design-column-gutter);
+}
+.chatView:not(.chatLanding) .chatInputArea {
+  align-self: center;
+  box-sizing: border-box;
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+.chatView:not(.chatLanding) .chatMessageUser {
+  margin-left: auto;
+  margin-right: auto;
+}
+.chatView:not(.chatLanding) .chatMessageUserText {
+  max-width: 100%;
+}
+.chatView:not(.chatLanding) .chatComposerSurface {
+  border: 1px solid #dce3ee;
+  border-radius: 20px;
+  box-shadow: 0 12px 24px -12px rgba(31, 45, 61, .24);
+}
+.chatView:not(.chatLanding) .chatInputForm:focus-within {
+  min-height: 112px;
+  padding: 24px 28px 12px;
+}
+.chatView:not(.chatLanding) .chatInput {
+  min-height: 72px;
+}
+.chatView:not(.chatLanding) .chatInputToolbar {
+  min-height: 60px;
+  padding: 0 24px;
+}
+.chatView:not(.chatLanding) .chatApprovalBar {
+  border-radius: 0 0 20px 20px;
+  min-height: 52px;
+  padding: 9px 28px 11px;
+}
+.chatView:not(.chatLanding) .agentApprovalTrigger span {
+  font-weight: 400;
+}
+.chatView.withReferences .chatInputArea {
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+@media (max-width: 900px) {
+  .chatView:not(.chatLanding) {
+    --chat-design-column-gutter: 20px;
+  }
+}
+/* 2026-08-23: pixel-match /chat/new landing canvas to the supplied design */
+.chatView.chatLanding {
+  align-items: center;
+  justify-content: flex-start;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 182px 0 48px;
+}
+.chatView.chatLanding .chatMainColumn {
+  align-items: center;
+  display: flex;
+  flex-direction: column;
+  height: auto;
+  margin: 0 auto;
+  max-width: 940px;
+  min-height: 0;
+  overflow: visible;
+  width: min(940px, calc(100% - 80px));
+}
+.chatLanding .chatGreeting {
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 6px;
+  justify-content: flex-start;
+  margin: 0;
+  padding: 0;
+  text-align: center;
+}
+.chatLanding .chatGreeting h1 {
+  color: #030b1b;
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 48px;
+}
+.chatLanding .chatGreeting p {
+  color: #5d6b84;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 24px;
+}
+.chatLanding .chatGreetingUnderline {
+  bottom: -7px;
+  height: 14px;
+  width: 68px;
+}
+.chatView.chatLanding .chatInputArea {
+  margin: 49px auto 0;
+  max-width: 100%;
+  width: 100%;
+}
+.chatLanding .chatComposerSurface {
+  border: 1px solid #e2e7ef;
+  border-radius: 24px;
+  box-shadow: 0 14px 28px -14px rgba(27, 42, 64, .26);
+  overflow: hidden;
+}
+.chatLanding .chatInputForm:focus-within {
+  min-height: 113px;
+  padding: 22px 26px 8px;
+}
+.chatLanding .chatInput {
+  color: #344256;
+  font-size: 16px;
+  line-height: 24px;
+  min-height: 83px;
+}
+.chatLanding .chatInput::placeholder {
+  color: #9aa8bb;
+}
+.chatLanding .chatInputToolbar {
+  min-height: 58px;
+  padding: 0 26px 12px;
+}
+.chatLanding .chatToolbarLeft {
+  gap: 20px;
+}
+.chatLanding .chatToolbarRight {
+  gap: 16px;
+}
+.chatLanding .chatVoiceButton img {
+  height: 20px;
+  width: 20px;
+}
+.chatLanding .chatSendCircle img {
+  height: 36px;
+  width: 36px;
+}
+.chatLanding .chatApprovalBar {
+  align-items: center;
+  border-radius: 0 0 24px 24px;
+  margin: 0;
+  min-height: 44px;
+  padding: 8px 28px 10px;
+}
+.chatLanding .agentApprovalTrigger span {
+  color: #6f7c90;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.chatLanding .agentApprovalTrigger img {
+  height: 19px;
+  width: 19px;
+}
+.chatView.chatLanding .chatSuggestions {
+  align-self: stretch;
+  margin: 76px auto 0;
+  max-width: 100%;
+  width: 100%;
+}
+.chatLanding .chatSuggestionsLabel {
+  color: #222936;
+  font-size: 17px;
+  font-weight: 700;
+  gap: 9px;
+  line-height: 24px;
+}
+.chatLanding .chatSuggestionsLabel img {
+  height: 18px;
+  width: 18px;
+}
+.chatView.chatLanding .chatSuggestionsGrid {
+  column-gap: 24px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 24px 0 0;
+  max-width: 100%;
+  row-gap: 14px;
+  width: 100%;
+}
+.chatLanding .chatSuggestionItem {
+  border: 1px solid #e4e9f1;
+  border-radius: 10px;
+  color: #5f6d7f;
+  font-size: 16px;
+  font-weight: 400;
+  height: 56px;
+  padding: 0 22px;
+}
+.chatLanding .chatSuggestionIcon {
+  height: 22px;
+  margin-right: 14px;
+  width: 22px;
+}
+@media (max-width: 1100px) {
+  .chatView.chatLanding {
+    padding: 86px 0 40px;
+  }
+  .chatView.chatLanding .chatMainColumn {
+    width: calc(100% - 48px);
+  }
+  .chatLanding .chatGreeting h1 {
+    font-size: 32px;
+    line-height: 44px;
+  }
+  .chatView.chatLanding .chatInputArea {
+    margin-top: 42px;
+  }
+  .chatView.chatLanding .chatSuggestions {
+    margin-top: 56px;
+  }
+}
+@media (max-width: 720px) {
+  .chatView.chatLanding {
+    padding-top: 58px;
+  }
+  .chatView.chatLanding .chatMainColumn {
+    width: calc(100% - 32px);
+  }
+  .chatView.chatLanding .chatSuggestionsGrid {
+    grid-template-columns: 1fr;
+  }
+}
+/* 2026-08-23: keep the conversation composer fixed below the scrollable messages */
+.chatView:not(.chatLanding) .chatMainColumn {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.chatView:not(.chatLanding) .chatMessages {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-bottom: 32px;
+}
+.chatView.withReferences .chatInputArea {
+  bottom: auto;
+  flex: 0 0 auto;
+  left: auto;
+  margin: 0 auto 22px;
+  position: relative;
+  transform: none;
+}
+@media (max-width: 760px) {
+  .chatView:not(.chatLanding) .chatMessages {
+    padding-bottom: 24px;
+  }
+  .chatView:not(.chatLanding) .chatInputArea,
+  .chatView.withReferences .chatInputArea {
+    margin-bottom: 12px;
+  }
+}
+/* 2026-08-23: final shared chat column and composer contract */
+.chatView {
+  --chat-design-column-gutter: 32px;
+  --chat-design-column-width: 940px;
+}
+.chatView.withReferences .chatInputArea {
+  box-sizing: border-box;
+  max-width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+  width: min(var(--chat-design-column-width), calc(100% - var(--chat-design-column-gutter) * 2));
+}
+.chatView:not(.chatLanding) .chatMessageUserWrap {
+  width: 100%;
+}
+.chatView:not(.chatLanding) .chatInputArea {
+  background: transparent;
+  border: 0;
+  overflow: visible;
+  padding: 0;
+}
+.chatView:not(.chatLanding) .chatComposerSurface {
+  background: #fff;
+  border: 1px solid #e2e7ef;
+  border-radius: 24px;
+  box-shadow: 0 14px 28px -14px rgba(27, 42, 64, .26);
+  overflow: hidden;
+}
+/* 资源选择器是输入框上方的浮层，不能被输入框圆角裁剪。 */
+.chatInputArea:has(.resourcePalette) {
+  z-index: 30;
+}
+.chatInputArea:has(.resourcePalette) .chatComposerSurface {
+  overflow: visible;
+}
+.chatInputArea:has(.resourcePalette) .resourcePalette {
+  isolation: isolate;
+  z-index: 1200;
+}
+.chatView:not(.chatLanding) .chatInputForm:focus-within {
+  border: 0;
+  border-radius: 24px 24px 0 0;
+  box-shadow: none;
+  height: 113px;
+  min-height: 113px;
+  padding: 22px 26px 8px;
+}
+.chatView:not(.chatLanding) .chatInput {
+  color: #344256;
+  font-size: 16px;
+  line-height: 24px;
+  min-height: 83px;
+  padding: 0;
+}
+.chatView:not(.chatLanding) .chatInputToolbar {
+  height: 58px;
+  margin-top: 0;
+  min-height: 58px;
+  padding: 0 26px 12px;
+}
+.chatView:not(.chatLanding) .chatSendCircle img {
+  height: 32px;
+  min-height: 32px;
+  max-height: 32px;
+  max-width: 32px;
+  width: 32px;
+}
+.chatView:not(.chatLanding) .chatApprovalBar {
+  align-items: center;
+  background: #f7f7f8;
+  border-radius: 0 0 24px 24px;
+  box-shadow: 0 12px 18px rgba(30, 41, 59, .06);
+  margin: 0;
+  min-height: 44px;
+  overflow: visible;
+  padding: 8px 28px 10px;
+  position: relative;
+  z-index: 30;
+}
+.chatView:not(.chatLanding) .agentApprovalTrigger span {
+  color: #6f7c90;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.agentApprovalMode {
+  position: relative;
+  z-index: 31;
+}
+.chatView:not(.chatLanding) .agentApprovalDropdown {
+  background: #fff;
+  border: 1px solid #e4e7ec;
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(30, 41, 59, .14);
+  min-width: 116px;
+  padding: 8px;
+  z-index: 80;
+}
+.chatLanding .agentApprovalDropdown {
+  bottom: auto;
+  left: 42px;
+  top: calc(100% + 5px);
+}
+.chatView:not(.chatLanding) .agentApprovalDropdown {
+  bottom: calc(100% + 7px);
+  left: 38px;
+  top: auto;
+}
+.chatView:not(.chatLanding) .agentApprovalDropdown button {
+  border-radius: 7px;
+  font-size: 14px;
+  font-weight: 400;
+  height: 32px;
+  padding: 0 8px;
+}
+.chatAssistantActions {
+  align-items: center;
+  border-top: 1px solid #e8ebf0;
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 22px;
+  min-height: 48px;
+  padding: 13px 0 3px;
+  position: relative;
+  width: 100%;
+}
+.chatAssistantActionGroup {
+  align-items: center;
+  display: flex;
+  gap: 15px;
+}
+.chatAssistantActionBtn {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: #718096;
+  cursor: pointer;
+  display: inline-flex;
+  height: 30px;
+  justify-content: center;
+  padding: 0;
+  transition: background .15s ease, color .15s ease;
+  width: 30px;
+}
+.chatAssistantActionBtn[aria-pressed='true'] {
+  background: #f1f4f8;
+  color: #344256;
+}
+@media (max-width: 1100px) {
+  .chatView {
+    --chat-design-column-gutter: 24px;
+  }
+}
+@media (max-width: 720px) {
+  .chatView {
+    --chat-design-column-gutter: 16px;
+  }
+  .chatAssistantActionGroup {
+    gap: 6px;
+  }
+}
+/* 2026-08-24: one conversation scrollbar, with messages and composer aligned */
+.chatView:not(.chatLanding) .chatMainColumn {
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+.chatView.withReferences .chatMessages {
+  flex: 1 0 auto;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  padding-left: 0;
+  padding-right: 0;
+}
+.chatView.withReferences .liveGenerationMessage {
+  margin-left: auto;
+  margin-right: auto;
+}
+.chatView.withReferences .chatInputArea {
+  bottom: 0;
+  margin-left: auto;
+  margin-right: auto;
+  position: sticky;
+  z-index: 40;
+}

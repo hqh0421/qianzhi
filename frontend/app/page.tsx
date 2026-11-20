@@ -105,6 +105,8 @@ import { useWorkflowListController } from '@/features/workflows/hooks/use-workfl
 import { useSidebarDeleteController } from '@/features/workspace/hooks/use-sidebar-delete-controller'
 import { conversationPath, pushWorkspaceRecordPath, routeRecordId } from '@/lib/workspace-route'
 import './page.css'
+// 对话区样式（模块 20 FR-1 抽离）；必须在 page.css 之后引入，保持“后文生效”的层叠语义
+import './chat.css'
 
 const TerminalPanel = dynamic(
   () => import('@/components/workspace/terminal-panel').then(module => module.TerminalPanel),
