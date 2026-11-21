@@ -100,6 +100,13 @@
 - FR-10：在 checkpoint 写入点旁路**影子事件流**（append-only 表或 jsonl 文件），跑一个迭代周期 + 回放校验器；结论文档回答"fork/审计收益 vs 双写成本"，是否替换恢复源另立需求版本。
 - FR-11：调研 dsh `packages/compaction` 分层策略与 Claude Code auto-compact 触发阈值实践（社区口径 ~0.92，【未验证】以官方文档复核），对照自有 `agent_harness_compaction_ratio=0.8` 出参数结论。
 
+**FR-10 预评估结论（2026-11-21 用户问询触发；正式结论以影子双轨数据为准）**：
+
+1. **回退需求不用 session log 实现，走快照指针回拨**——`QianzhiAgentStore` 已保留全量历史快照（`list_snapshots`/`load_snapshot`），内核已有从任意历史时点重跑的原语（19/FR-5 `replay_delegate`）。回退 = 线程最新态指针回拨（新增 `agent_thread_latest` 指针表 + `rewind_latest_to`），比日志方案便宜一个量级，已按此落地（见 [CONVERSATION_SYSTEM.md §回退语义](CONVERSATION_SYSTEM.md)）。
+2. **不整体迁移 dsh session log**。它解决"单一真相源"（消灭 messages 表与内核状态双源漂移）——这是我们真实的病，但解药要付三笔成本：双写迁移窗口、压缩变日志分代重写、存量会话迁移；且我们的 `agent_events` 已是 append-only 游标回放流（断线恢复在用），session log 的回放/审计收益有七成已在场。
+3. **触发立项的明确条件**：产品要做**会话级 Branch（从任意回复分叉）或全量回放审计**时，凭影子双轨数据单独立项——不为回退这类可以用快照解决的需求而迁。
+4. 影子评估要验证的核心假设不变：**"日志投影 == 内核消费状态"能否严格成立**；成立则双源漂移有终极解，不成立则快照派继续加固。
+
 ## 3. 开源引入矩阵
 
 | 用途 | 项目/来源 | 许可证 | 使用档位 | 对应 FR | 备注 |

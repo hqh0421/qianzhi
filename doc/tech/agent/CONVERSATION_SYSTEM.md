@@ -208,6 +208,18 @@ Agent 公共对话入口另见[Native LangGraph 适配](NATIVE_GRAPH_RUNTIME.md#
 - SSE 完成后前端重新加载持久化消息，使本地临时消息 ID 替换为数据库消息 ID，保证后续回退可以命中服务端记录。
 - 操作写入 `conversation.rewound` 审计事件，审计元数据只保留会话 ID 和删除数量，不记录用户输入正文。
 
+### 12.2 内核线程同步回退（模块 02 FR-1，2026-11-21 落地）
+
+消息表裁尾只重置了前端可见状态；执行内核的 checkpoint 线程是另一份对话状态（模型实际消费的上下文），必须同步回拨，否则模型从旧快照恢复、上下文与可见消息错位（挂起审批成孤儿）。实现口径：
+
+- **线程范围**：持久线程只有 `workspace_supervisor` 一条（线程 id = `digest(["qianzhi-native-runtime-v1", "workspace_supervisor", workspace_id, conversation_id, actor_user_id])`，与 `GraphRuntime._config` 同构）。fast-path 子代理是一次性执行无跨轮线程；委派子代理的子线程按 call 派生、跨轮不复用，均不在回退范围。
+- **时点对齐**：快照与消息同库同钟（`created_at` 均为 PG `now()`），且用户消息先落库、其 run 的快照后写入——"目标用户消息时刻之前的最后一个快照"即上一轮完成态。store 新增 `latest_snapshot_before(thread_id, cutoff)`。
+- **回拨机制**：快照表的 latest 原由 `(step, checkpoint_id)` 序决定，回拨不能改 step（会把后续轮快照永久压在下面），改为**显式指针表 `agent_thread_latest`**（thread_id PK → checkpoint_id）；`save_snapshot` 推进指针、新增 `rewind_latest_to` 回拨指针、`load_latest` 先读指针（悬空自愈回退 step 序）。历史快照行全保留，回退可再撤销（回到回退前指针）。
+- **孤儿审批**：未决挂起必然属于被删除的尾段（挂起轮没有终态回复，其后不可能有更晚的轮）；`delete_undecided_approvals(thread_id)` 只清未决行，已决行保留作审批审计。
+- **顺序与失败语义**：内核回拨先于消息删除的 commit——回拨异常则裁尾事务整体回滚（500），不允许"消息删了、上下文没回"的半程状态；反之 commit 失败是反向错位（上下文已回退、消息未删），重试裁尾即收敛（回拨幂等）。实现：`app/services/workspace_agent/conversation_rewind.py`，端点接线与审计字段（`kernelRewound`/`kernelCheckpointId`/`kernelThreadDeleted`/`kernelRewindSkipped`）见 `app/api/v1/conversation.py`。
+- **产物不在此机制内**：文件/工作流/RPA 副作用不随上下文回退（02/FR-2 分级方案另立，见模块 02 §10.1）；02/FR-3 回退影响提示随前端改造跟进。
+- store 的 `setup()` 同步改 additive（`CREATE TABLE IF NOT EXISTS` + 形状校验，仅 Phase 2 旧形态才重建）——快照历史承载回退与时间旅行，不能随部署清空。
+
 会话列表管理：
 
 - `PATCH /conversations/{conversation_id}` 支持名称和置顶状态更新，受工作区归属、`workflow.run` 与 CSRF 保护。

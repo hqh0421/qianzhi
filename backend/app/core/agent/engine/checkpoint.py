@@ -137,24 +137,41 @@ class QianzhiAgentStore:
         self._connection = connection
 
     async def setup(self) -> None:
-        # Phase 5 的表结构与 Phase 2 完全不同（values_json → state_json + next_step）。
-        # 直接 DROP + CREATE，不做 IF NOT EXISTS 兼容——运行时 schema 的表由部署
-        # 流程提供，不存在需要保留的存量数据（Phase 2 旧表只有灰度测试数据）。
-        await self._connection.execute("DROP TABLE IF EXISTS agent_graph_snapshots CASCADE")
+        # Phase 5 收口后表结构改为 additive：快照历史承载会话回退（02/FR-1）与
+        # 时间旅行（19/FR-5），不能随部署 DROP。形状不符（Phase 2 旧表）才重建。
         await self._connection.execute(
-            "CREATE TABLE agent_graph_snapshots ("
+            "CREATE TABLE IF NOT EXISTS agent_graph_snapshots ("
             "thread_id text NOT NULL, checkpoint_id text NOT NULL, "
             "step bigint NOT NULL, next_step text, schema_version integer NOT NULL, "
             "state_json jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), "
             "PRIMARY KEY (thread_id, checkpoint_id))"
         )
+        column = await (
+            await self._connection.execute(
+                "SELECT 1 FROM information_schema.columns "
+                "WHERE table_name = 'agent_graph_snapshots' AND column_name = 'state_json'"
+            )
+        ).fetchone()
+        if column is None:
+            # Phase 2 旧形态（values_json）：无存量生产数据，直接重建为 Phase 5 形状
+            await self._connection.execute("DROP TABLE IF EXISTS agent_graph_snapshots CASCADE")
+            await self._connection.execute(
+                "CREATE TABLE agent_graph_snapshots ("
+                "thread_id text NOT NULL, checkpoint_id text NOT NULL, "
+                "step bigint NOT NULL, next_step text, schema_version integer NOT NULL, "
+                "state_json jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), "
+                "PRIMARY KEY (thread_id, checkpoint_id))"
+            )
         await self._connection.execute(
             "CREATE INDEX IF NOT EXISTS ix_agent_graph_snapshots_thread_step "
             "ON agent_graph_snapshots (thread_id, step DESC, checkpoint_id DESC)"
         )
+        # 线程最新态指针（02/FR-1 回退）：latest 不再由 (step, checkpoint_id) 序决定，
+        # 回拨/正常推进都显式写指针；历史行全保留，回退可再撤销。
         await self._connection.execute(
-            "CREATE INDEX IF NOT EXISTS ix_agent_graph_snapshots_thread_step "
-            "ON agent_graph_snapshots (thread_id, step DESC, checkpoint_id DESC)"
+            "CREATE TABLE IF NOT EXISTS agent_thread_latest ("
+            "thread_id text PRIMARY KEY, checkpoint_id text NOT NULL, "
+            "updated_at timestamptz NOT NULL DEFAULT now())"
         )
         await self._connection.execute(
             "CREATE TABLE IF NOT EXISTS agent_pending_approvals ("
@@ -185,10 +202,63 @@ class QianzhiAgentStore:
                 json.dumps(_state_payload(state), ensure_ascii=False),
             ),
         )
+        await self._set_latest_pointer(thread_id, checkpoint_id)
         return checkpoint_id
 
+    async def _set_latest_pointer(self, thread_id: str, checkpoint_id: str) -> None:
+        await self._connection.execute(
+            "INSERT INTO agent_thread_latest (thread_id, checkpoint_id, updated_at) "
+            "VALUES (%s, %s, now()) ON CONFLICT (thread_id) DO UPDATE SET "
+            "checkpoint_id = EXCLUDED.checkpoint_id, updated_at = now()",
+            (thread_id, checkpoint_id),
+        )
+
     async def load_latest(self, thread_id: str) -> StoredSnapshot | None:
+        pointer = await (
+            await self._connection.execute(
+                "SELECT checkpoint_id FROM agent_thread_latest WHERE thread_id = %s",
+                (thread_id,),
+            )
+        ).fetchone()
+        if pointer is not None:
+            snapshot = await self._load_by_checkpoint(thread_id, pointer["checkpoint_id"])
+            if snapshot is not None:
+                return snapshot
+            # 指针悬空（行被外部清理）：自愈回退到 step 序，不让线程永久失联
         return await self._load_by_checkpoint(thread_id, None)
+
+    async def rewind_latest_to(self, thread_id: str, checkpoint_id: str) -> StoredSnapshot:
+        """会话回退（02/FR-1）：把线程最新态指针回拨到指定历史快照。
+
+        历史行全保留（回退可再撤销）；后续 save_snapshot 会把指针推回新快照。
+        目标快照不存在抛 ValueError（fail-closed，不静默落到别的时点）。
+        """
+        snapshot = await self._load_by_checkpoint(thread_id, checkpoint_id)
+        if snapshot is None:
+            raise ValueError(f"Rewind target snapshot not found: thread={thread_id} checkpoint={checkpoint_id}")
+        await self._set_latest_pointer(thread_id, checkpoint_id)
+        return snapshot
+
+    async def latest_snapshot_before(self, thread_id: str, cutoff) -> StoredSnapshot | None:
+        """cutoff 时刻之前的最后一个快照（会话回退的时点对齐：消息与快照同库同钟）。"""
+        row = await (
+            await self._connection.execute(
+                "SELECT thread_id, checkpoint_id, step, next_step, state_json, created_at "
+                "FROM agent_graph_snapshots WHERE thread_id = %s AND created_at < %s "
+                "ORDER BY created_at DESC, step DESC, checkpoint_id DESC LIMIT 1",
+                (thread_id, cutoff),
+            )
+        ).fetchone()
+        if row is None:
+            return None
+        return StoredSnapshot(
+            thread_id=row["thread_id"],
+            checkpoint_id=row["checkpoint_id"],
+            state=_state_from_payload(row["state_json"]),
+            next_step=row["next_step"],
+            step=int(row["step"]),
+            created_at=str(row["created_at"]) if row["created_at"] else None,
+        )
 
     async def load_snapshot(self, thread_id: str, checkpoint_id: str) -> StoredSnapshot | None:
         """按可寻址 id 加载单个快照（19/FR-5 时间旅行回放的读取入口）。"""
@@ -246,6 +316,9 @@ class QianzhiAgentStore:
             "DELETE FROM agent_graph_snapshots WHERE thread_id = %s", (thread_id,)
         )
         await self._connection.execute(
+            "DELETE FROM agent_thread_latest WHERE thread_id = %s", (thread_id,)
+        )
+        await self._connection.execute(
             "DELETE FROM agent_pending_approvals WHERE thread_id = %s", (thread_id,)
         )
 
@@ -291,6 +364,13 @@ class QianzhiAgentStore:
             "DELETE FROM agent_pending_approvals WHERE thread_id = %s", (thread_id,)
         )
 
+    async def delete_undecided_approvals(self, thread_id: str) -> None:
+        """只清未决挂起（02/FR-1 回退联动）：已决行保留作审批审计，不随回退消失。"""
+        await self._connection.execute(
+            "DELETE FROM agent_pending_approvals WHERE thread_id = %s AND decision_json IS NULL",
+            (thread_id,),
+        )
+
 
 class InMemoryAgentStore:
     """进程内实现：一次性运行与测试用，不提供跨进程恢复。"""
@@ -298,6 +378,7 @@ class InMemoryAgentStore:
     def __init__(self) -> None:
         self.snapshots: dict[str, list[StoredSnapshot]] = {}
         self.pending: dict[str, dict[str, dict[str, Any]]] = {}
+        self.latest_pointer: dict[str, str] = {}
 
     async def setup(self) -> None:
         return None
@@ -320,11 +401,25 @@ class InMemoryAgentStore:
                 step=step,
             )
         )
+        self.latest_pointer[thread_id] = checkpoint_id
         return checkpoint_id
 
     async def load_latest(self, thread_id: str) -> StoredSnapshot | None:
         rows = self.snapshots.get(thread_id)
+        pointer = self.latest_pointer.get(thread_id)
+        if pointer is not None:
+            for row in reversed(rows or []):
+                if row.checkpoint_id == pointer:
+                    return row
         return rows[-1] if rows else None
+
+    async def rewind_latest_to(self, thread_id: str, checkpoint_id: str) -> StoredSnapshot:
+        """会话回退（02/FR-1）：指针回拨到指定历史快照，语义与 PG 实现一致。"""
+        for row in reversed(self.snapshots.get(thread_id, [])):
+            if row.checkpoint_id == checkpoint_id:
+                self.latest_pointer[thread_id] = checkpoint_id
+                return row
+        raise ValueError(f"Rewind target snapshot not found: thread={thread_id} checkpoint={checkpoint_id}")
 
     async def load_snapshot(self, thread_id: str, checkpoint_id: str) -> StoredSnapshot | None:
         """按可寻址 id 加载快照（19/FR-5 时间旅行回放读取入口）。"""
@@ -333,12 +428,24 @@ class InMemoryAgentStore:
                 return row
         return None
 
+    async def latest_snapshot_before(self, thread_id: str, cutoff) -> StoredSnapshot | None:
+        """cutoff（ISO 字符串）之前的最后一个快照；无 created_at 的行视为最旧。"""
+        rows = [
+            row
+            for row in self.snapshots.get(thread_id, [])
+            if row.created_at is None or str(row.created_at) < str(cutoff)
+        ]
+        if not rows:
+            return None
+        return rows[-1]
+
     async def list_snapshots(self, thread_id: str, *, limit: int = 200) -> list[StoredSnapshot]:
         return list(reversed(self.snapshots.get(thread_id, [])[-limit:]))
 
     async def delete_thread(self, thread_id: str) -> None:
         self.snapshots.pop(thread_id, None)
         self.pending.pop(thread_id, None)
+        self.latest_pointer.pop(thread_id, None)
 
     async def save_pending_approval(self, thread_id: str, payload: dict[str, Any]) -> None:
         call_id = str(payload.get("call_id") or "")
@@ -361,6 +468,16 @@ class InMemoryAgentStore:
 
     async def clear_pending_approvals(self, thread_id: str) -> None:
         self.pending.pop(thread_id, None)
+
+    async def delete_undecided_approvals(self, thread_id: str) -> None:
+        """只清未决挂起（02/FR-1 回退联动），已决行保留——与 PG 实现口径一致。"""
+        pending = self.pending.get(thread_id)
+        if pending:
+            self.pending[thread_id] = {
+                call_id: payload
+                for call_id, payload in pending.items()
+                if isinstance(payload, dict) and "decision" in payload
+            }
 
 
 # 历史别名：兼容 Phase 2 双写期的调用写法（现在指向自研内存实现）。

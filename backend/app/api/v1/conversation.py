@@ -20,6 +20,7 @@ from app.schemas.conversation import (
 )
 from app.services import identity_service, workflow_service
 from app.services.agent_branch_resolver import AgentBranch, resolve_agent_branch
+from app.services.workspace_agent.conversation_rewind import rewind_kernel_thread
 from app.utils.datetime import format_datetime
 
 logger = get_logger("api.conversation")
@@ -418,6 +419,15 @@ async def truncate_conversation_from_message(
             raise HTTPException(status_code=400, detail="只能回退到用户输入")
 
         deleted = await repo.truncate_from_user_message(conversation, message)
+        # 模块 02 FR-1：内核线程同步回拨到裁尾时点（先于消息删除 commit）。
+        # 回拨失败 → 整体回滚，不允许"消息删了、上下文没回"的半程状态；
+        # commit 失败则是反向错位（上下文已回退、消息未删），重试即可收敛。
+        rewind_outcome = await rewind_kernel_thread(
+            workspace_id,
+            conversation_id,
+            context.user.id if context.user else None,
+            message.created_at,
+        )
         await identity_service.append_audit_log(
             session,
             workspace_id=workspace_id,
@@ -425,10 +435,17 @@ async def truncate_conversation_from_message(
             action="conversation.rewound",
             resource_type="conversation_message",
             resource_id=message_id,
-            metadata={"conversationId": conversation_id, "deletedCount": deleted},
+            metadata={
+                "conversationId": conversation_id,
+                "deletedCount": deleted,
+                "kernelRewound": rewind_outcome.get("rewound", False),
+                "kernelCheckpointId": rewind_outcome.get("checkpointId"),
+                "kernelThreadDeleted": rewind_outcome.get("threadDeleted", False),
+                "kernelRewindSkipped": rewind_outcome.get("skipped"),
+            },
         )
         await session.commit()
-        return {"ok": True, "deletedCount": deleted}
+        return {"ok": True, "deletedCount": deleted, "kernelRewound": rewind_outcome.get("rewound", False)}
     except HTTPException:
         await session.rollback()
         raise
