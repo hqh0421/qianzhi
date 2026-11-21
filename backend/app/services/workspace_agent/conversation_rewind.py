@@ -30,6 +30,91 @@ logger = get_logger(__name__)
 #: 工作台对话的持久线程定义名（GraphRuntime._config 的 definition.name 口径）
 SUPERVISOR_THREAD_NAME = "workspace_supervisor"
 
+# ── 产物分级（02/FR-2）：工具副作用按可逆性归类 ─────────────────────────
+# 可自动撤销：本会话新建的文件，撤销 = FileService 软删
+FILE_AUTO_UNDO_TOOLS = {"file_write"}
+# 部分可逆：修改既有对象，撤销需改前内容（tool_calls result 未携带）——清单留痕
+# + UI 提示，不提供自动撤销
+FILE_PARTIAL_TOOLS = {
+    "file_append",
+    "file_patch",
+    "file_rename",
+    "file_move",
+    "file_compress",
+    "file_decompress",
+    "file_manage_sharing",
+    "file_create_folder",
+    "file_delete",
+    "file_fetch",
+}
+# 可恢复：工作流结构变更，回退依赖执行前创建的 checkpoint（02/FR-2 已补齐
+# agent 工具链的 pre-edit checkpoint，与 copilot 链路同语义）
+WORKFLOW_REVERT_TOOLS = {"edit_workflow"}
+# 其余（run_workflow/browser/知识库写等外部世界副作用）一律不可逆，只留痕
+IRREVERSIBLE_TOOLS = {"run_workflow", "run_browser_task", "cancel_browser_task"}
+
+
+def classify_truncated_tool_call(call: dict[str, Any]) -> dict[str, Any] | None:
+    """把一条被删轮次的工具调用归类为产物条目；只读工具返回 None。"""
+    tool = str(call.get("tool") or "")
+    if tool in FILE_AUTO_UNDO_TOOLS:
+        result_data = (call.get("result") or {}).get("data") or {}
+        file_id = str(result_data.get("id") or "")
+        if not file_id:
+            return None
+        return {
+            "kind": "file",
+            "reversible": True,
+            "tool": tool,
+            "fileId": file_id,
+            "name": str(result_data.get("name") or (call.get("arguments") or {}).get("name") or ""),
+        }
+    if tool in FILE_PARTIAL_TOOLS:
+        arguments = call.get("arguments") or {}
+        return {
+            "kind": "file",
+            "reversible": False,
+            "tool": tool,
+            "fileId": str(arguments.get("file_id") or ""),
+            "name": str(arguments.get("name") or arguments.get("file_id") or ""),
+        }
+    if tool in WORKFLOW_REVERT_TOOLS:
+        workflow_id = str((call.get("arguments") or {}).get("workflow_id") or "")
+        if not workflow_id:
+            return None
+        return {"kind": "workflow", "reversible": True, "tool": tool, "workflowId": workflow_id}
+    if tool in IRREVERSIBLE_TOOLS:
+        return {"kind": "irreversible", "reversible": False, "tool": tool, "summary": ""}
+    return None
+
+
+def collect_artifacts_from_tool_calls(calls: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """把被删轮次的工具调用流归类为产物清单（裁尾响应 + 审计共用结构）。"""
+    artifacts: dict[str, list[dict[str, Any]]] = {"files": [], "filesPartial": [], "workflows": [], "irreversible": []}
+    seen_files: set[str] = set()
+    seen_workflows: set[str] = set()
+    for call in calls:
+        entry = classify_truncated_tool_call(call)
+        if entry is None:
+            continue
+        kind = entry.pop("kind")
+        if entry.get("reversible") is False and kind == "file":
+            bucket = "filesPartial"
+        else:
+            bucket = {"file": "files", "workflow": "workflows", "irreversible": "irreversible"}.get(kind)
+            if bucket is None:
+                continue
+        if bucket == "files":
+            if entry["fileId"] in seen_files:
+                continue
+            seen_files.add(entry["fileId"])
+        if bucket == "workflows":
+            if entry["workflowId"] in seen_workflows:
+                continue
+            seen_workflows.add(entry["workflowId"])
+        artifacts[bucket].append(entry)
+    return artifacts
+
 
 def supervisor_thread_id(
     workspace_id: str | None, conversation_id: str | None, actor_user_id: str | None

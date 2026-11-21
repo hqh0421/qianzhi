@@ -299,6 +299,21 @@ async def _edit_workflow_executor(
         )
     else:
         workflow = await _load_workflow(session, workflow_id, workspace_id)
+        # 模块 02 FR-2：agent 编辑前建 checkpoint（与 copilot 链路同语义），
+        # 会话回退的产物撤销依赖它回滚到改前状态。dry_run 不落库不建点。
+        if not dry_run and session is not None:
+            from app.services.workflow_checkpoint_service import WorkflowCheckpointService
+
+            conversation_id = payload.get("conversation_id") or payload.get("conversationId")
+            checkpoint_service = WorkflowCheckpointService(session)
+            checkpoint = await checkpoint_service.create_checkpoint(
+                workflow_id=workflow_id,
+                conversation_id=str(conversation_id) if conversation_id else None,
+                label="Before agent edit",
+                tenant_id=workspace_id,
+            )
+            if checkpoint:
+                logger.info("Pre-edit checkpoint created by agent edit: %s", checkpoint.get("id"))
 
     # model_validator 已完成 coerce，这里直接校验每个 operation
     operations = [EditWorkflowOperation.model_validate(op) for op in operations_raw]

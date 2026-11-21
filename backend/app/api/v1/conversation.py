@@ -1,7 +1,7 @@
 """Workflow-scoped Agent/Copilot conversation API."""
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.v1.identity import (
     WorkspaceContext,
@@ -10,6 +10,7 @@ from app.api.v1.identity import (
     require_csrf_token,
     require_workspace_capability,
 )
+from app.core.file_system.service import FileService
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.repositories.conversation_repository import ConversationRepository
@@ -20,8 +21,19 @@ from app.schemas.conversation import (
 )
 from app.services import identity_service, workflow_service
 from app.services.agent_branch_resolver import AgentBranch, resolve_agent_branch
-from app.services.workspace_agent.conversation_rewind import rewind_kernel_thread
+from app.services.workflow_checkpoint_service import WorkflowCheckpointService
+from app.services.workspace_agent.conversation_rewind import (
+    collect_artifacts_from_tool_calls,
+    rewind_kernel_thread,
+)
 from app.utils.datetime import format_datetime
+
+
+class RewindArtifactsUndoRequest(BaseModel):
+    """撤销被回退轮次产物的请求体（模块 02 FR-2）：清单来自裁尾响应。"""
+
+    file_ids: list[str] = Field(default_factory=list, alias="fileIds")
+    workflow_ids: list[str] = Field(default_factory=list, alias="workflowIds")
 
 logger = get_logger("api.conversation")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
@@ -418,6 +430,10 @@ async def truncate_conversation_from_message(
         if message.role != "user":
             raise HTTPException(status_code=400, detail="只能回退到用户输入")
 
+        # 模块 02 FR-2：先收集将被删除轮次的产物清单（必须在删除前读行）
+        tool_calls = await repo.list_assistant_tool_calls_from(conversation, message)
+        artifacts = collect_artifacts_from_tool_calls(tool_calls)
+
         deleted = await repo.truncate_from_user_message(conversation, message)
         # 模块 02 FR-1：内核线程同步回拨到裁尾时点（先于消息删除 commit）。
         # 回拨失败 → 整体回滚，不允许"消息删了、上下文没回"的半程状态；
@@ -438,6 +454,7 @@ async def truncate_conversation_from_message(
             metadata={
                 "conversationId": conversation_id,
                 "deletedCount": deleted,
+                "artifacts": artifacts,
                 "kernelRewound": rewind_outcome.get("rewound", False),
                 "kernelCheckpointId": rewind_outcome.get("checkpointId"),
                 "kernelThreadDeleted": rewind_outcome.get("threadDeleted", False),
@@ -445,7 +462,12 @@ async def truncate_conversation_from_message(
             },
         )
         await session.commit()
-        return {"ok": True, "deletedCount": deleted, "kernelRewound": rewind_outcome.get("rewound", False)}
+        return {
+            "ok": True,
+            "deletedCount": deleted,
+            "kernelRewound": rewind_outcome.get("rewound", False),
+            "artifacts": artifacts,
+        }
     except HTTPException:
         await session.rollback()
         raise
@@ -456,5 +478,88 @@ async def truncate_conversation_from_message(
         await session.rollback()
         logger.exception("Truncate conversation failed: %s", str(exc)[:200])
         raise HTTPException(status_code=500, detail=f"回退会话失败: {str(exc)[:200]}")
+    finally:
+        await session.close()
+
+
+@router.post("/conversations/{conversation_id}/rewind/artifacts/undo")
+async def undo_rewound_artifacts(
+    conversation_id: str,
+    body: RewindArtifactsUndoRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """撤销被回退轮次的产物（模块 02 FR-2）：文件软删 + 工作流 checkpoint 回滚。
+
+    只处理可自动撤销类（file_write 新建文件 / edit_workflow 的 pre-edit
+    checkpoint）；部分可逆与不可逆类只在清单中留痕，不在此端点处理。
+    """
+    session = session_factory.create_session()
+    try:
+        workspace_id = current_workspace_id()
+        actor_id = context.user.id if context.user else None
+        undone_files: list[str] = []
+        failed_files: list[dict] = []
+        file_service = FileService(session)
+        for file_id in body.file_ids:
+            try:
+                await file_service.delete_file(file_id, workspace_id)
+                undone_files.append(file_id)
+            except Exception as exc:  # noqa: BLE001 —— 单个失败不阻断其余撤销
+                failed_files.append({"fileId": file_id, "error": str(exc)[:200]})
+
+        undone_workflows: list[dict] = []
+        failed_workflows: list[dict] = []
+        checkpoint_service = WorkflowCheckpointService(session)
+        if body.workflow_ids:
+            checkpoints = await checkpoint_service.list_checkpoints(
+                conversation_id=conversation_id, tenant_id=workspace_id
+            )
+            for workflow_id in body.workflow_ids:
+                # 回退语义：取该工作流"编辑前"的最后一个 checkpoint（label 以
+                # Before agent edit 开头优先，否则取最早可见的一个）并回滚
+                candidates = [
+                    checkpoint
+                    for checkpoint in checkpoints
+                    if checkpoint.get("workflowId") == workflow_id
+                    and str(checkpoint.get("label") or "").startswith("Before agent edit")
+                ]
+                if not candidates:
+                    failed_workflows.append({"workflowId": workflow_id, "error": "no_pre_edit_checkpoint"})
+                    continue
+                checkpoint = candidates[-1]
+                reverted = await checkpoint_service.revert_to_checkpoint(checkpoint["id"], tenant_id=workspace_id)
+                if reverted:
+                    undone_workflows.append({"workflowId": workflow_id, "checkpointId": checkpoint["id"]})
+                else:
+                    failed_workflows.append({"workflowId": workflow_id, "error": "revert_failed"})
+
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=workspace_id,
+            actor_id=actor_id,
+            action="conversation.rewound_artifacts_undone",
+            resource_type="conversation",
+            resource_id=conversation_id,
+            metadata={
+                "conversationId": conversation_id,
+                "undoneFiles": undone_files,
+                "failedFiles": failed_files,
+                "undoneWorkflows": undone_workflows,
+                "failedWorkflows": failed_workflows,
+            },
+        )
+        await session.commit()
+        return {
+            "ok": True,
+            "undoneFiles": undone_files,
+            "failedFiles": failed_files,
+            "undoneWorkflows": undone_workflows,
+            "failedWorkflows": failed_workflows,
+        }
+    except Exception:
+        await session.rollback()
+        logger.exception("Undo rewound artifacts failed")
+        raise
     finally:
         await session.close()

@@ -25,6 +25,15 @@ export const conversationPaths = {
   messageTail: (conversationId: string, messageId: string) => (
     `/conversations/conversations/${conversationId}/messages/${messageId}/tail`
   ),
+  rewindArtifactsUndo: (conversationId: string) => `/conversations/conversations/${conversationId}/rewind/artifacts/undo`,
+}
+
+/** 模块 02 FR-2：被回退轮次的产物清单（分级见后端 conversation_rewind 分类口径） */
+export type RewoundArtifacts = {
+  files: Array<{ fileId: string; name: string; tool: string; reversible: boolean }>
+  filesPartial: Array<{ fileId: string; name: string; tool: string; reversible: boolean }>
+  workflows: Array<{ workflowId: string; tool: string; reversible: boolean }>
+  irreversible: Array<{ tool: string; summary: string }>
 }
 
 export function listWorkspaceAgentConversations() {
@@ -54,7 +63,22 @@ export function listConversationMessages(conversationId: string) {
 }
 
 export function deleteConversationMessageTail(conversationId: string, messageId: string) {
-  return apiDelete(conversationPaths.messageTail(conversationId, messageId))
+  return apiDelete<{
+    ok: boolean
+    deletedCount: number
+    kernelRewound: boolean
+    artifacts: RewoundArtifacts
+  }>(conversationPaths.messageTail(conversationId, messageId))
+}
+
+export function undoRewoundArtifacts(conversationId: string, payload: { fileIds: string[]; workflowIds: string[] }) {
+  return apiPost<{
+    ok: boolean
+    undoneFiles: string[]
+    failedFiles: Array<{ fileId: string; error: string }>
+    undoneWorkflows: Array<{ workflowId: string; checkpointId: string }>
+    failedWorkflows: Array<{ workflowId: string; error: string }>
+  }>(conversationPaths.rewindArtifactsUndo(conversationId), payload)
 }
 
 export function createWorkspaceConversation(input: { surface: string; title: string }) {

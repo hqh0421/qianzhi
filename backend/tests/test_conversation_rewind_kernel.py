@@ -157,3 +157,57 @@ def test_truncate_endpoint_wires_kernel_rewind_before_commit():
         "内核回拨必须先于消息删除的 commit"
     )
     assert "kernelRewound" in source, "审计必须留内核回拨结果"
+
+
+def test_collect_artifacts_classifies_by_reversibility():
+    """产物分级（02/FR-2）：file_write 自动撤销 / 部分可逆留痕 / 工作流走 checkpoint / 外部不可逆。"""
+    from app.services.workspace_agent.conversation_rewind import collect_artifacts_from_tool_calls
+
+    calls = [
+        {"tool": "web_search", "arguments": {}, "result": {}},
+        {"tool": "file_write", "arguments": {"name": "a.md"}, "result": {"data": {"id": "f-1", "name": "a.md"}}},
+        {"tool": "file_write", "arguments": {"name": "dup.md"}, "result": {"data": {"id": "f-1", "name": "dup.md"}}},
+        {"tool": "file_patch", "arguments": {"file_id": "f-9"}, "result": {}},
+        {"tool": "edit_workflow", "arguments": {"workflow_id": "wf-1"}, "result": {}},
+        {"tool": "run_browser_task", "arguments": {}, "result": {}},
+    ]
+    artifacts = collect_artifacts_from_tool_calls(calls)
+    assert [f["fileId"] for f in artifacts["files"]] == ["f-1"], "同文件去重"
+    assert artifacts["files"][0]["reversible"] is True
+    assert [f["fileId"] for f in artifacts["filesPartial"]] == ["f-9"]
+    assert artifacts["filesPartial"][0]["reversible"] is False
+    assert [w["workflowId"] for w in artifacts["workflows"]] == ["wf-1"]
+    assert [i["tool"] for i in artifacts["irreversible"]] == ["run_browser_task"]
+
+
+def test_collect_artifacts_ignores_readonly_tools():
+    from app.services.workspace_agent.conversation_rewind import collect_artifacts_from_tool_calls
+
+    artifacts = collect_artifacts_from_tool_calls(
+        [{"tool": "list_workflows", "arguments": {}, "result": {}}, {"tool": "get_workflow", "arguments": {}, "result": {}}]
+    )
+    assert artifacts == {"files": [], "filesPartial": [], "workflows": [], "irreversible": []}
+
+
+def test_truncate_endpoint_collects_artifacts_and_exposes_undo():
+    """端点接线（源扫描）：产物收集必须在删除前、清单进响应、undo 端点存在。"""
+    from pathlib import Path
+
+    source = (Path(__file__).resolve().parents[1] / "app" / "api" / "v1" / "conversation.py").read_text(encoding="utf-8")
+    assert source.index("list_assistant_tool_calls_from") < source.index("truncate_from_user_message"), (
+        "产物收集必须在裁尾删除之前读行"
+    )
+    assert '"artifacts": artifacts' in source
+    assert "rewind/artifacts/undo" in source
+    assert "conversation.rewound_artifacts_undone" in source
+
+
+def test_edit_workflow_executor_creates_pre_edit_checkpoint():
+    """agent 工具链补齐 pre-edit checkpoint（与 copilot 同语义），dry_run 不建。"""
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parents[1] / "app" / "core" / "agent" / "tools" / "edit_workflow" / "executor.py"
+    ).read_text(encoding="utf-8")
+    assert "Before agent edit" in source
+    assert source.index("create_checkpoint") < source.rindex("_persist_workflow"), "checkpoint 必须建在持久化之前"

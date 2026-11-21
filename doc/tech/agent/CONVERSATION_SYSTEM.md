@@ -220,6 +220,21 @@ Agent 公共对话入口另见[Native LangGraph 适配](NATIVE_GRAPH_RUNTIME.md#
 - **产物不在此机制内**：文件/工作流/RPA 副作用不随上下文回退（02/FR-2 分级方案另立，见模块 02 §10.1）；02/FR-3 回退影响提示随前端改造跟进。
 - store 的 `setup()` 同步改 additive（`CREATE TABLE IF NOT EXISTS` + 形状校验，仅 Phase 2 旧形态才重建）——快照历史承载回退与时间旅行，不能随部署清空。
 
+### 12.3 产物回退分级（模块 02 FR-2，2026-11-21 落地）
+
+对话回退 ≠ 世界回退。裁尾端点在删除前读取被删 assistant 消息行上的 `tool_calls` JSONB（`list_assistant_tool_calls_from`——产物分类的唯一事实源，agent_tool_executions 账本无 arguments 列），按副作用可逆性归类（`conversation_rewind.classify_truncated_tool_call`）：
+
+| 类别 | 工具 | 处置 |
+| :--- | :--- | :--- |
+| 可自动撤销 | `file_write`（新建文件，result.data.id 可寻址） | `POST /conversations/{id}/rewind/artifacts/undo` → `FileService.delete_file` 软删 |
+| 部分可逆 | file_append/patch/rename/move/compress/manage_sharing/create_folder/delete/fetch | 清单留痕 + UI 提示，不自动撤销（撤销需改前内容，tool_calls result 未携带） |
+| 可恢复 | `edit_workflow` | 依赖**执行前 checkpoint** 回滚：`WorkflowCheckpointService.revert_to_checkpoint`（undo 端点按 conversation 取 "Before agent edit" 标记的最后一个 checkpoint） |
+| 不可逆 | run_workflow / run_browser_task / cancel_browser_task 及其余未知工具 | 只留痕（审计 + 前端显著标识），不自动处理 |
+
+配套改动：**agent 的 edit_workflow 工具执行前创建 pre-edit checkpoint**（`executor.py`，label `Before agent edit`，与 copilot 链路 `copilot_service.py:119` 同语义；dry_run 不建）——此前 agent 工具链无 checkpoint，工作流类"按版本快照恢复"无数据。清单随裁尾响应 `artifacts` 字段返回并写入 `conversation.rewound` 审计；撤销动作单独审计 `conversation.rewound_artifacts_undone`。前端（FR-3）：回退前 `confirm` 影响摘要（本地统计被删消息数 + 三类产物计数 + 不可逆显著标识），裁尾后二次确认一键撤销（撤销失败逐条报错不互相阻断）。
+
+**已知边界**：① pre-edit checkpoint 机制 2026-11-21 起才有——此前历史轮次的工作流变更无 checkpoint，undo 报 `no_pre_edit_checkpoint`；② 部分可逆文件操作与外部动作的精确撤销需改前内容落账本（18/FR-10 影子事件流若落地可天然提供），当前仅留痕。
+
 会话列表管理：
 
 - `PATCH /conversations/{conversation_id}` 支持名称和置顶状态更新，受工作区归属、`workflow.run` 与 CSRF 保护。

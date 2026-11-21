@@ -329,6 +329,47 @@ class ConversationRepository:
         )
         return deleted
 
+    async def list_assistant_tool_calls_from(
+        self,
+        conversation: Conversation,
+        message: ConversationMessage,
+    ) -> list[dict]:
+        """裁尾产物收集（模块 02 FR-2）：取将被删除的 assistant 消息上的工具调用。
+
+        消息行 ``tool_calls`` JSONB 承载 {name, arguments, result}——产物分类
+        的唯一事实源（agent_tool_executions 账本无 arguments 列，且与会话无
+        直接关联）。必须在 ``truncate_from_user_message`` 之前调用。
+        """
+        from_target = or_(
+            ConversationMessage.created_at > message.created_at,
+            and_(
+                ConversationMessage.created_at == message.created_at,
+                ConversationMessage.id >= message.id,
+            ),
+        )
+        result = await self._session.execute(
+            select(ConversationMessage.created_at, ConversationMessage.tool_calls)
+            .where(
+                ConversationMessage.conversation_id == conversation.id,
+                ConversationMessage.role == "assistant",
+                from_target,
+            )
+            .order_by(ConversationMessage.created_at.asc(), ConversationMessage.id.asc())
+        )
+        collected: list[dict] = []
+        for row in result.fetchall():
+            for call in row.tool_calls or []:
+                if isinstance(call, dict) and call.get("name"):
+                    collected.append(
+                        {
+                            "tool": str(call.get("name") or ""),
+                            "arguments": call.get("arguments") or {},
+                            "result": call.get("result") or {},
+                            "messageCreatedAt": row.created_at.isoformat() if row.created_at else None,
+                        }
+                    )
+        return collected
+
     async def delete(self, conversation_id: str, workspace_id: str) -> bool:
         """Delete a conversation and its messages by id."""
         # 删除消息

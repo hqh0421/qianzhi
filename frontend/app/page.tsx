@@ -76,6 +76,8 @@ import {
   createWorkspaceConversation,
   deleteConversationMessageTail,
   fetchConversationMessages,
+  undoRewoundArtifacts,
+  type RewoundArtifacts,
 } from '@/features/conversations/api/conversations'
 import {
   activateWorkflowPublicationRevision,
@@ -985,14 +987,58 @@ export default function HomePage() {
     const target = conversation.messages.find((message) => message.id === messageId && message.role === 'user')
     if (!target) return null
 
+    // 模块 02 FR-3：确认前预判回退影响——从本地消息统计被删条数与产物分类计数
+    const targetIndex = conversation.messages.findIndex((message) => message.id === messageId)
+    const tailMessages = conversation.messages.slice(targetIndex)
+    const tailToolCalls = tailMessages.flatMap((message) => message.toolCalls || [])
+    const toolNameCounts = new Map<string, number>()
+    for (const call of tailToolCalls) {
+      const name = String((call as { name?: string }).name || '')
+      if (name) toolNameCounts.set(name, (toolNameCounts.get(name) || 0) + 1)
+    }
+    const undoableFiles = ['file_write'].filter((name) => toolNameCounts.has(name))
+    const revertibleWorkflows = ['edit_workflow'].filter((name) => toolNameCounts.has(name))
+    const irreversible = ['run_workflow', 'run_browser_task'].filter((name) => toolNameCounts.has(name))
+    const impactLines = [
+      `删除其后 ${tailMessages.length} 条消息，执行内核上下文同步回退。`,
+      undoableFiles.length ? `产生文件可撤销（file_write ${undoableFiles.length} 类调用）。` : '',
+      revertibleWorkflows.length ? `工作流变更可恢复（${revertibleWorkflows.length} 类调用）。` : '',
+      irreversible.length ? `⚠️ 不可逆：外部动作 ${irreversible.join('、')} 已执行，无法随回退撤销。` : '',
+    ].filter(Boolean)
+
+    // FR-3：确认前能预判影响；不可逆项显著标识
+    if (!window.confirm(`将从这条消息重新开始。\n${impactLines.join('\n')}\n\n继续回退并编辑？`)) return null
+
     try {
+      let artifacts: RewoundArtifacts | undefined
       if (conversation.conversationId && !messageId.startsWith('msg-')) {
-        await deleteConversationMessageTail(conversation.conversationId, messageId)
+        const tail = await deleteConversationMessageTail(conversation.conversationId, messageId)
+        artifacts = tail?.artifacts
       }
       const content = useConversationStore.getState().editUserMessage(messageId)
       useConversationStore.getState().clearGenerationSteps()
       useToastStore.getState().addToast('info', '已从编辑位置重新发送。')
       void loadSidebarConversations()
+
+      // FR-2：可自动撤销产物（file_write 新建文件 / 工作流 checkpoint 回滚）提供一键撤销
+      const fileIds = (artifacts?.files || []).map((file) => file.fileId)
+      const workflowIds = (artifacts?.workflows || []).map((workflow) => workflow.workflowId)
+      if (conversation.conversationId && (fileIds.length || workflowIds.length)) {
+        const summaryParts = [
+          fileIds.length ? `${fileIds.length} 个文件` : '',
+          workflowIds.length ? `${workflowIds.length} 个工作流变更` : '',
+        ].filter(Boolean)
+        if (window.confirm(`本轮产物：${summaryParts.join('、')}。是否随回退一并撤销？`)) {
+          try {
+            await undoRewoundArtifacts(conversation.conversationId, { fileIds, workflowIds })
+            useToastStore.getState().addToast('success', '产物已撤销。')
+          } catch (error) {
+            useToastStore.getState().addToast('error', getErrorMessage(error, '产物撤销失败，可在文件库/工作流中手工处理'))
+          }
+        } else {
+          useToastStore.getState().addToast('info', '产物已保留（含不可逆项），已在审计中留痕。')
+        }
+      }
       return content
     } catch (error) {
       useToastStore.getState().addToast('error', getErrorMessage(error, '回退会话失败'))
