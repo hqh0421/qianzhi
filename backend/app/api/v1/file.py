@@ -7,7 +7,7 @@ from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from app.api.v1.identity import (
@@ -496,3 +496,70 @@ async def workspace_download_file(
     except Exception as e:
         logger.error("获取下载链接失败: %s", str(e)[:200])
         raise HTTPException(status_code=500, detail="获取下载链接失败")
+
+
+# 可安全内嵌预览的 MIME；Office 二进制（openxml / msword 等）一律不在此列。
+# 与前端 isPreviewableFile 判定保持一致，后端独立兜底，不能只靠前端过滤。
+INLINE_PREVIEW_MIME_PREFIXES = ("text/", "image/")
+INLINE_PREVIEW_MIME_TYPES = {
+    "application/pdf", "application/json", "application/xml", "application/javascript",
+}
+INLINE_PREVIEW_EXTS = {
+    "md", "txt", "csv", "json", "yaml", "yml", "html", "pdf",
+    "png", "jpg", "jpeg", "gif", "webp", "bmp",
+}
+
+
+def is_inline_previewable(mime_type: str, name: str) -> bool:
+    """判断文件能否在沙箱 iframe / img 中安全内嵌预览。"""
+    mime = (mime_type or "").lower()
+    if "svg" in mime:  # SVG 可带脚本，不进内嵌白名单
+        return False
+    if mime.startswith(INLINE_PREVIEW_MIME_PREFIXES) or mime in INLINE_PREVIEW_MIME_TYPES:
+        return True
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    return ext in INLINE_PREVIEW_EXTS
+
+
+@router.get("/workspace/{file_id}/preview")
+async def workspace_preview_file(
+    file_id: str,
+    _: object = Depends(require_workspace_capability("file.read")),
+):
+    """同一工作区内的只读内嵌预览：鉴权 + 归属校验 + 沙箱响应头。
+
+    只服务文本 / 图片 / PDF；Office 二进制返回 415，走下载引导。
+    """
+    try:
+        async with session_factory.create_session() as session:
+            from app.core.file_system.service import FileService
+
+            svc = FileService(session)
+            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID())
+            if not f:
+                raise HTTPException(status_code=404, detail="文件不存在")
+
+            mime_type = f.mime_type or "application/octet-stream"
+            if not is_inline_previewable(mime_type, f.name or ""):
+                raise HTTPException(status_code=415, detail="该类型不支持内嵌预览，请下载后查看")
+
+            content = await svc.get_file_content(f)
+            ascii_name = quote(f.name or "preview", safe="")
+            headers = {
+                "Content-Disposition": f"inline; filename*=UTF-8''{ascii_name}",
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+            }
+            # 仅 HTML 设沙箱 CSP（禁脚本，阻断 XSS 外带数据）。PDF/图片不加 sandbox：
+            # Chromium 内置 PDF 查看器在 sandbox 下会显示「此页面已被阻止」。
+            if mime_type.startswith("text/html"):
+                headers["Content-Security-Policy"] = (
+                    "sandbox; default-src 'none'; style-src 'unsafe-inline'; "
+                    "img-src data: blob:; media-src data: blob:"
+                )
+            return Response(content=content, media_type=mime_type, headers=headers)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error("文件预览失败: %s", str(e)[:200])
+        raise HTTPException(status_code=500, detail="文件预览失败") from e

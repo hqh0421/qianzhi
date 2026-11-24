@@ -8,6 +8,7 @@
     "lint": "next lint",
     "type-check": "tsc --noEmit -p tsconfig.check.json",
     "test:stream-transport": "node scripts/check-stream-transport.mjs",
+    "test:file-kind": "node scripts/check-file-kind.mjs",
     "test:e2e": "playwright test"
   },
   "dependencies": {

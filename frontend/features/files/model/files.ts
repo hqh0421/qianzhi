@@ -47,14 +47,26 @@ export function isFolder(item: FileItem) {
   return !item.mime_type || item.mime_type === 'folder'
 }
 
+/** Office 二进制文档 mime（Word/PPT/Excel，新旧格式），永不视为可编辑文本或数据。 */
+function isOfficeMime(mime: string): boolean {
+  return [
+    'wordprocessingml', 'presentationml', 'spreadsheetml', 'officedocument',
+    'msword', 'ms-powerpoint', 'ms-excel', 'vnd.oasis.opendocument',
+  ].some((token) => mime.includes(token))
+}
+
+const OFFICE_EXTENSIONS = ['doc', 'docx', 'ppt', 'pptx', 'odp', 'ods', 'odt']
+
 export function getFileKind(item: FileItem): FileKind {
   if (isFolder(item)) return 'folder'
-  const mimeType = item.mime_type || ''
+  const mimeType = (item.mime_type || '').toLowerCase()
   const ext = getFileExtension(item.name)
   if (mimeType.startsWith('image/')) return 'image'
+  // Office 文档必须先于 data 判定：openxml mime 含子串 'xml'，否则会被误归为数据
+  if (isOfficeMime(mimeType) || OFFICE_EXTENSIONS.includes(ext)) return 'document'
   if (['js', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'html', 'css', 'sql', 'sh'].includes(ext)) return 'code'
   if (mimeType.includes('json') || mimeType.includes('xml') || mimeType.includes('csv') || ['json', 'yaml', 'yml', 'xml', 'csv', 'xlsx'].includes(ext)) return 'data'
-  if (mimeType.startsWith('text/') || mimeType.includes('markdown') || mimeType === 'application/pdf' || ['txt', 'md', 'pdf', 'doc', 'docx'].includes(ext)) return 'document'
+  if (mimeType.startsWith('text/') || mimeType.includes('markdown') || mimeType === 'application/pdf' || ['txt', 'md', 'pdf'].includes(ext)) return 'document'
   return 'file'
 }
 
@@ -73,10 +85,24 @@ export function getTypeInfo(item: FileItem): { label: string; color: string } {
 
 export function isEditable(item: FileItem): boolean {
   if (isFolder(item)) return false
-  const mimeType = item.mime_type || ''
+  const mimeType = (item.mime_type || '').toLowerCase()
   const ext = getFileExtension(item.name)
+  // Office 二进制一票否决：openxml 的 'xml' 子串会让下方判断误判可编辑，
+  // 点编辑后 content 端点按 utf-8 解码必然失败
+  if (isOfficeMime(mimeType) || OFFICE_EXTENSIONS.includes(ext)) return false
   if (mimeType.startsWith('text/') || ['json', 'xml', 'csv', 'markdown', 'javascript', 'typescript', 'python', 'yaml'].some((type) => mimeType.includes(type))) return true
   return ['txt', 'md', 'json', 'yaml', 'yml', 'xml', 'csv', 'js', 'ts', 'tsx', 'jsx', 'py', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'html', 'css', 'sql', 'sh', 'env', 'toml', 'ini', 'cfg'].includes(ext)
+}
+
+/** 可在弹窗内直接内嵌预览的文件：文本 / 图片 / PDF。
+ * Office 二进制不在内嵌范围（走下载引导；PPT 生成物另有 skill 自带预览）。 */
+export function isPreviewableFile(item: FileItem): boolean {
+  if (isFolder(item)) return false
+  const mimeType = (item.mime_type || '').toLowerCase()
+  const ext = getFileExtension(item.name)
+  if (mimeType.startsWith('text/') || mimeType.startsWith('image/') || mimeType.includes('pdf')) return true
+  if (OFFICE_EXTENSIONS.includes(ext)) return false
+  return ['md', 'txt', 'csv', 'json', 'yaml', 'yml', 'html', 'pdf'].includes(ext)
 }
 
 type FileDisplayOptions = {

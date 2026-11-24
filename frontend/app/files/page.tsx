@@ -1,5 +1,7 @@
 'use client'
 
+import { useState } from 'react'
+import { FilePreviewDialog } from '@/features/files/components/file-preview-dialog'
 import { FilesCreateDialog } from '@/features/files/components/files-create-dialog'
 import { FilesDeleteDialog } from '@/features/files/components/files-delete-dialog'
 import { FilesEditorDialog } from '@/features/files/components/files-editor-dialog'
@@ -7,9 +9,11 @@ import { FilesList } from '@/features/files/components/files-list'
 import { FilesOptions } from '@/features/files/components/files-options'
 import { FilesPageHeader } from '@/features/files/components/files-page-header'
 import { useFilesController } from '@/features/files/hooks/use-files-controller'
+import type { FileItem } from '@/features/files/model/files'
 import './page.css'
 
 export default function FilesPage() {
+  const [previewTarget, setPreviewTarget] = useState<FileItem | null>(null)
   const {
     createKind, createName, createScope, creating,
     currentFolderId, currentFolderName, deleteTarget, displayItems,
@@ -61,6 +65,7 @@ export default function FilesPage() {
             onNewFolder={() => void handleNewFolder()}
             onOpenEditor={(item) => void handleOpenEditor(item)}
             onOpenFolder={handleFolderClick}
+            onPreview={setPreviewTarget}
             onUpload={() => fileInputRef.current?.click()}
             search={search}
             typeFilter={typeFilter}
@@ -92,6 +97,7 @@ export default function FilesPage() {
         onDelete={(target) => void handleDelete(target)}
         target={deleteTarget}
       />
+      <FilePreviewDialog onClose={() => setPreviewTarget(null)} target={previewTarget} />
     </div>
   )
 }

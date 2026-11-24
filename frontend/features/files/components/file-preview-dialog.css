@@ -1,0 +1,204 @@
+/* 文件库通用内嵌预览弹窗 */
+.filePreviewOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  background: rgba(15, 23, 42, 0.48);
+}
+
+.filePreviewDialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1500px, 96vw);
+  height: 100%;
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.28);
+}
+
+.filePreviewHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+  border-bottom: 1px solid #e5e7eb;
+  background: #f8fafc;
+}
+
+.filePreviewTitle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: #111827;
+  font-size: 13.5px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.filePreviewTitle svg { flex-shrink: 0; color: #4f46e5; }
+
+.filePreviewActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.filePreviewActions a,
+.filePreviewClose {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.filePreviewActions a:hover,
+.filePreviewClose:hover { background: #e2e8f0; color: #1e293b; }
+
+.filePreviewBody {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #f1f5f9;
+}
+
+.filePreviewBody iframe,
+.filePreviewBody img {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  object-fit: contain;
+  background: #fff;
+}
+
+.filePreviewLoading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.filePreviewFallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  color: #475569;
+  text-align: center;
+  padding: 24px;
+}
+
+.filePreviewFallback svg { color: #94a3b8; }
+.filePreviewFallback strong { font-size: 14.5px; color: #1e293b; }
+.filePreviewFallback span { font-size: 12.5px; color: #64748b; }
+
+.filePreviewFallback a {
+  margin-top: 6px;
+  padding: 7px 16px;
+  border-radius: 8px;
+  background: #4f46e5;
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.filePreviewFallback a:hover { background: #4338ca; }
+
+/* Markdown 预览排版 */
+.filePreviewMarkdown {
+  width: 100%;
+  height: 100%;
+  overflow-y: auto;
+  background: #fff;
+  padding: 32px 40px;
+  box-sizing: border-box;
+}
+
+.filePreviewMarkdown h1,
+.filePreviewMarkdown h2,
+.filePreviewMarkdown h3 {
+  color: #1e293b;
+  margin: 24px 0 12px;
+  line-height: 1.4;
+}
+
+.filePreviewMarkdown h1 { font-size: 26px; }
+.filePreviewMarkdown h2 { font-size: 20px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px; }
+.filePreviewMarkdown h3 { font-size: 16px; }
+
+.filePreviewMarkdown p {
+  color: #334155;
+  font-size: 14.5px;
+  line-height: 1.8;
+  margin: 10px 0;
+}
+
+.filePreviewMarkdown ul,
+.filePreviewMarkdown ol {
+  color: #334155;
+  font-size: 14.5px;
+  line-height: 1.8;
+  padding-left: 24px;
+  margin: 10px 0;
+}
+
+.filePreviewMarkdown code {
+  background: #f1f5f9;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.filePreviewMarkdown pre {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 14px;
+  overflow-x: auto;
+}
+
+.filePreviewMarkdown blockquote {
+  border-left: 3px solid #94a3b8;
+  margin: 12px 0;
+  padding: 4px 16px;
+  color: #475569;
+  background: #f8fafc;
+}
+
+.filePreviewMarkdown table {
+  border-collapse: collapse;
+  margin: 14px 0;
+  width: 100%;
+}
+
+.filePreviewMarkdown th,
+.filePreviewMarkdown td {
+  border: 1px solid #e2e8f0;
+  padding: 8px 12px;
+  text-align: left;
+  font-size: 13.5px;
+}
+
+.filePreviewMarkdown th { background: #f8fafc; font-weight: 650; }

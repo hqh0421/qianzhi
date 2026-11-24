@@ -17,6 +17,7 @@ from app.api.v1.identity import (
     require_workspace_capability,
 )
 from app.db.session_factory import session_factory
+from app.libs.background_tasks import spawn_background_task
 from app.libs.logging import get_logger
 from app.models.knowledge import KnowledgeBase, KnowledgeDocument
 from app.schemas.knowledge import (
@@ -1098,8 +1099,8 @@ async def reindex_all_documents(
         result = {"ok": len(errors) == 0, "reindexed": reindexed, "total": total, "errors": errors}
         logger.info("Reindex all done: %s", result)
 
-    # 在后台执行，立即返回
-    asyncio.create_task(_do_reindex())
+    # 在后台执行，立即返回（持强引用，防 GC 静默回收）
+    spawn_background_task(_do_reindex(), name="kb-reindex")
     await _append_resource_audit(
         context,
         action="knowledge_base.reindex_requested",

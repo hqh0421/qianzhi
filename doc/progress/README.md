@@ -12,6 +12,8 @@
 | :--- | :--- | :--- |
 | [项目进度总览](PROJECT_STATUS.md) | V1 已封板，V2 待推进 | 唯一跨模块状态、V1 验收证据和 V2 承接范围 |
 | [Agent 运行时收敛（只留 Native）](AGENT_RUNTIME_CONVERGENCE_TODO.md) | 待执行 | 对话链路收敛 native-only、Native 补委派 max_steps、Legacy 退场分步清单 |
+| [edu_v1 可回流能力清单](EDU_V1_BACKFLOW_CANDIDATES.md) | 待评估 | 只读梳理 421 提交差异，按 P0 通用底座/P1 重配套/P2 edu 专属分档 |
+| [edu_v1 回流排期与验收](EDU_V1_BACKFLOW_SCHEDULE.md) | 待拍板 | 真实 diff 核实后的批次排期、直接迁移/改逻辑判定与逐项验收标准 |
 | [Agent 对齐 LangChain 系列](AGENT_UPSTREAM_ALIGNMENT_PROGRESS.md) | 进行中 | 24 项能力矩阵、实施程度、真实稳定性门槛与逐批闭环 |
 | [用户管理](USER_MANAGEMENT_PROGRESS.md) | 继续推进 | ToB 权限、安全运营、对象存储授权和用量治理 |
 | [工作流生产化](WORKFLOW_PRODUCTION_PROGRESS.md) | 继续推进 | 持久调度、跨实例恢复、事务、幂等、版本和生产验证 |

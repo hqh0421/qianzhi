@@ -12,3 +12,9 @@ skills:
     path: rpa-browser
     version: 0.1.0
     enabledByDefault: true
+  # 通用 PPT 生成 skill（MIT 上游 ppt-master v6.8.0，vendored 裁剪见 VENDOR_README.md）。
+  # 默认不启用——按工作区 opt-in，智能体加载 SKILL.md 后调用包内脚本生成可编辑 PPTX。
+  - key: ppt-master
+    path: ppt-master
+    version: 6.8.0
+    enabledByDefault: false

@@ -1,5 +1,6 @@
 import {
   Download,
+  Eye,
   File,
   FileCode,
   FileText,
@@ -29,6 +30,7 @@ type Props = {
   onNewFolder: () => void
   onOpenEditor: (item: FileItem) => void
   onOpenFolder: (item: FileItem) => void
+  onPreview?: (item: FileItem) => void
   onUpload: () => void
   search: string
   typeFilter: string
@@ -50,6 +52,7 @@ export function FilesList({
   onNewFolder,
   onOpenEditor,
   onOpenFolder,
+  onPreview,
   onUpload,
   search,
   typeFilter,
@@ -102,6 +105,11 @@ export function FilesList({
                 {getFileIcon(item)}
               </div>
               <div className="filesCardActions" onClick={(event) => event.stopPropagation()}>
+                {!folder && onPreview ? (
+                  <button className="filesActionBtn" onClick={() => onPreview(item)} title="预览" type="button">
+                    <Eye size={14} />
+                  </button>
+                ) : null}
                 {!folder && (
                   <a className="filesActionBtn" href={filePaths.download(item.id)} title="下载">
                     <Download size={14} />

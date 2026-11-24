@@ -28,6 +28,7 @@ export const filePaths = {
   file: (fileId: string) => `/api/v1/files/workspace/${fileId}`,
   impact: (fileId: string) => `/api/v1/files/workspace/${fileId}/impact`,
   content: (fileId: string) => `/api/v1/files/workspace/${fileId}/content`,
+  preview: (fileId: string) => `/api/v1/files/workspace/${fileId}/preview`,
   download: (fileId: string) => `/api/v1/files/workspace/${fileId}/download`,
 }
 
