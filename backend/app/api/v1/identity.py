@@ -19,6 +19,21 @@ from app.services import identity_service
 
 router = APIRouter()
 _workspace_id: ContextVar[str] = ContextVar("workspace_id", default="default")
+
+
+class ActorContext:
+    """当前请求的调用者快照，供知序 principal/审计头使用（弱身份，不做认证）。"""
+
+    def __init__(self, user_id: str | None = None, role: str = "owner"):
+        self.user_id = user_id
+        self.role = role
+
+
+_actor_context: ContextVar[ActorContext | None] = ContextVar("actor_context", default=None)
+
+
+def current_actor_context() -> ActorContext | None:
+    return _actor_context.get()
 ACCESS_COOKIE = "qianzhi_access_token"
 REFRESH_COOKIE = "qianzhi_refresh_token"
 WORKSPACE_COOKIE = "qianzhi_workspace_id"
@@ -162,6 +177,7 @@ async def current_workspace_context(
     """
     if not settings.auth_enabled:
         _workspace_id.set("default")
+        _actor_context.set(ActorContext(None, "owner"))
         return WorkspaceContext("default", None)
     user = await identity_service.current_user_from_token(session, _access_token(authorization, access_cookie))
     workspace_id = (x_workspace_id or workspace_cookie or "").strip()
@@ -169,6 +185,7 @@ async def current_workspace_context(
         raise HTTPException(status_code=400, detail="缺少 X-Workspace-ID")
     member = await identity_service.require_member(session, user.id, workspace_id)
     _workspace_id.set(workspace_id)
+    _actor_context.set(ActorContext(user.id, member.role))
     return WorkspaceContext(workspace_id, user, member.role)
 
 

@@ -164,6 +164,18 @@ class Settings(BaseSettings):
     # MinerU 在线 PDF 解析器
     mineru_api_key: str = ""
 
+    # 知序可信知识记忆层（替换内置 RAG 的检索腿）。
+    # 默认关闭：存量租户行为零变化；开启前必须先把该 workspace 的文档灌进知序对应租户，
+    # 且严格按「先全量传 principal.labels → 再打 meta.acl」灰度，反序会让受限文档谁都看不到。
+    zhixu_enabled: bool = False
+    zhixu_core_url: str = ""
+    zhixu_api_key: str = ""
+    # 多租户 Key 映射：tenantId:key,...；tenantId 只用于选 Key，绝不进请求体（否则 403）。
+    zhixu_tenant_key_map: str = ""
+    zhixu_query_path: str = "/v1/knowledge/query"
+    zhixu_top_k: int = 20
+    zhixu_timeout_seconds: float = 15.0
+
     # 明鉴评测平台（MingJian / Opik 2.2.42）。RSI 期一用它固化任务集、下发评测任务；
     # 关闭时 RSI 走离线自测，实验照常执行，只是不归档到明鉴（fail-open）。
     mingjian_eval_enabled: bool = False

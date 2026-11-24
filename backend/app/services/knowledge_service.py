@@ -931,6 +931,14 @@ class KnowledgeService:
 
         _, _, _, _, retrieval_svc = await self._build_rag_components(kb)
 
+        # 知序替换点：开关开启时只换检索腿，摄入/图谱增强/响应封装沿用原链路。
+        # 知序不可用时显式失败，不静默退回本地 RAG——否则会拿到两套口径的证据。
+        retrieval_backend = retrieval_svc
+        if settings.zhixu_enabled:
+            from app.core.rag.retrieval.zhixu_adapter import ZhiXuRetrievalAdapter
+
+            retrieval_backend = ZhiXuRetrievalAdapter(workspace_id=workspace_id, kb_id=kb_id)
+
         # 构建重排配置
         from app.core.rag.entities.retrieval_config import (
             MetadataCondition,
@@ -994,7 +1002,7 @@ class KnowledgeService:
             metadata_filter=metadata_filter,
         )
 
-        documents = await retrieval_svc.retrieve(req.query, config)
+        documents = await retrieval_backend.retrieve(req.query, config)
 
         # 批量查询文档名称（避免 N+1 查询）
         document_ids = set()
