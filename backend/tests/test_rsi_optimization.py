@@ -186,4 +186,4 @@ def test_migration_chain_has_single_head():
     ]
     assert len(revisions) == len(set(revisions)), "revision id 重复"
     heads = set(revisions) - set(down_revisions)
-    assert heads == {"20261112_0068"}
+    assert heads == {"20261125_0069"}
