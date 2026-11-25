@@ -13,6 +13,7 @@ from app.core.file_system.service import FileService
 from app.libs.logging import get_logger
 from app.models.workspace_skill import WorkspaceSkill
 from app.repositories.workspace_skill_repository import WorkspaceSkillRepository
+from app.services.skill_run_errors import SkillRunError
 from app.services.workspace_skill_import_service import (
     ImportedSkillPackage,
     WorkspaceSkillImportService,
@@ -525,7 +526,16 @@ class WorkspaceSkillService:
                     errors=["install_generated_skill requires the verified built-in skill-creator"],
                 )
 
-            result = await WorkspaceSkillRunnerService(session=session).run(skill, payload.get("params") or {})
+            # 10 P0-2：失败出口带稳定原因码（data.errorCode 与 W1 工具契约同构）
+            try:
+                result = await WorkspaceSkillRunnerService(session=session).run(skill, payload.get("params") or {})
+            except SkillRunError as exc:
+                return AgentToolExecutionResult(
+                    ok=False,
+                    summary=exc.summary,
+                    data={"skillId": skill.id, "skillName": skill.name, **exc.data()},
+                    errors=[exc.code],
+                )
             succeeded = result.get("status") == "succeeded"
             if succeeded and install_generated_skill:
                 zip_artifacts = [

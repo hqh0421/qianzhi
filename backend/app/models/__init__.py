@@ -47,6 +47,7 @@ from app.models.workspace_agent import WorkspaceAgent, WorkspaceAgentBinding, Wo
 from app.models.workspace_file import WorkspaceFile
 from app.models.workspace_mcp import WorkspaceMcpServer, WorkspaceMcpTool
 from app.models.workspace_skill import WorkspaceSkill
+from app.models.workspace_skill_run import WorkspaceSkillRun
 
 __all__ = [
     "HarnessCandidateBinding",
@@ -99,6 +100,7 @@ __all__ = [
     "WorkspaceMcpServer",
     "WorkspaceMcpTool",
     "WorkspaceSkill",
+    "WorkspaceSkillRun",
     "WorkspaceAgent",
     "WorkspaceAgentRevision",
     "WorkspaceAgentBinding",

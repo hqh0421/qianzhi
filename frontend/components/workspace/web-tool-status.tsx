@@ -54,6 +54,31 @@ const FETCH_ERROR_LABELS: Record<string, string> = {
   content_extraction_failed: '未能获取有效正文：静态抓取与动态降级链均未通过质量门槛',
 }
 
+const SKILL_ERROR_LABELS: Record<string, string> = {
+  skill_runner_disabled: 'Skill Runner 未启用',
+  skill_trust_not_verified: '该 Skill 未经验证，不能执行',
+  skill_execution_not_declared: 'Skill 没有可执行的 execution 声明',
+  skill_package_not_stored: 'Skill 尚未存储完整执行包',
+  skill_package_too_large: 'Skill 包超过执行大小限制',
+  skill_package_hash_mismatch: 'Skill 包哈希校验失败',
+  skill_params_too_large: 'Skill 执行参数超过大小限制',
+  skill_runner_unreachable: '无法连接 Skill Runner',
+  skill_runner_timeout: 'Skill Runner 响应超时',
+  skill_runner_http_error: 'Skill Runner 请求失败',
+  skill_runner_invalid_response: 'Skill Runner 返回了无效响应',
+  skill_runner_run_id_mismatch: 'Skill Runner 返回的 runId 不匹配',
+  skill_runner_unknown_status: 'Skill Runner 返回了未知状态',
+  skill_execution_failed: 'Skill 脚本执行失败',
+  skill_artifact_limit_exceeded: 'Skill Runner 返回的产物数量超过限制',
+  skill_artifact_invalid: 'Skill Runner 产物格式错误',
+  skill_artifact_path_unsafe: 'Skill Runner 返回了不安全的产物路径',
+  skill_artifact_checksum_mismatch: '产物完整性校验失败',
+  skill_artifact_too_large: '产物超过大小限制',
+  skill_artifact_persist_failed: '产物持久化失败（已回滚已注册文件）',
+  skill_artifact_registry_unavailable: '产物持久化需要数据库会话',
+  skill_run_unexpected_error: 'Skill 执行失败',
+}
+
 const OUTCOME_NEXT_STEP: Record<string, string> = {
   retry_later: '站点侧临时问题，建议稍后重试该来源',
   source_skipped: '该来源本次不可用，建议换其他来源或调整链接',
@@ -164,7 +189,7 @@ function stageLabel(stage: string) {
 }
 
 function errorCodeLabel(code: string) {
-  return FETCH_ERROR_LABELS[code] || code
+  return FETCH_ERROR_LABELS[code] || SKILL_ERROR_LABELS[code] || code
 }
 
 function nextStepLabel(outcome: string) {

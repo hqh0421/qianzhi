@@ -13,6 +13,7 @@ from app.api.v1.identity import (
 from app.config import settings
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
+from app.repositories.workspace_skill_repository import WorkspaceSkillRepository
 from app.schemas.agent_registry import (
     BuiltinSubAgentSchema,
     DeleteResponse,
@@ -45,6 +46,7 @@ from app.services.workspace_agent_catalog_service import WorkspaceAgentCatalogSe
 from app.services.workspace_agent_run_service import WorkspaceAgentRunService
 from app.services.workspace_mcp_service import WorkspaceMcpService
 from app.services.workspace_skill_import_service import WorkspaceSkillImportService
+from app.services.workspace_skill_run_service import WorkspaceSkillRunService, serialize_skill_run
 from app.services.workspace_skill_runner_service import get_skill_execution_config
 from app.services.workspace_skill_service import WorkspaceSkillService
 
@@ -283,6 +285,36 @@ async def list_workspace_skills(context: WorkspaceContext = Depends(current_work
         return items
     except Exception:
         await session.rollback()
+        raise
+    finally:
+        await session.close()
+
+
+@router.get("/skills/{skill_id}/runs")
+async def list_workspace_skill_runs(
+    skill_id: str,
+    limit: int = Query(default=20, ge=1, le=100),
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    """查询某 Skill 最近 N 次执行的完整生命周期（10 P0-2/S1：失败可定位）。"""
+    session = session_factory.create_session()
+    try:
+        skill = await WorkspaceSkillRepository(session).get(context.workspace_id, skill_id)
+        if skill is None:
+            raise HTTPException(status_code=404, detail="Skill 不存在或不属于当前工作区")
+        runs = await WorkspaceSkillRunService(session).list_runs(
+            workspace_id=context.workspace_id,
+            skill_id=skill_id,
+            limit=limit,
+        )
+        await session.commit()
+        return [serialize_skill_run(row) for row in runs]
+    except HTTPException:
+        await session.rollback()
+        raise
+    except Exception:
+        await session.rollback()
+        logger.exception("List workspace skill runs failed")
         raise
     finally:
         await session.close()

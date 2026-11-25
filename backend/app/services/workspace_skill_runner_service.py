@@ -15,11 +15,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.file_system.service import FileService
 from app.models.workspace_skill import WorkspaceSkill
+from app.services.skill_run_errors import (
+    SkillRunError,
+    classify_request_error,
+    classify_runner_outcome,
+)
+from app.services.workspace_skill_run_service import WorkspaceSkillRunService
 from app.services.workspace_skill_storage_service import WorkspaceSkillStorageService
 
-
-class SkillRunnerError(RuntimeError):
-    pass
+# 兼容旧名：现统一抛 SkillRunError（携带稳定原因码），isinstance/导入均不受影响
+SkillRunnerError = SkillRunError
 
 
 def get_skill_execution_config(skill: WorkspaceSkill) -> dict[str, Any] | None:
@@ -51,37 +56,64 @@ class WorkspaceSkillRunnerService:
         package_storage: WorkspaceSkillStorageService | None = None,
         file_service: FileService | None = None,
         client: httpx.AsyncClient | None = None,
+        run_service: WorkspaceSkillRunService | None = None,
     ) -> None:
         self._package_storage = package_storage or WorkspaceSkillStorageService()
         self._file_service = file_service or (FileService(session) if session is not None else None)
         self._client = client
+        self._run_service = run_service or (WorkspaceSkillRunService(session) if session is not None else None)
 
     async def run(self, skill: WorkspaceSkill, parameters: dict[str, Any]) -> dict[str, Any]:
+        # 10 P0-2：每次执行记一行生命周期（含校验拒绝），失败带稳定原因码
+        run_id = uuid4().hex
+        if self._run_service is not None:
+            run_id = await self._run_service.record_started(
+                skill=skill,
+                runner_run_id=run_id,
+                package_sha256=str(skill.content_hash or ""),
+            )
+        try:
+            result = await self._run(skill, parameters, run_id=run_id)
+        except SkillRunError as exc:
+            if self._run_service is not None:
+                await self._run_service.record_failed(run_id, error=exc)
+            raise
+        if self._run_service is not None:
+            await self._run_service.record_succeeded(
+                run_id,
+                duration_ms=result.get("durationMs"),
+                artifact_count=len(result.get("artifacts") or []),
+                stdout_chars=len(str(result.get("stdout") or "")),
+                stderr_chars=len(str(result.get("stderr") or "")),
+            )
+        return result
+
+    async def _run(self, skill: WorkspaceSkill, parameters: dict[str, Any], *, run_id: str) -> dict[str, Any]:
         if not settings.skill_runner_enabled:
-            raise SkillRunnerError("Skill Runner 未启用")
+            raise SkillRunError("skill_runner_disabled")
 
         # 信任门禁：只允许 verified 状态的 Skill 执行
         if skill.trust_status != "verified":
-            raise SkillRunnerError(
-                f"该 Skill 未经验证，不能执行 (当前状态: {skill.trust_status})"
+            raise SkillRunError(
+                "skill_trust_not_verified",
+                detail=f"当前状态: {skill.trust_status}",
             )
 
         execution = get_skill_execution_config(skill)
         if not execution:
-            raise SkillRunnerError("该 Skill 没有可执行的 execution 声明")
+            raise SkillRunError("skill_execution_not_declared")
         if not skill.package_object_key:
-            raise SkillRunnerError("该 Skill 尚未存储完整执行包")
+            raise SkillRunError("skill_package_not_stored")
 
         package = await self._package_storage.download_package(skill)
         if len(package) > settings.skill_runner_max_package_bytes:
-            raise SkillRunnerError("Skill 包超过执行大小限制")
+            raise SkillRunError("skill_package_too_large")
         package_sha256 = hashlib.sha256(package).hexdigest()
         if skill.content_hash and package_sha256 != skill.content_hash:
-            raise SkillRunnerError("Skill 包哈希校验失败")
+            raise SkillRunError("skill_package_hash_mismatch")
 
-        run_id = uuid4().hex
         if len(json.dumps(parameters, ensure_ascii=False).encode("utf-8")) > settings.skill_runner_max_input_bytes:
-            raise SkillRunnerError("Skill 执行参数超过大小限制")
+            raise SkillRunError("skill_params_too_large")
         payload = {
             "runId": run_id,
             "workspaceId": skill.workspace_id,
@@ -95,6 +127,12 @@ class WorkspaceSkillRunnerService:
             "timeoutSeconds": execution["timeoutSeconds"],
         }
         response_payload = await self._call_runner(payload)
+        outcome_error = classify_runner_outcome(
+            str(response_payload.get("status") or ""),
+            response_payload.get("exitCode") if isinstance(response_payload.get("exitCode"), int) else None,
+        )
+        if outcome_error is not None:
+            raise outcome_error
         artifacts = await self._persist_artifacts(
             workspace_id=skill.workspace_id,
             skill_id=skill.id,
@@ -131,17 +169,21 @@ class WorkspaceSkillRunnerService:
             response.raise_for_status()
             loaded = response.json()
             if not isinstance(loaded, dict):
-                raise SkillRunnerError("Skill Runner 返回了无效响应")
+                raise SkillRunError("skill_runner_invalid_response")
             if loaded.get("runId") != payload["runId"]:
-                raise SkillRunnerError("Skill Runner 返回的 runId 不匹配")
+                raise SkillRunError("skill_runner_run_id_mismatch")
             if loaded.get("status") not in {"succeeded", "failed"}:
-                raise SkillRunnerError("Skill Runner 返回了未知状态")
+                raise SkillRunError(
+                    "skill_runner_unknown_status", detail=f"status={loaded.get('status')}"
+                )
             return loaded
         except httpx.HTTPStatusError as exc:
             detail = exc.response.text[:500]
-            raise SkillRunnerError(f"Skill Runner 请求失败: HTTP {exc.response.status_code} {detail}") from exc
+            raise SkillRunError(
+                "skill_runner_http_error", detail=f"HTTP {exc.response.status_code} {detail}"
+            ) from exc
         except httpx.RequestError as exc:
-            raise SkillRunnerError(f"无法连接 Skill Runner: {exc}") from exc
+            raise classify_request_error(exc) from exc
         finally:
             if owns_client:
                 await client.aclose()
@@ -156,17 +198,17 @@ class WorkspaceSkillRunnerService:
         artifacts: object,
     ) -> list[dict[str, Any]]:
         if self._file_service is None:
-            raise SkillRunnerError("Skill 产物持久化需要数据库会话")
+            raise SkillRunError("skill_artifact_registry_unavailable")
         if not isinstance(artifacts, list):
-            raise SkillRunnerError("Skill Runner 产物列表格式错误")
+            raise SkillRunError("skill_artifact_invalid")
         if len(artifacts) > settings.skill_runner_max_output_files:
-            raise SkillRunnerError("Skill Runner 返回的产物数量超过限制")
+            raise SkillRunError("skill_artifact_limit_exceeded")
 
         validated: list[tuple[str, str, bytes, str]] = []
         total_size = 0
         for item in artifacts:
             if not isinstance(item, dict):
-                raise SkillRunnerError("Skill Runner 产物格式错误")
+                raise SkillRunError("skill_artifact_invalid")
             raw_path = str(item.get("path") or "")
             path = PurePosixPath(raw_path)
             if (
@@ -178,19 +220,19 @@ class WorkspaceSkillRunnerService:
                 or path.is_absolute()
                 or any(part in {"", ".", ".."} for part in path.parts)
             ):
-                raise SkillRunnerError("Skill Runner 返回了不安全的产物路径")
+                raise SkillRunError("skill_artifact_path_unsafe", detail=raw_path[:200])
             try:
                 content = base64.b64decode(str(item.get("contentBase64") or ""), validate=True)
             except (binascii.Error, ValueError) as exc:
-                raise SkillRunnerError(f"产物不是有效 Base64: {raw_path}") from exc
+                raise SkillRunError("skill_artifact_invalid", detail=raw_path[:200]) from exc
             if len(content) > settings.skill_runner_max_artifact_bytes:
-                raise SkillRunnerError(f"产物超过单文件限制: {raw_path}")
+                raise SkillRunError("skill_artifact_too_large", detail=raw_path[:200])
             total_size += len(content)
             if total_size > settings.skill_runner_max_total_artifact_bytes:
-                raise SkillRunnerError("产物总大小超过限制")
+                raise SkillRunError("skill_artifact_too_large", detail="总量超限")
             digest = hashlib.sha256(content).hexdigest()
             if digest != str(item.get("sha256") or "") or len(content) != int(item.get("size") or -1):
-                raise SkillRunnerError(f"产物完整性校验失败: {raw_path}")
+                raise SkillRunError("skill_artifact_checksum_mismatch", detail=raw_path[:200])
             mime_type = str(item.get("mimeType") or "").strip()
             validated.append((raw_path, mime_type, content, digest))
 
@@ -231,11 +273,17 @@ class WorkspaceSkillRunnerService:
                         "sha256": digest,
                     }
                 )
-        except Exception:
-            for file_id in registered_file_ids:
-                try:
-                    await self._file_service.permanent_delete_file(file_id, workspace_id)
-                except Exception:
-                    pass
+        except SkillRunError:
+            await self._rollback_artifacts(workspace_id, registered_file_ids)
             raise
+        except Exception as exc:
+            await self._rollback_artifacts(workspace_id, registered_file_ids)
+            raise SkillRunError("skill_artifact_persist_failed", detail=str(exc)[:200]) from exc
         return result
+
+    async def _rollback_artifacts(self, workspace_id: str, registered_file_ids: list[str]) -> None:
+        for file_id in registered_file_ids:
+            try:
+                await self._file_service.permanent_delete_file(file_id, workspace_id)
+            except Exception:
+                pass
