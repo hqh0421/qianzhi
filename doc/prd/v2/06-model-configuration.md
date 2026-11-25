@@ -87,3 +87,11 @@
 - 按场景的模型路由、降级和容灾策略。
 
 技术依据：[../../tech/CONFIGURATION_STRATEGY.md](../../tech/platform/CONFIGURATION_STRATEGY.md)、[../../tech/TECH_STACK_SELECTION.md](../../tech/platform/TECH_STACK_SELECTION.md)。
+
+## 9. V2 增补：模型市场目录同步（v2.4 立项，v2.9.1 交付）
+
+| 需求 | 优先级 | 验收判据 | 状态 |
+| :--- | :--- | :--- | :--- |
+| 06/FR-1 模型市场目录同步 | P2 | models.dev 开源快照定时同步为全局可选清单（三张展示表：providers/models/sync）；同步只写展示表，工作区已保存供应商实例与模型配置永不被写入；双通道（npmmirror SDK 离线快照优先、直连 api.json 备用）；前端添加模型时预设选择器消费清单 | 已实现（2026-11-25 `b5f39304`：迁移 0071 + catalog_sync_loop 常驻每日同步 + 前端预设接入；专属测试 5 项 + 全量 1424 passed；写入面复核只碰 marketplace 三表） |
+
+边界：市场清单只提供"可选模型"的展示与预设，不改变既有模型配置/供应商实例的读写路径；同步失败不影响已有模型功能。
