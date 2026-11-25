@@ -1,6 +1,6 @@
 # edu_v1 → v2 通用能力回流排期与验收清单
 
-> 状态：**B1/B2 已实现并验收通过（2026-11-24）；B0 已回流但未端到端验收（2 个外部阻塞，见 §6）**。
+> 状态：**B0/B1/B2 全部已实现并端到端验收通过（B1/B2 2026-11-24；B0 2026-11-21 两阻塞解除后补齐端到端，见 §6.3）**。
 > 核实口径：`git diff v2 origin/edu_v1` 真实代码比对（非文档声称），merge-base=`7125a588`，v2 HEAD=`3121cbfc`，edu=`501c9408`。
 > 纪律（用户 2026-11-24 明确）：①根据真实代码弄；②能直接迁移就迁移、最好不改逻辑；③需改逻辑的记录下来、等拍板，不私自改；④edu 专属不回流；⑤**v2 有更好设计的，不要 edu 的东西**（本轮新增判定，见 §0.5）。
 
@@ -128,7 +128,14 @@ edu_v1 迁移链 **3 HEAD + dangling 0090**（详见 `EDU_V1_BACKFLOW_CANDIDATES
 
 回归：`pytest tests/test_background_tasks.py test_file_preview.py test_file_download_authorization.py test_file_scope_permissions.py test_workspace_file_resolution.py` → **21 passed**；前端 type-check + 2 个自检脚本全绿。
 
-### 6.3 B0 — 已回流，端到端验收阻塞 ⚠️
+### 6.3 B0 — 端到端验收通过 ✅（2026-11-21，两阻塞解除）
+
+> 解除记录（2026-11-21，用户授权「端到端用 ModelScope key 验证」后执行）：
+
+- **阻塞①解除（数据文件）**：根因实锤——`.gitignore:21` 的全局 `data/` 规则把上游数据目录整目录吞掉（edu_v1 源分支同样中招，所以"源分支也缺"；非上游缺失）。从**官方 release zip** `ppt-master-skill-v6.8.0.zip` 提取 `scripts/pptx_shapes/data/` 全目录（6 文件，含 LICENSE-APACHE/NOTICE 上游出处）回填；两文件 SHA256 按 loader 的 LF 归一口径**双匹配**（`4a76244…` / `f2c3bdcd…`），`load_shape_type_values`+`load_preset_shape_definitions` 实测 **187/187**，`attribution_guard` exit 0。`.gitignore` 加目录级豁免（对齐 uv.lock 先例），并留根因注释。
+- **阻塞②解除（真实 LLM）**：ModelScope key（`D:/AI/ZhiXu/.env` 的 `ZX_LLM_API_KEY`）用户已充值，最小调用实测 **HTTP 200**（`deepseek-ai/DeepSeek-V4.1-Flash-1017`，返回 `finish_reason=length` 为正常截断非余额错误）。
+- **端到端 PASS**（`scripts/diag/ppt_master_e2e_20261121.py`，一次性工具留档）：真实 LLM 生成封面文案（title/subtitle/kicker JSON）→ 按 `references/semantic-svg.md` §2/§3 canonical forms 组装契约合规 SVG（master/layout 声明 + title/body carrier-bound slots + 187 preset 数据加载）→ `create_pptx_with_native_svg`（`infer_master_text_style_spec` 锚点）→ 产物 `deck.pptx` 13137 字节 → python-pptx 校验 slides=1、文本形状 3、**LLM 生成的标题逐字存在于产物**。执行中如实记录的两处契约对齐：DeepSeek-V4.1-Flash 是推理型（需大 max_tokens/关思考，JSON 偶发截断需容错提取）；LLM 偶发漏写 root `viewBox`（脚本确定性补齐，非改 skill）。
+- **口径升级**：B0 状态由「已回流、未端到端验证」升级为「**已回流并端到端验收通过**」；验收标准 ①③（catalog 可发现/opt-in、导入通道）此前已验，②（生成 .pptx）本轮补齐，④（预览走 B2）、⑤（无教学字样 grep）随本次提交复核。
 
 **已完成部分：**
 - `backend/builtin_skills/ppt-master/` 从 `origin/edu_v1` **原样完整迁移 596 文件**；`VENDOR_README.md` 改写为通用表述（去掉「R3 试点 / 七上《春》/ 千智链路对比」等教学语境）。

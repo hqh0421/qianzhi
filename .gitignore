@@ -17,8 +17,10 @@ build/
 # 安全测试材料(含攻击 PoC 与敏感证据), 严禁提交到远程仓库
 /security-tests/
 
-# 数据目录
+# 数据目录（安全测试材料等）；ppt-master skill 的 DrawingML 预设数据是上游
+# release 官方资产必须入库——整目录吞掉曾致 B0 回流导出链断裂（02/B0 根因）
 data/
+!backend/builtin_skills/ppt-master/scripts/pptx_shapes/data/
 
 # IDE 配置
 .idea/
