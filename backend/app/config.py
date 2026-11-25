@@ -34,6 +34,15 @@ class Settings(BaseSettings):
     auth_invitation_days: int = 7
     auth_login_rate_limit_redis_enabled: bool = True
     auth_login_rate_limit_redis_timeout_seconds: float = 0.2
+    # Casdoor 统一登录（P25 试点）：三项齐备才启用；留空 = 行为与接入前完全一致
+    casdoor_origin: str = ""
+    casdoor_client_id: str = ""
+    casdoor_client_secret: str = ""
+    # 统一账号首登无匹配本地用户时是否自动建档（默认关：走绑定确认流程，防账号接管）
+    casdoor_auto_provision: bool = False
+    # 自动建档落到的默认工作区 slug（不存在则给该用户建独立工作区，角色 owner）
+    casdoor_default_workspace_slug: str = "default"
+    casdoor_default_role: str = "member"
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""

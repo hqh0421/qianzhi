@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { CircleAlert, Eye, EyeOff } from 'lucide-react'
 import { apiPost } from '@/lib/api'
+import { casdoorConfigured, startCasdoorRedirect } from '@/lib/casdoor'
 import {
   AuthReply,
   getCurrentUser,
@@ -29,6 +30,12 @@ export default function LoginPage() {
   const [motionReady, setMotionReady] = useState(false)
   const [error, setError] = useState('')
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  // 统一登录按钮显隐（P25 试点）：前端配置 + 后端 /auth/oidc/callback 可用性由后端配置决定
+  const [oidcReady, setOidcReady] = useState(false)
+
+  useEffect(() => {
+    if (casdoorConfigured()) setOidcReady(true)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -100,6 +107,13 @@ export default function LoginPage() {
     setRegistering(value => !value)
   }
 
+  /** 统一账号登录：生成 PKCE 跳 Casdoor；回调落在 /login/callback */
+  async function startOidc() {
+    setError('')
+    const ok = await startCasdoorRedirect()
+    if (!ok) setError('统一登录未配置，请使用密码登录')
+  }
+
   return (
     <main className="authPage">
       <section className="authShowcase" aria-label="千智启源智能工作台预览">
@@ -147,6 +161,11 @@ export default function LoginPage() {
           </div>
           {error && <div className="authError" role="alert" aria-live="polite">{error}</div>}
           <button data-testid="auth-submit" className="authSubmit" type="submit" disabled={disabled}>{checkingSession ? '正在检查登录状态' : submitting ? (registering ? '正在创建工作区…' : '正在登录…') : registering ? '创建工作台' : '登录工作台'}</button>
+          {!registering && oidcReady && (
+            <button data-testid="auth-oidc" className="authSubmit" type="button" style={{ marginTop: 8, background: 'transparent', color: 'inherit', border: '1px solid rgba(0,0,0,0.15)' }} disabled={disabled} onClick={startOidc}>
+              使用统一账号登录
+            </button>
+          )}
           {registering ? (
             <p className="authSwitch">已经有账号？ <button data-testid="auth-toggle-register" type="button" disabled={disabled} onClick={switchAuthMode}>去登录</button></p>
           ) : (

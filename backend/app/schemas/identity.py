@@ -61,6 +61,20 @@ class RefreshTokenRequest(BaseModel):
     refresh_token: str = Field(min_length=20, max_length=512)
 
 
+class OidcCallbackRequest(BaseModel):
+    """统一登录回调（P25 试点）：授权码 + 前端生成的 PKCE verifier。"""
+    code: str = Field(min_length=1, max_length=512)
+    code_verifier: str = Field(min_length=43, max_length=256)
+    redirect_uri: str | None = Field(default=None, max_length=256)
+
+
+class OidcBindRequest(BaseModel):
+    """绑定确认：本地账号密码校验通过后才落 casdoor_sub（防账号接管）。"""
+    ticket: str = Field(min_length=6, max_length=128)
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=1, max_length=256)
+
+
 class ForgotPasswordRequest(BaseModel):
     email: str = Field(min_length=3, max_length=255)
 

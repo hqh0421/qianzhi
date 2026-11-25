@@ -512,6 +512,81 @@ async def authenticate(session: AsyncSession, email: str, password: str, *, ip_a
     return user
 
 
+# ---------------- Casdoor 统一登录（P25 试点） ----------------
+
+async def find_casdoor_user(session: AsyncSession, sub: str) -> User | None:
+    """① casdoor_sub 精确匹配（已绑定的老用户直接登录）。"""
+    return await session.scalar(select(User).where(User.casdoor_sub == sub))
+
+
+async def provision_casdoor_user(session: AsyncSession, profile: dict[str, str]) -> tuple[str, User | None]:
+    """② 首登无匹配：casdoor_auto_provision 开则 JIT 建档，关（或邮箱撞车）则走绑定票据。
+
+    返回 (action, user)：action ∈ created / needs-binding / disabled。
+    安全红线：禁止按 email 自动关联既有账号（防 Casdoor 同邮箱注册接管），见统一登录改造方案 §3。
+    """
+    username = profile["username"] or profile["sub"][:12]
+    email = profile["email"].lower().strip() or f"{username}@casdoor.local"
+    existing = await session.scalar(select(User).where(User.email == email))
+    if existing is not None:
+        # 同邮箱本地账号已存在：绝不自动关联，走绑定确认
+        return ("needs-binding", None)
+    user = User(
+        email=email,
+        name=profile["name"] or username,
+        # 不可登录的随机密码：统一账号用户如需密码登录，走管理员重置/找回流程
+        password_hash=_password_hash(secrets.token_urlsafe(32)),
+        casdoor_sub=profile["sub"],
+    )
+    session.add(user)
+    await session.flush()  # 先落 user 拿到 id（Python 端 uuid default 在 flush 时生成），再建 membership
+    workspace = await session.scalar(select(Workspace).where(Workspace.slug == settings.casdoor_default_workspace_slug))
+    if workspace is not None:
+        role = settings.casdoor_default_role if settings.casdoor_default_role in {r.value for r in WorkspaceRole} else WorkspaceRole.MEMBER.value
+        session.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=role))
+        workspace_id: str | None = workspace.id
+    else:
+        # 默认工作区不存在：给该用户建独立工作区（owner），隔离最干净
+        workspace = Workspace(name=f"{user.name}的工作区", slug=await unique_slug(session, user.name or "casdoor"))
+        session.add(workspace)
+        await session.flush()
+        session.add(WorkspaceMember(workspace_id=workspace.id, user_id=user.id, role=WorkspaceRole.OWNER.value))
+        workspace_id = workspace.id
+    await session.flush()
+    await append_audit_log(
+        session,
+        workspace_id=workspace_id,
+        actor_id=user.id,
+        action="auth.casdoor_provisioned",
+        resource_type="user",
+        resource_id=user.id,
+        metadata={"casdoor_sub": profile["sub"]},
+    )
+    return ("created", user)
+
+
+async def bind_casdoor_user(session: AsyncSession, profile: dict[str, str], email: str, password: str) -> User:
+    """③ 绑定确认：本地账号密码校验通过后才落 casdoor_sub（防接管的关键步骤）。"""
+    user = await session.scalar(select(User).where(User.email == email.lower().strip()))
+    if not user or not user.is_active or not verify_password(password, user.password_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="邮箱或密码错误", headers={"WWW-Authenticate": "Bearer"})
+    claimed = await session.scalar(select(User).where(User.casdoor_sub == profile["sub"], User.id != user.id))
+    if claimed is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="该统一账号已绑定其他本地账号，请联系管理员")
+    user.casdoor_sub = profile["sub"]
+    await append_audit_log(
+        session,
+        workspace_id=None,
+        actor_id=user.id,
+        action="auth.casdoor_bound",
+        resource_type="user",
+        resource_id=user.id,
+        metadata={"casdoor_sub": profile["sub"]},
+    )
+    await session.flush()
+    return user
+
+
 async def current_user_from_token(session: AsyncSession, token: str) -> User:
     row = await session.scalar(select(AuthSession).where(AuthSession.token_hash == hashlib.sha256(token.encode()).hexdigest(), AuthSession.revoked_at.is_(None), AuthSession.expires_at > datetime.now(UTC)))
     user = await session.get(User, row.user_id) if row else None

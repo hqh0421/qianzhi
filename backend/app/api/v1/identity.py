@@ -14,8 +14,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.db.session_factory import session_factory
 from app.models.identity import AuditLog, AuthSession, User, Workspace, WorkspaceInvitation, WorkspaceMember
-from app.schemas.identity import AcceptInvitationRequest, AddWorkspaceMemberRequest, AuditLogResponse, AuthResponse, ChangePasswordRequest, CreateInvitationRequest, CreateWorkspaceRequest, ForgotPasswordRequest, LoginRequest, RefreshTokenRequest, RegisterRequest, ResetPasswordRequest, UpdateProfileRequest, UpdateWorkspaceMemberRequest, UserResponse, WorkspaceCapabilitiesResponse, WorkspaceResponse
+from app.schemas.identity import AcceptInvitationRequest, AddWorkspaceMemberRequest, AuditLogResponse, AuthResponse, ChangePasswordRequest, CreateInvitationRequest, CreateWorkspaceRequest, ForgotPasswordRequest, LoginRequest, OidcBindRequest, OidcCallbackRequest, RefreshTokenRequest, RegisterRequest, ResetPasswordRequest, UpdateProfileRequest, UpdateWorkspaceMemberRequest, UserResponse, WorkspaceCapabilitiesResponse, WorkspaceResponse
+from app.services import casdoor_oidc_service as casdoor_oidc
 from app.services import identity_service
+from app.services.casdoor_oidc_service import CasdoorOidcError
 
 router = APIRouter()
 _workspace_id: ContextVar[str] = ContextVar("workspace_id", default="default")
@@ -296,6 +298,62 @@ async def refresh(
     selected_workspace = workspace_cookie if workspace_cookie in workspace_ids else (user_workspaces[0]["id"] if user_workspaces else None)
     _set_auth_cookies(response, auth, selected_workspace, request)
     return {**auth, "user": identity_service.user_response(user), "workspaces": user_workspaces}
+
+
+# ---------------- Casdoor 统一登录（P25 试点，见 战略决策/统一登录改造方案_2026-11-25.md） ----------------
+
+async def _issue_auth_reply(request: Request, response: Response, session: AsyncSession, user) -> dict:
+    """统一登录成功后的会话签发：与密码登录完全同构（同 cookie、同响应形状）。"""
+    ip_address = request.client.host if request.client else ""
+    user_agent = request.headers.get("user-agent", "")
+    auth = await identity_service.issue_session(session, user, ip_address=ip_address, user_agent=user_agent)
+    await session.commit()
+    user_workspaces = await identity_service.list_workspaces(session, user.id)
+    _set_auth_cookies(response, auth, user_workspaces[0]["id"] if user_workspaces else None, request)
+    return {**auth, "user": identity_service.user_response(user), "workspaces": user_workspaces}
+
+
+@router.post("/oidc/callback")
+async def oidc_callback(
+    body: OidcCallbackRequest,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+):
+    """授权码换本地会话：已绑定/可自动建档 → AuthReply；否则返回一次性绑定票据。"""
+    try:
+        profile = await casdoor_oidc.exchange_and_fetch_profile(body.code, body.code_verifier, body.redirect_uri)
+    except CasdoorOidcError as exc:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+    user = await identity_service.find_casdoor_user(session, profile["sub"])
+    if user is None and settings.casdoor_auto_provision:
+        action, created = await identity_service.provision_casdoor_user(session, profile)
+        if action == "created" and created is not None:
+            user = created
+    if user is None:
+        # 未绑定且未开自动建档（或邮箱撞车）：前端引导密码确认绑定，绝不按 email 自动关联
+        return {"needs_binding": True, "ticket": casdoor_oidc.create_binding_ticket(profile),
+                "display_name": profile["name"] or profile["username"]}
+    if not user.is_active:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号已禁用")
+    return await _issue_auth_reply(request, response, session, user)
+
+
+@router.post("/oidc/bind")
+async def oidc_bind(
+    body: OidcBindRequest,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+):
+    """绑定确认：本地账号密码校验通过后落 casdoor_sub 并签发本地会话。"""
+    if not casdoor_oidc.enabled():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="统一登录未配置")
+    profile = casdoor_oidc.consume_binding_ticket(body.ticket)
+    if not profile:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="绑定票据无效或已过期，请重新发起统一登录")
+    user = await identity_service.bind_casdoor_user(session, profile, body.email, body.password)
+    return await _issue_auth_reply(request, response, session, user)
 
 
 @router.post("/password/forgot", status_code=202)

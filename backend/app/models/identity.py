@@ -23,6 +23,8 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(120))
     avatar: Mapped[str | None] = mapped_column(Text, nullable=True)
     password_hash: Mapped[str] = mapped_column(Text)
+    # Casdoor 统一登录绑定标识（P25：sub=Casdoor 用户 id；None=未绑定，走密码登录）
+    casdoor_sub: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_superuser: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
