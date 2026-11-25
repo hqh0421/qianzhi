@@ -1,2 +1,9 @@
 packages:
   - "frontend"
+
+# 本机 Win11 26300 对 pnpm junction 报 os error 448（不受信任装入点），符号链接布局部分失败；
+# hoisted 布局为 npm 兼容平铺，所有环境可用（Docker/CI 不受影响）
+allowBuilds:
+  unrs-resolver: set this to true or false
+
+nodeLinker: hoisted

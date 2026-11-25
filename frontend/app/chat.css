@@ -4063,6 +4063,84 @@ textarea {
   margin: 6px 0 10px;
 }
 
+/* 联网抓取失败态与升级轨迹（模块 10 W5）：阶段·原因·下一步动作 + escalations 链 */
+.webToolStatus {
+  border: var(--chat-hairline) solid var(--chat-line);
+  border-radius: var(--chat-r-control);
+  color: var(--chat-muted-1);
+  display: grid;
+  font-size: 12px;
+  gap: 3px;
+  margin-top: 4px;
+  padding: 6px 8px;
+}
+
+.webToolStatusLine {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  line-height: 1.5;
+}
+
+.webToolStatusLine.muted {
+  color: var(--chat-muted-3);
+}
+
+.webToolStatusBadge {
+  background: var(--chat-surface);
+  border: var(--chat-hairline) solid var(--chat-danger);
+  border-radius: 999px;
+  color: var(--chat-danger);
+  flex: none;
+  font-size: 11px;
+  line-height: 1;
+  padding: 3px 7px;
+}
+
+.webToolStatusSource {
+  color: var(--chat-muted-3);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.webToolStatusCode {
+  color: var(--chat-muted-3);
+  font-size: 11px;
+}
+
+.webToolStatusChain {
+  display: grid;
+  gap: 2px;
+}
+
+.webToolStatusChainTitle {
+  color: var(--chat-muted-3);
+  font-size: 11px;
+}
+
+.webToolStatusHop {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  line-height: 1.5;
+}
+
+.webToolStatusHop.outcome {
+  color: var(--chat-ok);
+}
+
+.webToolStatusArrow {
+  color: var(--chat-muted-3);
+}
+
+.webToolStatusReason {
+  color: var(--chat-muted-2);
+}
+
 .toolLedgerRow {
   background: var(--chat-surface);
   border: var(--chat-hairline) solid var(--chat-line);

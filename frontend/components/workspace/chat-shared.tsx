@@ -34,6 +34,7 @@ import {
   X,
 } from 'lucide-react'
 import { MarkdownRenderer } from '@/components/ui/markdown'
+import { WebToolStatus } from '@/components/workspace/web-tool-status'
 import type { UploadedFile } from '@/hooks/use-file-upload'
 import type { WorkflowCopilotToolCall, WorkflowDiff } from '@/lib/workflows'
 import type { GenerationActivity, GenerationStep, Message } from '@/stores/conversation'
@@ -548,6 +549,7 @@ function ToolLedgerDetail({
       <div className="toolStepBody">
         <strong>{toolLabel(call.name)}{countSuffix}</strong>
         <ToolStepStatusText text={[toolTarget(call), toolStatus(call)].filter(Boolean).join(' · ')} />
+        <WebToolStatus call={call} />
         {browserSteps.length ? (
           <div className="browserTaskSteps" aria-label="浏览器执行步骤">
             {browserSteps.map((step, stepIndex) => (
