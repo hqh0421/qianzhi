@@ -101,9 +101,10 @@ class _FakeClient:
 class _FakeResponse:
     _HTML = "<html><title>OK</title><body>正文内容</body></html>".encode("utf-8")
 
-    def __init__(self, status_code=200, content=None, headers=None, url="https://example.com/x"):
+    def __init__(self, status_code=200, content=None, headers=None, url="https://example.com/x", encoding="utf-8"):
         self.status_code = status_code
         self.content = content if content is not None else self._HTML
+        self.encoding = encoding
         self.headers = headers or {"content-type": "text/html"}
         self.url = url
         self.is_redirect = False
@@ -193,3 +194,64 @@ def test_fetch_success_path_unchanged():
     assert result.data["title"] == "OK"
     assert result.data["text"].strip()
     assert "quality" in result.data
+
+
+# ── web_api_fetch（dynamic_web）接线：同一码表 ────────────────────────
+
+
+def _run_api_fetch(url="https://api.example.com/data", payload_extra=None, client_kwargs=None):
+    from app.core.agent.tools.dynamic_web import _web_api_fetch
+
+    if client_kwargs is None:
+        client_kwargs = {"response": _FakeResponse(content=b'{"ok": true}')}
+    original = httpx.AsyncClient
+    httpx.AsyncClient = lambda **kwargs: _FakeClient(**client_kwargs)
+    try:
+        import asyncio
+
+        payload = {"url": url}
+        if payload_extra:
+            payload.update(payload_extra)
+        return asyncio.run(_web_api_fetch(payload, None))
+    finally:
+        httpx.AsyncClient = original
+
+
+def test_api_fetch_sensitive_params_blocked():
+    result = _run_api_fetch(payload_extra={"query": {"token": "secret-value"}})
+    assert result.ok is False
+    assert result.data["errorCode"] == "sensitive_params_blocked"
+    assert result.data["stage"] == "validate"
+
+
+def test_api_fetch_invalid_method_body():
+    result = _run_api_fetch(payload_extra={"method": "GET", "json_body": {"a": 1}})
+    assert result.data["errorCode"] == "invalid_method_body"
+
+
+def test_api_fetch_http_403_forbidden():
+    fake = {"response": _FakeResponse(status_code=403, content=b"{}")}
+    result = _run_api_fetch(client_kwargs=fake)
+    assert result.data["errorCode"] == "http_forbidden"
+    assert result.data["stage"] == "status"
+
+
+def test_api_fetch_non_json_response():
+    fake = {"response": _FakeResponse(content=b"<html>not json</html>")}
+    result = _run_api_fetch(client_kwargs=fake)
+    assert result.data["errorCode"] == "non_json_response"
+    assert result.data["stage"] == "decode"
+
+
+def test_api_fetch_connect_timeout_retry_later():
+    fake = {"error": httpx.ConnectTimeout("timed out")}
+    result = _run_api_fetch(client_kwargs=fake)
+    assert result.data["errorCode"] == "connect_timeout"
+    assert result.data["outcome"] == "retry_later"
+
+
+def test_api_fetch_success_path_unchanged():
+    result = _run_api_fetch()
+    assert result.ok is True
+    assert result.data["json"] == {"ok": True}
+    assert "errorCode" not in result.data

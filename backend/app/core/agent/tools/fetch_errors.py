@@ -60,6 +60,12 @@ REASON_CODES: dict[str, ReasonCode] = {
     "connect_error": ReasonCode("connect_error", True, "retry_later", "无法连接目标站点"),
     "request_error": ReasonCode("request_error", True, "retry_later", "联网请求失败"),
     "unexpected_fetch_error": ReasonCode("unexpected_fetch_error", False, "source_skipped", "网页读取失败"),
+    # web_api_fetch 请求校验与 JSON 接口特有（模块 10 W1 收尾追加，稳定码只增不改）
+    "sensitive_params_blocked": ReasonCode("sensitive_params_blocked", False, "source_skipped", "请求包含凭据或敏感参数"),
+    "unsafe_request_header": ReasonCode("unsafe_request_header", False, "source_skipped", "包含不允许的请求头"),
+    "invalid_method_body": ReasonCode("invalid_method_body", False, "source_skipped", "HTTP 方法与请求体组合不合法"),
+    "redirect_missing_location": ReasonCode("redirect_missing_location", False, "source_skipped", "重定向响应缺少 Location"),
+    "non_json_response": ReasonCode("non_json_response", False, "source_skipped", "接口响应不是有效 JSON"),
 }
 
 

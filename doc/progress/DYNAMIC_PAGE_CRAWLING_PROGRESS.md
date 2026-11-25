@@ -34,7 +34,7 @@ V2 优先计划：[联网获取与 Skill 执行可靠性专项](../prd/v2/10-web
 
 ## 下一步
 
-1. 收集当前 fetch 报错样本，建立稳定原因码、请求阶段 trace 和站点回归矩阵。
+1. ✅ 稳定原因码已建立（2026-11-25，10/W1）：fetch_errors 25 码 + web_fetch/web_api_fetch 全失败出口带 errorCode/stage/recoverable/outcome；站点回归矩阵随 W3 固定站点矩阵一并做。
 2. 统一搜索结果到 URL 详情抓取契约，修复代理、超时、DNS/TLS、重定向、403/429、编码和内容类型处理。
 3. 完成正文质量门槛与站内 API/浏览器/RPA 的确定性降级，前端展示来源、阶段和失败原因。
 4. 完成 Docker 部署冒烟、RPA 产物 TTL/鉴权及质量、延迟、成本聚合指标。

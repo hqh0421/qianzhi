@@ -23,6 +23,17 @@ from app.core.agent.tools.browser import (
     _resolve_browser_executable,
     _resolve_browser_proxy,
 )
+from app.core.agent.tools.fetch_errors import (
+    STAGE_DECODE,
+    STAGE_DNS_CONNECT,
+    STAGE_READ,
+    STAGE_REDIRECT,
+    STAGE_STATUS,
+    STAGE_TLS,
+    STAGE_VALIDATE,
+    classify_http_status,
+    fetch_failure,
+)
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.agent.tools.web_fetch import _clean_html_text, _is_private_host
 from app.schemas.model import BaseSchema
@@ -980,7 +991,8 @@ async def _web_api_fetch(payload: dict[str, Any], session: Any | None) -> AgentT
     original_url = str(payload.get("url") or "").strip()
     valid, reason = _validate_public_http_url(original_url)
     if not valid:
-        return AgentToolExecutionResult(ok=False, summary=f"web_api_fetch 拒绝访问：{reason}", errors=[reason])
+        code = "private_host_blocked" if "内网" in reason or "本地" in reason else "invalid_url"
+        return fetch_failure(code, stage=STAGE_VALIDATE, url=original_url, summary_detail=reason)
 
     method = str(payload.get("method") or "GET").upper()
     query = dict(payload.get("query") or {})
@@ -992,22 +1004,34 @@ async def _web_api_fetch(payload: dict[str, Any], session: Any | None) -> AgentT
         + _find_sensitive_keys(form_body, "formBody")
     )
     if sensitive_fields:
-        return AgentToolExecutionResult(
-            ok=False,
-            summary="web_api_fetch 拒绝包含凭据或敏感参数的请求",
-            errors=[f"敏感字段：{', '.join(sensitive_fields[:20])}"],
+        return fetch_failure(
+            "sensitive_params_blocked",
+            stage=STAGE_VALIDATE,
+            url=original_url,
+            summary_detail=f"敏感字段：{', '.join(sensitive_fields[:20])}",
         )
     if method == "GET" and (json_body is not None or form_body):
-        return AgentToolExecutionResult(ok=False, summary="GET 请求不能包含 jsonBody 或 formBody")
+        return fetch_failure(
+            "invalid_method_body",
+            stage=STAGE_VALIDATE,
+            url=original_url,
+            summary_detail="GET 不能携带 jsonBody/formBody",
+        )
     if method == "POST" and json_body is not None and form_body:
-        return AgentToolExecutionResult(ok=False, summary="jsonBody 与 formBody 不能同时提供")
+        return fetch_failure(
+            "invalid_method_body",
+            stage=STAGE_VALIDATE,
+            url=original_url,
+            summary_detail="jsonBody 与 formBody 不能同时提供",
+        )
 
     headers, rejected_headers = _normalize_api_headers(dict(payload.get("headers") or {}))
     if rejected_headers:
-        return AgentToolExecutionResult(
-            ok=False,
-            summary="web_api_fetch 拒绝不安全或不支持的请求头",
-            errors=[f"不允许的请求头：{', '.join(sorted(rejected_headers))}"],
+        return fetch_failure(
+            "unsafe_request_header",
+            stage=STAGE_VALIDATE,
+            url=original_url,
+            summary_detail=f"不允许的请求头：{', '.join(sorted(rejected_headers))}",
         )
     headers.setdefault("accept", "application/json, text/json;q=0.9")
     max_chars = int(payload.get("max_chars") or 20000)
@@ -1026,10 +1050,13 @@ async def _web_api_fetch(payload: dict[str, Any], session: Any | None) -> AgentT
             for redirect_count in range(6):
                 valid, reason = _validate_public_http_url(current_url)
                 if not valid:
-                    return AgentToolExecutionResult(
-                        ok=False,
-                        summary=f"web_api_fetch 重定向被拒绝：{reason}",
-                        errors=[reason],
+                    code = "private_host_blocked" if "内网" in reason or "本地" in reason else "redirect_insecure"
+                    return fetch_failure(
+                        code,
+                        stage=STAGE_REDIRECT,
+                        url=original_url,
+                        final_url=current_url,
+                        summary_detail=reason,
                     )
                 request_kwargs: dict[str, Any] = {}
                 if redirect_count == 0 and query:
@@ -1043,9 +1070,12 @@ async def _web_api_fetch(payload: dict[str, Any], session: Any | None) -> AgentT
                     if response.status_code in {301, 302, 303, 307, 308}:
                         location = response.headers.get("location")
                         if not location:
-                            return AgentToolExecutionResult(
-                                ok=False,
-                                summary="JSON 接口返回无 Location 的重定向",
+                            return fetch_failure(
+                                "redirect_missing_location",
+                                stage=STAGE_REDIRECT,
+                                url=original_url,
+                                final_url=str(response.url),
+                                status_code=response.status_code,
                             )
                         current_url = urljoin(str(response.url), location)
                         if response.status_code in {301, 302, 303}:
@@ -1058,31 +1088,28 @@ async def _web_api_fetch(payload: dict[str, Any], session: Any | None) -> AgentT
                     final_url = str(response.url)
                     content_type = response.headers.get("content-type", "")
                     if response.status_code >= 400:
-                        return AgentToolExecutionResult(
-                            ok=False,
-                            summary=f"JSON 接口请求失败：HTTP {response.status_code}",
-                            data={
-                                "url": original_url,
-                                "finalUrl": final_url,
-                                "statusCode": response.status_code,
-                                "contentType": content_type,
-                            },
+                        reason = classify_http_status(response.status_code)
+                        return fetch_failure(
+                            reason.code,
+                            stage=STAGE_STATUS,
+                            url=original_url,
+                            final_url=final_url,
+                            status_code=response.status_code,
+                            content_type=content_type,
                         )
                     encoding = response.encoding or "utf-8"
                     text = body.decode(encoding, errors="replace")
                     try:
                         parsed = json.loads(text)
                     except ValueError as exc:
-                        return AgentToolExecutionResult(
-                            ok=False,
-                            summary=f"接口响应不是有效 JSON：{content_type or 'unknown'}",
-                            data={
-                                "url": original_url,
-                                "finalUrl": final_url,
-                                "statusCode": response.status_code,
-                                "contentType": content_type,
-                                "preview": text[:500],
-                            },
+                        return fetch_failure(
+                            "non_json_response",
+                            stage=STAGE_DECODE,
+                            url=original_url,
+                            final_url=final_url,
+                            status_code=response.status_code,
+                            content_type=content_type,
+                            extra_data={"preview": text[:500]},
                             errors=[str(exc)],
                         )
                     serialized = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
@@ -1110,9 +1137,45 @@ async def _web_api_fetch(payload: dict[str, Any], session: Any | None) -> AgentT
                             "quality": quality,
                         },
                     )
-            return AgentToolExecutionResult(ok=False, summary="JSON 接口重定向次数超过 5 次")
+            return fetch_failure(
+                "redirect_loop",
+                stage=STAGE_REDIRECT,
+                url=original_url,
+                final_url=current_url,
+            )
     except (httpx.HTTPError, ValueError) as exc:
-        return AgentToolExecutionResult(ok=False, summary=f"web_api_fetch 失败：{str(exc)[:200]}", errors=[str(exc)])
+        error_text = str(exc)
+        if "字节限制" in error_text or "限制" in error_text and "响应体" in error_text:
+            return fetch_failure(
+                "response_too_large",
+                stage=STAGE_READ,
+                url=original_url,
+                summary_detail=error_text[:160],
+            )
+        if isinstance(exc, httpx.ConnectTimeout):
+            return fetch_failure("connect_timeout", stage=STAGE_DNS_CONNECT, url=original_url)
+        if isinstance(exc, httpx.ReadTimeout):
+            return fetch_failure("read_timeout", stage=STAGE_READ, url=original_url)
+        if isinstance(exc, httpx.PoolTimeout):
+            return fetch_failure("pool_timeout", stage=STAGE_DNS_CONNECT, url=original_url)
+        if isinstance(exc, httpx.TimeoutException):
+            return fetch_failure("request_timeout", stage=STAGE_READ, url=original_url)
+        if isinstance(exc, httpx.ConnectError):
+            cause_text = str(getattr(exc, "__cause__", None) or "").lower() + error_text.lower()
+            stage = STAGE_TLS if ("ssl" in cause_text or "certificate" in cause_text) else STAGE_DNS_CONNECT
+            code = "tls_error" if stage == STAGE_TLS else "connect_error"
+            return fetch_failure(
+                code,
+                stage=stage,
+                url=original_url,
+                summary_detail=error_text[:160],
+            )
+        return fetch_failure(
+            "request_error",
+            stage=STAGE_DNS_CONNECT,
+            url=original_url,
+            summary_detail=error_text[:160],
+        )
 
 
 async def _web_site_search(payload: dict[str, Any], session: Any | None) -> AgentToolExecutionResult:
