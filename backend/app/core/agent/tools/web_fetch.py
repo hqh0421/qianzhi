@@ -17,6 +17,18 @@ import httpx
 from pydantic import BaseModel, Field
 from trafilatura import bare_extraction, extract
 
+from app.core.agent.tools.fetch_errors import (
+    STAGE_DECODE,
+    STAGE_DNS_CONNECT,
+    STAGE_EXTRACT,
+    STAGE_READ,
+    STAGE_REDIRECT,
+    STAGE_STATUS,
+    STAGE_TLS,
+    STAGE_VALIDATE,
+    classify_http_status,
+    fetch_failure,
+)
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
@@ -364,11 +376,12 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
 
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        return AgentToolExecutionResult(ok=False, summary="web_fetch 仅支持完整的 http/https URL")
+        return fetch_failure("invalid_url", stage=STAGE_VALIDATE, url=url)
     if _is_private_host(parsed.hostname or ""):
-        return AgentToolExecutionResult(
-            ok=False,
-            summary="web_fetch 拒绝访问本地或内网地址",
+        return fetch_failure(
+            "private_host_blocked",
+            stage=STAGE_VALIDATE,
+            url=url,
             errors=["URL host resolves to a private, loopback, local, multicast, or reserved address"],
         )
 
@@ -392,10 +405,11 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                     or not current_parsed.netloc
                     or _is_private_host(current_parsed.hostname or "")
                 ):
-                    return AgentToolExecutionResult(
-                        ok=False,
-                        summary="web_fetch 拒绝不安全的重定向目标",
-                        data={"url": url, "finalUrl": current_url},
+                    return fetch_failure(
+                        "redirect_insecure",
+                        stage=STAGE_REDIRECT,
+                        url=url,
+                        final_url=current_url,
                         errors=["Redirect target is not a public HTTP/HTTPS address"],
                     )
                 async with client.stream("GET", current_url) as streamed_response:
@@ -405,33 +419,34 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                         if not location:
                             break
                         if redirect_count >= MAX_REDIRECTS:
-                            return AgentToolExecutionResult(
-                                ok=False,
-                                summary="web_fetch 请求失败：重定向次数过多",
-                                data={"url": url, "finalUrl": current_url},
+                            return fetch_failure(
+                                "redirect_loop",
+                                stage=STAGE_REDIRECT,
+                                url=url,
+                                final_url=current_url,
                             )
                         current_url = urljoin(str(response.url), location)
                         continue
                     declared_length = response.headers.get("content-length")
                     if declared_length and declared_length.isdigit() and int(declared_length) > MAX_RESPONSE_BYTES:
-                        return AgentToolExecutionResult(
-                            ok=False,
-                            summary="web_fetch 拒绝超大响应",
-                            data={"url": url, "finalUrl": str(response.url), "maxResponseBytes": MAX_RESPONSE_BYTES},
+                        return fetch_failure(
+                            "response_too_large",
+                            stage=STAGE_READ,
+                            url=url,
+                            final_url=str(response.url),
+                            max_response_bytes=MAX_RESPONSE_BYTES,
                         )
                     chunks: list[bytes] = []
                     downloaded = 0
                     async for chunk in response.aiter_bytes():
                         downloaded += len(chunk)
                         if downloaded > MAX_RESPONSE_BYTES:
-                            return AgentToolExecutionResult(
-                                ok=False,
-                                summary="web_fetch 响应超过大小限制",
-                                data={
-                                    "url": url,
-                                    "finalUrl": str(response.url),
-                                    "maxResponseBytes": MAX_RESPONSE_BYTES,
-                                },
+                            return fetch_failure(
+                                "response_too_large",
+                                stage=STAGE_READ,
+                                url=url,
+                                final_url=str(response.url),
+                                max_response_bytes=MAX_RESPONSE_BYTES,
                             )
                         chunks.append(chunk)
                     raw_content = b"".join(chunks)
@@ -441,20 +456,25 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
         content_type = response.headers.get("content-type", "")
         final_url = str(response.url)
         if response.status_code >= 400:
-            return AgentToolExecutionResult(
-                ok=False,
-                summary=f"web_fetch 请求失败：HTTP {response.status_code}",
-                data={"url": url, "finalUrl": final_url, "statusCode": response.status_code},
+            reason = classify_http_status(response.status_code)
+            return fetch_failure(
+                reason.code,
+                stage=STAGE_STATUS,
+                url=url,
+                final_url=final_url,
+                status_code=response.status_code,
             )
         is_supported_text = any(
             marker in content_type
             for marker in ("text/html", "text/plain", "application/xhtml")
         )
         if not is_supported_text:
-            return AgentToolExecutionResult(
-                ok=False,
-                summary=f"web_fetch 不支持该内容类型：{content_type or 'unknown'}",
-                data={"url": url, "finalUrl": final_url, "contentType": content_type},
+            return fetch_failure(
+                "unsupported_content_type",
+                stage=STAGE_DECODE,
+                url=url,
+                final_url=final_url,
+                content_type=content_type,
             )
 
         decoded_headers = {
@@ -559,60 +579,39 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
     except httpx.TimeoutException as exc:
         if isinstance(exc, httpx.ConnectTimeout):
             error_code = "connect_timeout"
-            detail = "连接目标站点超时"
         elif isinstance(exc, httpx.ReadTimeout):
             error_code = "read_timeout"
-            detail = "等待目标站点响应超时"
         elif isinstance(exc, httpx.PoolTimeout):
             error_code = "pool_timeout"
-            detail = "联网请求并发繁忙"
         else:
             error_code = "request_timeout"
-            detail = "联网请求超时"
-        return AgentToolExecutionResult(
-            ok=False,
-            summary=f"{detail}，已跳过此来源",
-            data={
-                "url": url,
-                "errorCode": error_code,
-                "recoverable": True,
-                "outcome": "source_skipped",
-            },
-            errors=[error_code],
-        )
-    except httpx.ConnectError:
-        return AgentToolExecutionResult(
-            ok=False,
-            summary="无法连接目标站点，已跳过此来源",
-            data={
-                "url": url,
-                "errorCode": "connect_error",
-                "recoverable": True,
-                "outcome": "source_skipped",
-            },
-            errors=["connect_error"],
+        return fetch_failure(error_code, stage=STAGE_DNS_CONNECT, url=url)
+    except httpx.ConnectError as exc:
+        cause_chain = str(getattr(exc, "__cause__", None) or "").lower() + str(exc).lower()
+        stage = STAGE_TLS if "ssl" in cause_chain or "certificate" in cause_chain else STAGE_DNS_CONNECT
+        return fetch_failure(
+            "tls_error" if stage == STAGE_TLS else "connect_error",
+            stage=stage,
+            url=url,
+            summary_detail=str(exc)[:160],
         )
     except httpx.RequestError as exc:
         error_code = type(exc).__name__.removesuffix("Error").lower() or "request_error"
-        return AgentToolExecutionResult(
-            ok=False,
-            summary="目标网页暂时无法读取，已跳过此来源",
-            data={
-                "url": url,
-                "errorCode": error_code,
-                "recoverable": True,
-                "outcome": "source_skipped",
-            },
-            errors=[error_code],
+        return fetch_failure(
+            "request_error",
+            stage=STAGE_DNS_CONNECT,
+            url=url,
+            summary_detail=error_code,
         )
     except Exception as exc:
         error_type = type(exc).__name__ or "UnexpectedError"
         detail = str(exc).strip()
-        safe_detail = f"：{detail[:160]}" if detail else ""
-        return AgentToolExecutionResult(
-            ok=False,
-            summary=f"网页读取失败{safe_detail}",
-            data={"url": url, "errorCode": "unexpected_fetch_error", "recoverable": False},
+        safe_detail = f"{error_type}: {detail[:140]}" if detail else error_type
+        return fetch_failure(
+            "unexpected_fetch_error",
+            stage=STAGE_EXTRACT,
+            url=url,
+            summary_detail=safe_detail,
             errors=[error_type],
         )
 

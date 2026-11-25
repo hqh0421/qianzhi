@@ -741,11 +741,13 @@ async def test_web_fetch_returns_structured_recoverable_connect_timeout(monkeypa
     result = await _web_fetch({"url": "https://unreachable.example/page"}, None)
 
     assert result.ok is False
-    assert result.summary == "连接目标站点超时，已跳过此来源"
+    # 10/W1 稳定契约：summary 收敛为原因码模板；超时类口径升级 retry_later
+    assert result.summary == "连接目标站点超时"
     assert result.errors == ["connect_timeout"]
     assert result.data["errorCode"] == "connect_timeout"
+    assert result.data["stage"] == "dns_connect"
     assert result.data["recoverable"] is True
-    assert result.data["outcome"] == "source_skipped"
+    assert result.data["outcome"] == "retry_later"
 
 
 @pytest.mark.asyncio
