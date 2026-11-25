@@ -23,6 +23,7 @@ from app.core.agent.tools.browser import (
     _resolve_browser_executable,
     _resolve_browser_proxy,
 )
+from app.core.agent.tools.content_quality import score_json_content, score_text_content
 from app.core.agent.tools.fetch_errors import (
     STAGE_DECODE,
     STAGE_DNS_CONNECT,
@@ -846,6 +847,8 @@ async def _browser_network_discover(
                 rendered_text = await page.locator("body").inner_text(timeout=3000)
             rendered_text = re.sub(r"\n\s*\n\s*\n+", "\n\n", locals().get("rendered_text", "")).strip()
             raw_text_chars = len(rendered_text)
+            # 10/W4：渲染正文与静态抓取共用统一质量评分（截断前评分，避免 max_chars 影响分级）
+            rendered_quality = score_text_content(rendered_text, title, source="rendered_html")
             rendered_text = rendered_text[:max_chars]
 
             page_host = urlparse(final_url).hostname or ""
@@ -863,9 +866,10 @@ async def _browser_network_discover(
                 and int(item.get("status") or 0) < 400
             ]
             candidates.sort(key=lambda item: (-int(item["score"]), str(item["url"])))
-            quality_level = "high" if raw_text_chars >= 1000 else "medium" if raw_text_chars >= 300 else "low"
             quality = {
-                "level": quality_level,
+                "level": rendered_quality["level"],
+                "score": rendered_quality["score"],
+                "reasons": rendered_quality["reasons"],
                 "renderedTextChars": raw_text_chars,
                 "requestCount": len(requests),
                 "candidateApiCount": len(candidates),
@@ -1116,12 +1120,7 @@ async def _web_api_fetch(payload: dict[str, Any], session: Any | None) -> AgentT
                     serialized = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
                     truncated = len(serialized) > max_chars
                     clipped = serialized[:max_chars]
-                    quality = {
-                        "level": "high" if serialized else "low",
-                        "jsonChars": len(serialized),
-                        "truncated": truncated,
-                        "contentType": content_type,
-                    }
+                    quality = score_json_content(serialized, truncated=truncated, content_type=content_type)
                     return AgentToolExecutionResult(
                         ok=True,
                         summary=f"已读取公开 JSON 接口，返回 {len(clipped)} 字符" + ("（已截断）" if truncated else ""),

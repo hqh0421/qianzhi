@@ -37,6 +37,11 @@ from app.core.agent.tools.browser import (
     _resolve_browser_executable,
     _resolve_browser_proxy,
 )
+from app.core.agent.tools.content_quality import (
+    QUALITY_HIGH,
+    QUALITY_MEDIUM,
+    escalation_gate,
+)
 from app.core.agent.tools.dynamic_web import (
     _browser_network_discover,
     _close_browser_resources,
@@ -46,6 +51,7 @@ from app.core.agent.tools.dynamic_web import (
     _web_api_fetch,
     _web_site_search,
 )
+from app.core.agent.tools.fetch_errors import STAGE_EXTRACT, fetch_failure
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.agent.tools.web_fetch import _is_private_host, _web_fetch
 from app.core.agent.tools.web_search import _web_search
@@ -769,15 +775,14 @@ def _decide_initial_route(payload: dict[str, Any], *, deadline: float) -> dict[s
     )
 
 
-def _simple_escalation_reason(result: AgentToolExecutionResult) -> str | None:
+def _simple_escalation_reason(result: AgentToolExecutionResult) -> tuple[str | None, dict[str, Any]]:
+    """确定性升级裁决（10/W4 统一走 content_quality.escalation_gate）。
+
+    返回 (升级理由码, 证据快照)；不升级返回 (None, {})。JS 壳、站内搜索缺口、
+    低质量静态提取三类触发；网络类失败（429/DNS/5xx）绝不升级。
+    """
     data = result.data if isinstance(result.data, dict) else {}
-    quality = data.get("quality") if isinstance(data.get("quality"), dict) else {}
-    if bool(data.get("requiresBrowser")) or bool(quality.get("requiresBrowser")):
-        return "javascript_render_required"
-    reason = str(quality.get("reason") or "")
-    if reason in {"search_adapter_not_found", "ui_state_required"}:
-        return reason
-    return None
+    return escalation_gate(data, ok=result.ok)
 
 
 def _recoverable_source_failure(result: AgentToolExecutionResult) -> bool:
@@ -1173,19 +1178,27 @@ def _wrap_retrieval_result(
     result: AgentToolExecutionResult,
     route: dict[str, Any],
     tool_calls: list[dict[str, Any]],
+    escalations: list[dict[str, Any]] | None = None,
 ) -> AgentToolExecutionResult:
     result_data = result.data if isinstance(result.data, dict) else {}
+    if escalations is not None:
+        route["escalations"] = escalations
+    data: dict[str, Any] = {
+        "route": route,
+        "result": result_data,
+        "quality": result_data.get("quality") or {"level": "high" if result.ok else "low"},
+        "toolCalls": tool_calls,
+        "recoverable": _recoverable_source_failure(result),
+        "outcome": result_data.get("outcome"),
+    }
+    # 10/W1 契约对齐：稳定失败码与阶段在顶层可见（嵌套 result 内保留全量证据）
+    for flatten_key in ("errorCode", "stage"):
+        if result_data.get(flatten_key) is not None:
+            data[flatten_key] = result_data[flatten_key]
     return AgentToolExecutionResult(
         ok=result.ok,
         summary=f"[{route['selectedRoute'].upper()}] {result.summary}",
-        data={
-            "route": route,
-            "result": result_data,
-            "quality": result_data.get("quality") or {"level": "high" if result.ok else "low"},
-            "toolCalls": tool_calls,
-            "recoverable": _recoverable_source_failure(result),
-            "outcome": result_data.get("outcome"),
-        },
+        data=data,
         errors=result.errors,
     )
 
@@ -1258,7 +1271,16 @@ async def _run_complex_path(
     escalated: bool,
     deadline: float,
     tool_calls: list[dict[str, Any]],
+    escalations: list[dict[str, Any]] | None = None,
+    static_candidates: list[dict[str, Any]] | None = None,
 ) -> AgentToolExecutionResult:
+    """确定性降级链（10/W4）：站内 API → 浏览器网络发现 → 只读 RPA。
+
+    每次出口转移在 ``escalations`` 留痕（from/to/reasonCode/evidence）；
+    全部出口未取到有效正文时返回稳定失败码 ``content_extraction_failed``，
+    不再把空壳页面标成成功。
+    """
+    escalation_log = escalations if escalations is not None else []
     url = str(payload.get("url") or "").strip()
     if not url:
         route = _route_result(
@@ -1272,6 +1294,7 @@ async def _run_complex_path(
             result=AgentToolExecutionResult(ok=False, summary="复杂 RPA 路径需要目标 URL"),
             route=route,
             tool_calls=tool_calls,
+            escalations=escalation_log,
         )
 
     steps = list(payload.get("steps") or [])
@@ -1292,12 +1315,67 @@ async def _run_complex_path(
             attempt=2 if escalated else 1,
             deadline=deadline,
         )
-        return _wrap_retrieval_result(result=workflow_result, route=route, tool_calls=tool_calls)
+        return _wrap_retrieval_result(
+            result=workflow_result, route=route, tool_calls=tool_calls, escalations=escalation_log
+        )
 
+    max_chars = int(payload.get("max_chars") or 12000)
+
+    # ---- 腿 1：站内公开 API 复现（无浏览器，10/W4 新增）----
+    # 候选来自 web_fetch 静态启动状态（window.__INITIAL_STATE__ 声明的公开接口）。
+    candidates = [item for item in (static_candidates or []) if isinstance(item, dict)][:5]
+    api_error_codes: list[str] = []
+    site_api_attempts = 0
+    if candidates:
+        for candidate in candidates:
+            api_arguments = _candidate_api_arguments(
+                candidate,
+                timeout_seconds=max(3, _remaining_budget_ms(deadline) // 1000),
+                max_chars=max_chars,
+            )
+            if api_arguments is None:
+                continue
+            site_api_attempts += 1
+            api_result = await _web_api_fetch(api_arguments, session)
+            tool_calls.append(_nested_tool_call("web_api_fetch", api_arguments, api_result))
+            if api_result.ok:
+                route = _route_result(
+                    selected_route="rpa",
+                    reason_code=reason_code,
+                    escalated=escalated,
+                    attempt=2 if escalated else 1,
+                    deadline=deadline,
+                )
+                route["outcomeCode"] = "site_api_replayed"
+                return _wrap_retrieval_result(
+                    result=api_result, route=route, tool_calls=tool_calls, escalations=escalation_log
+                )
+            candidate_error = str((api_result.data or {}).get("errorCode") or "")
+            if candidate_error:
+                api_error_codes.append(candidate_error)
+        escalation_log.append(
+            {
+                "from": "site_api",
+                "to": "browser_discovery",
+                "reasonCode": "site_api_failed",
+                "evidence": {"candidateCount": len(candidates), "apiErrorCodes": api_error_codes[:5]},
+            }
+        )
+    else:
+        escalation_log.append(
+            {
+                "from": "site_api",
+                "to": "browser_discovery",
+                "reasonCode": "no_site_api_candidates",
+                "evidence": {"candidateCount": 0},
+            }
+        )
+
+    # ---- 腿 2：浏览器网络发现（确定性渲染 + 候选接口复现）----
     discovery_arguments = {
         "url": url,
         "timeout_seconds": min(45, max(5, _remaining_budget_ms(deadline) // 1000)),
-        "max_chars": int(payload.get("max_chars") or 12000),
+        "max_chars": max_chars,
     }
     discovery_result = await _browser_network_discover(discovery_arguments, session)
     tool_calls.append(_nested_tool_call("browser_network_discover", discovery_arguments, discovery_result))
@@ -1311,15 +1389,18 @@ async def _run_complex_path(
             attempt=2 if escalated else 1,
             deadline=deadline,
         )
-        return _wrap_retrieval_result(result=discovery_result, route=route, tool_calls=tool_calls)
+        return _wrap_retrieval_result(
+            result=discovery_result, route=route, tool_calls=tool_calls, escalations=escalation_log
+        )
 
+    discovery_error_codes: list[str] = []
     for candidate in list(discovery_data.get("candidateApis") or [])[:5]:
         if not isinstance(candidate, dict):
             continue
         api_arguments = _candidate_api_arguments(
             candidate,
             timeout_seconds=max(3, _remaining_budget_ms(deadline) // 1000),
-            max_chars=int(payload.get("max_chars") or 12000),
+            max_chars=max_chars,
         )
         if api_arguments is None:
             continue
@@ -1334,10 +1415,22 @@ async def _run_complex_path(
                 deadline=deadline,
             )
             route["outcomeCode"] = "public_api_discovered"
-            return _wrap_retrieval_result(result=api_result, route=route, tool_calls=tool_calls)
+            return _wrap_retrieval_result(
+                result=api_result, route=route, tool_calls=tool_calls, escalations=escalation_log
+            )
+        candidate_error = str((api_result.data or {}).get("errorCode") or "")
+        if candidate_error:
+            discovery_error_codes.append(candidate_error)
 
+    # 渲染正文质量门（统一评分）：high/medium 且正文非空才接受——渲染出的
+    # 空壳/占位文本不再按成功返回。
     quality = discovery_data.get("quality") if isinstance(discovery_data.get("quality"), dict) else {}
-    if discovery_result.ok and quality.get("level") in {"high", "medium"}:
+    rendered_sufficient = (
+        discovery_result.ok
+        and quality.get("level") in {QUALITY_HIGH, QUALITY_MEDIUM}
+        and bool(str(discovery_data.get("text") or "").strip())
+    )
+    if rendered_sufficient:
         route = _route_result(
             selected_route="rpa",
             reason_code=reason_code,
@@ -1345,8 +1438,25 @@ async def _run_complex_path(
             attempt=2 if escalated else 1,
             deadline=deadline,
         )
-        return _wrap_retrieval_result(result=discovery_result, route=route, tool_calls=tool_calls)
+        route["outcomeCode"] = "dynamic_render_sufficient"
+        return _wrap_retrieval_result(
+            result=discovery_result, route=route, tool_calls=tool_calls, escalations=escalation_log
+        )
 
+    escalation_log.append(
+        {
+            "from": "browser_discovery",
+            "to": "read_only_rpa",
+            "reasonCode": "dynamic_leg_exhausted",
+            "evidence": {
+                "renderedLevel": quality.get("level"),
+                "renderedTextChars": len(str(discovery_data.get("text") or "")),
+                "apiErrorCodes": discovery_error_codes[:5],
+            },
+        }
+    )
+
+    # ---- 腿 3：只读 RPA 兜底（AI 浏览器，最多一次）----
     if bool(payload.get("allow_ai_fallback", True)) and _remaining_budget_ms(deadline) > 5000:
         instruction = str(payload.get("query") or "提取页面主要公开内容")
         ai_arguments = {
@@ -1355,16 +1465,28 @@ async def _run_complex_path(
         }
         ai_result = await _browser_use_extract(ai_arguments, session)
         tool_calls.append(_nested_tool_call("browser_use_extract", ai_arguments, ai_result))
-        route = _route_result(
-            selected_route="rpa",
-            reason_code=reason_code,
-            escalated=escalated,
-            attempt=2 if escalated else 1,
-            deadline=deadline,
+        if ai_result.ok:
+            route = _route_result(
+                selected_route="rpa",
+                reason_code=reason_code,
+                escalated=escalated,
+                attempt=2 if escalated else 1,
+                deadline=deadline,
+            )
+            route["outcomeCode"] = "ai_browser_fallback"
+            return _wrap_retrieval_result(
+                result=ai_result, route=route, tool_calls=tool_calls, escalations=escalation_log
+            )
+        escalation_log.append(
+            {
+                "from": "read_only_rpa",
+                "to": "stop",
+                "reasonCode": "read_only_rpa_failed",
+                "evidence": {"aiFallbackOk": False},
+            }
         )
-        route["outcomeCode"] = "ai_browser_fallback"
-        return _wrap_retrieval_result(result=ai_result, route=route, tool_calls=tool_calls)
 
+    # ---- 全败收口：稳定失败码，不再把空壳/低质渲染文本标成成功 ----
     route = _route_result(
         selected_route="stop",
         reason_code="complex_path_exhausted",
@@ -1372,7 +1494,23 @@ async def _run_complex_path(
         attempt=2 if escalated else 1,
         deadline=deadline,
     )
-    return _wrap_retrieval_result(result=discovery_result, route=route, tool_calls=tool_calls)
+    final_failure = fetch_failure(
+        "content_extraction_failed",
+        stage=STAGE_EXTRACT,
+        url=url,
+        final_url=str(discovery_data.get("finalUrl") or url),
+        extra_data={
+            "escalations": escalation_log,
+            "lastLegOutcomes": {
+                "siteApiCandidates": len(candidates),
+                "siteApiAttempts": site_api_attempts,
+                "siteApiErrorCodes": api_error_codes[:5],
+                "discoveryApiErrorCodes": discovery_error_codes[:5],
+                "renderedLevel": quality.get("level"),
+            },
+        },
+    )
+    return _wrap_retrieval_result(result=final_failure, route=route, tool_calls=tool_calls, escalations=escalation_log)
 
 
 async def _run_web_retrieve(
@@ -1381,8 +1519,10 @@ async def _run_web_retrieve(
     *,
     deadline: float,
     tool_calls: list[dict[str, Any]],
+    escalations: list[dict[str, Any]] | None = None,
 ) -> AgentToolExecutionResult:
     initial_route = _decide_initial_route(payload, deadline=deadline)
+    escalation_log = escalations if escalations is not None else []
 
     if initial_route["selectedRoute"] == "rpa":
         return await _run_complex_path(
@@ -1392,11 +1532,12 @@ async def _run_web_retrieve(
             escalated=False,
             deadline=deadline,
             tool_calls=tool_calls,
+            escalations=escalation_log,
         )
 
     simple_name, simple_arguments, simple_result = await _run_simple_path(payload, session)
     tool_calls.append(_nested_tool_call(simple_name, simple_arguments, simple_result))
-    escalation_reason = _simple_escalation_reason(simple_result)
+    escalation_reason, escalation_evidence = _simple_escalation_reason(simple_result)
     if _access_control_blocked(simple_result):
         route = _route_result(
             selected_route="stop",
@@ -1425,6 +1566,18 @@ async def _run_web_retrieve(
         )
         return _wrap_retrieval_result(result=simple_result, route=route, tool_calls=tool_calls)
 
+    # 10/W4 确定性升级：JS 壳或低质量静态提取 → 站内 API → 浏览器发现 → 只读 RPA
+    escalation_log.append(
+        {
+            "from": "simple_fetch",
+            "to": "complex_path",
+            "reasonCode": escalation_reason,
+            "evidence": escalation_evidence,
+        }
+    )
+    simple_data = simple_result.data if isinstance(simple_result.data, dict) else {}
+    static_candidates = [item for item in (simple_data.get("candidateApis") or []) if isinstance(item, dict)]
+
     return await _run_complex_path(
         payload,
         session,
@@ -1432,6 +1585,8 @@ async def _run_web_retrieve(
         escalated=True,
         deadline=deadline,
         tool_calls=tool_calls,
+        escalations=escalation_log,
+        static_candidates=static_candidates,
     )
 
 
@@ -1439,6 +1594,7 @@ async def _web_retrieve(payload: dict[str, Any], session: Any | None) -> AgentTo
     timeout_seconds = int(payload.get("timeout_seconds") or 60)
     deadline = monotonic() + timeout_seconds
     tool_calls: list[dict[str, Any]] = []
+    escalations: list[dict[str, Any]] = []
     try:
         async with asyncio.timeout(timeout_seconds):
             return await _run_web_retrieve(
@@ -1446,6 +1602,7 @@ async def _web_retrieve(payload: dict[str, Any], session: Any | None) -> AgentTo
                 session,
                 deadline=deadline,
                 tool_calls=tool_calls,
+                escalations=escalations,
             )
     except TimeoutError:
         route = _route_result(
@@ -1466,6 +1623,7 @@ async def _web_retrieve(payload: dict[str, Any], session: Any | None) -> AgentTo
             ),
             route=route,
             tool_calls=tool_calls,
+            escalations=escalations,
         )
 
 
@@ -2186,7 +2344,9 @@ def register_web_retrieval_tools(registry: AgentToolRegistry) -> None:
             title="双路径联网获取",
             description=(
                 "统一执行简单联网 A 与复杂 RPA B。搜索、静态正文和公开接口优先走 A；"
-                "仅在明确交互或确定性动态信号下单向升级到 B，并返回路由原因和嵌套工具记录。"
+                "仅在明确交互、确定性动态信号或正文质量不足时按确定性顺序单向升级："
+                "站内公开 API → 浏览器网络发现 → 只读 RPA，每次升级保留原因与证据；"
+                "全部出口失败时返回 content_extraction_failed 稳定原因码，不把空壳页面标成成功。"
             ),
             category="search",
             input_model=WebRetrieveInput,

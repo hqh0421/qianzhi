@@ -11,6 +11,7 @@ import html
 import ipaddress
 import re
 import socket
+from contextlib import suppress
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
@@ -18,6 +19,7 @@ import httpx
 from pydantic import BaseModel, Field
 from trafilatura import bare_extraction, extract
 
+from app.core.agent.tools.content_quality import score_text_content
 from app.core.agent.tools.fetch_errors import (
     STAGE_DECODE,
     STAGE_DNS_CONNECT,
@@ -275,60 +277,46 @@ def _score_fetch_quality(
     content_signals: dict[str, Any] | None = None,
     extraction_metrics: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    cjk_count = len(re.findall(r"[\u4e00-\u9fff]", text))
-    ascii_word_count = len(re.findall(r"[A-Za-z]{3,}", text))
-    text_chars = len(text)
-    long_token_count = len(re.findall(r"\S{300,}", text))
-    metrics = extraction_metrics or {}
-    main_content_ratio = metrics.get("mainContentRatio", 1.0)
-    link_text_ratio = metrics.get("linkTextRatio", 0.0)
-    navigation_ratio = metrics.get("navigationRatio", 0.0)
-    duplicate_ratio = metrics.get("duplicateLineRatio", 0.0)
-    noisy_page = link_text_ratio > 0.45 or navigation_ratio > 0.35 or duplicate_ratio > 0.45
-    weak_main_content = text_chars >= 300 and main_content_ratio < 0.25
-    if javascript_shell:
-        level = "low"
-    elif text_chars >= 1000 and long_token_count == 0 and not noisy_page and not weak_main_content:
-        level = "high"
-    elif text_chars >= 300 and long_token_count <= 1:
-        level = "medium"
-    else:
-        level = "low"
-    reasons: list[str] = []
-    if text_chars < 300:
-        reasons.append("too_short")
-    if long_token_count:
-        reasons.append("noisy_long_tokens")
-    if not title and text_chars < 1000:
-        reasons.append("missing_title")
-    if javascript_shell:
-        reasons.append("javascript_rendering_required")
-        if content_signals and content_signals.get("dynamicDataShell"):
-            reasons.append("dynamic_content_incomplete")
-        if content_signals and content_signals.get("loadingMarkerCount", 0):
-            reasons.append("loading_placeholders")
-        if content_signals and content_signals.get("emptyLabeledValueCount", 0):
-            reasons.append("empty_labeled_values")
-    if noisy_page:
-        reasons.append("navigation_or_link_noise")
-    if weak_main_content:
-        reasons.append("weak_main_content")
-    return {
-        "level": level,
-        "textChars": text_chars,
-        "cjkChars": cjk_count,
-        "asciiWords": ascii_word_count,
-        "longTokenCount": long_token_count,
-        "reasons": reasons,
-        "requiresBrowser": javascript_shell,
-        "contentCompleteness": (
-            content_signals.get("contentCompleteness", "unknown")
-            if content_signals
-            else ("low" if javascript_shell else "unknown")
-        ),
-        "signals": content_signals or {},
-        "metrics": metrics,
-    }
+    """统一质量评分（10/W4）：核心口径收敛到 content_quality，本函数保留签名兼容。"""
+    return score_text_content(
+        text,
+        title,
+        javascript_shell=javascript_shell,
+        content_signals=content_signals,
+        extraction_metrics=extraction_metrics,
+        source="static_html",
+    )
+
+
+def _bootstrap_candidate_apis(markup: str, base_url: str, *, limit: int = 5) -> list[dict[str, Any]]:
+    """从静态启动状态提取同源公开接口候选（10/W4 站内 API 腿，无需浏览器）。
+
+    复用 browser_network_discover 的启动状态解析；同步函数（含 DNS 校验），
+    调用方须用 asyncio.to_thread 包装，避免阻塞事件循环（10/W3 口径）。
+    """
+    # 惰性导入：dynamic_web 依赖 web_fetch，模块顶层互相导入会成环
+    from app.core.agent.tools.dynamic_web import _extract_bootstrap_api_hints, _normalized_origin
+
+    origin = _normalized_origin(base_url)
+    candidates: list[dict[str, Any]] = []
+    for hint in _extract_bootstrap_api_hints(markup, base_url):
+        hint_url = str(hint.get("url") or "")
+        if not hint_url or _normalized_origin(hint_url) != origin:
+            continue
+        candidates.append(
+            {
+                "url": hint_url,
+                "method": str(hint.get("method") or "POST"),
+                "headers": dict(hint.get("headers") or {}),
+                "postData": hint.get("postData"),
+                "sameOrigin": True,
+                "score": int(hint.get("score") or 0),
+                "source": "static_bootstrap_state",
+            }
+        )
+        if len(candidates) >= limit:
+            break
+    return candidates
 
 
 def _decode_response_text(response: httpx.Response) -> tuple[str, str]:
@@ -577,6 +565,10 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
     content_signals = _analyze_static_content(raw_text, fallback_text)
     javascript_shell = bool(content_signals["requiresBrowser"])
     extraction_metrics = _content_quality_metrics(main_text, fallback_text, raw_text)
+    # 10/W4：站内公开 API 候选（静态启动状态，无浏览器）；DNS 校验重，移出事件循环
+    candidate_apis: list[dict[str, Any]] = []
+    with suppress(Exception):
+        candidate_apis = await asyncio.to_thread(_bootstrap_candidate_apis, raw_text, final_url)
     preserve_broad_text = (
         javascript_shell
         or extraction_metrics["mainContentRatio"] < 0.25
@@ -616,6 +608,7 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                 "metadata": extracted["metadata"],
                 "sections": extracted["sections"],
                 "extractionMethod": extracted["extractionMethod"],
+                "candidateApis": candidate_apis,
                 "textChars": len(text),
                 "rawTextChars": len(text),
                 "requiresBrowser": True,
@@ -649,6 +642,7 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
             "metadata": extracted["metadata"],
             "sections": extracted["sections"],
             "extractionMethod": extracted["extractionMethod"],
+            "candidateApis": candidate_apis,
             "textChars": len(clipped),
             "rawTextChars": len(text),
             "truncated": truncated,

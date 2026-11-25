@@ -36,7 +36,7 @@ V2 优先计划：[联网获取与 Skill 执行可靠性专项](../prd/v2/10-web
 
 1. ✅ 稳定原因码已建立（2026-11-25，10/W1）：fetch_errors 25 码 + web_fetch/web_api_fetch 全失败出口带 errorCode/stage/recoverable/outcome；站点回归矩阵随 W3 固定站点矩阵一并做。
 2. ✅ URL 契约已统一（2026-11-25，10/W2）；超时/DNS/TLS/重定向/403/429/编码/内容类型处理已收敛（10/W3：可重试类有界自动重试、DNS 移出事件循环、模拟站点回归矩阵 10 场景全过）。代理仍为显式禁用（fetch 直连口径不变）。
-3. 完成正文质量门槛与站内 API/浏览器/RPA 的确定性降级，前端展示来源、阶段和失败原因。
+3. ✅ 正文质量门槛与确定性降级链已完成（2026-11-25，10/W4）：`content_quality` 统一质量评分（static/rendered/json 三源同口径）；web_retrieve 按 站内 API → 浏览器网络发现 → 只读 RPA 定序升级，`route.escalations` 留痕每次升级原因与证据，全败以稳定码 `content_extraction_failed` 收口，空壳页面不再标成功；web_fetch 静态启动状态输出站内 API 候选（免浏览器复现）。前端展示来源、阶段和失败原因仍待做（10/W5）。
 4. 完成 Docker 部署冒烟、RPA 产物 TTL/鉴权及质量、延迟、成本聚合指标。
 5. 优先完成RPA P0用户隔离：鉴权Viewer网关、租户化Redis索引、专用运行时网络、强服务密钥及双用户IDOR测试；未完成前生产关闭Live View。随后完成idle/absolute双期限、后台Reaper、到期提醒和脱敏释放审计，再考虑加密Profile与受控写操作。
 

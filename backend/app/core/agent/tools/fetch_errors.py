@@ -71,6 +71,11 @@ REASON_CODES: dict[str, ReasonCode] = {
         "redirect_missing_location", False, "source_skipped", "重定向缺少 Location"
     ),
     "non_json_response": ReasonCode("non_json_response", False, "source_skipped", "接口响应不是有效 JSON"),
+    # 10/W4 降级链收口：全部确定性升级出口（站内 API/浏览器发现/只读 RPA）均未取到
+    # 有效正文时的最终失败码——空壳页面不再标成成功
+    "content_extraction_failed": ReasonCode(
+        "content_extraction_failed", False, "source_skipped", "未能获取有效正文：静态抓取与动态降级链均未通过质量门槛"
+    ),
 }
 
 
