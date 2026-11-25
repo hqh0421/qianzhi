@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
+from app.core.agent.tools.url_contract import dedupe_by_fingerprint
 
 
 class WebSearchInput(BaseModel):
@@ -132,7 +133,9 @@ def _matches_domains(url: str, domains: set[str]) -> bool:
 
 def _is_time_sensitive_query(query: str) -> bool:
     lowered = query.lower()
-    return any(keyword in lowered for keyword in _TIME_SENSITIVE_INTENT) or bool(re.search(r"20\d{2}[-年/]\d{1,2}", query))
+    has_recent_keyword = any(keyword in lowered for keyword in _TIME_SENSITIVE_INTENT)
+    has_year_pattern = bool(re.search(r"20\d{2}[-年/]\d{1,2}", query))
+    return has_recent_keyword or has_year_pattern
 
 
 def _is_broad_research_query(query: str) -> bool:
@@ -505,6 +508,9 @@ async def _web_search(payload: dict[str, Any], session: Any | None) -> AgentTool
         candidate_results = [
             result for result in all_results if _matches_domains(str(result.get("url") or ""), requested_domains)
         ][:candidate_count]
+        # 模块 10 W2：URL 契约——规范化 + 指纹去重
+        # （同文不同 tracking 变体折叠为同一指纹），剔除量进 summary
+        candidate_results, dedupe_removed = dedupe_by_fingerprint([dict(r) for r in candidate_results])
 
         formatted = []
         now = datetime.now(ZoneInfo(settings.app_timezone))
@@ -520,6 +526,7 @@ async def _web_search(payload: dict[str, Any], session: Any | None) -> AgentTool
                 "originalIndex": i + 1,
                 "title": r.get("title", ""),
                 "url": r.get("url", ""),
+                "urlFingerprint": r.get("urlFingerprint", ""),
                 "content": r.get("content", ""),
                 "engine": r.get("engine", ""),
                 "recency": {
@@ -533,9 +540,10 @@ async def _web_search(payload: dict[str, Any], session: Any | None) -> AgentTool
         formatted = _diversify_results(ranked, max_results)
 
         quality = _score_search_quality(query, formatted)
+        dedupe_note = f"，URL 去重剔除 {dedupe_removed} 条" if dedupe_removed else ""
         summary_text = (
             f"搜索「{query}」返回 {len(formatted)} 条结果"
-            f"（候选 {len(candidate_results)} / 共 {len(all_results)} 条，召回 {recall_plan['reason']}）"
+            f"（候选 {len(candidate_results)} / 共 {len(all_results)} 条，召回 {recall_plan['reason']}{dedupe_note}）"
         )
         if formatted:
             summary_text += "。" + "；".join(f"{r['title'][:30]}" for r in formatted[:3])

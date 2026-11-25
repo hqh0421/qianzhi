@@ -18,6 +18,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.agent.tools.registry import AgentToolExecutionResult
+from app.core.agent.tools.url_contract import url_fingerprint
 
 # 请求阶段（stage trace 用；一个失败出口恰好一个阶段）
 STAGE_VALIDATE = "validate"
@@ -49,7 +50,7 @@ REASON_CODES: dict[str, ReasonCode] = {
     "http_forbidden": ReasonCode("http_forbidden", False, "source_skipped", "目标站点拒绝抓取（403）"),
     "http_not_found": ReasonCode("http_not_found", False, "source_skipped", "目标页面不存在（{status}）"),
     "http_rate_limited": ReasonCode("http_rate_limited", True, "retry_later", "目标站点限流（429），稍后重试"),
-    "http_server_error": ReasonCode("http_server_error", True, "retry_later", "站点服务端错误（{status}），稍后重试"),
+    "http_server_error": ReasonCode("http_server_error", True, "retry_later", "站点服务端错误（{status}）"),
     "http_client_error": ReasonCode("http_client_error", False, "source_skipped", "站点返回客户端错误（{status}）"),
     "unsupported_content_type": ReasonCode("unsupported_content_type", False, "source_skipped", "内容类型不支持抽取"),
     "connect_timeout": ReasonCode("connect_timeout", True, "retry_later", "连接目标站点超时"),
@@ -61,10 +62,14 @@ REASON_CODES: dict[str, ReasonCode] = {
     "request_error": ReasonCode("request_error", True, "retry_later", "联网请求失败"),
     "unexpected_fetch_error": ReasonCode("unexpected_fetch_error", False, "source_skipped", "网页读取失败"),
     # web_api_fetch 请求校验与 JSON 接口特有（模块 10 W1 收尾追加，稳定码只增不改）
-    "sensitive_params_blocked": ReasonCode("sensitive_params_blocked", False, "source_skipped", "请求包含凭据或敏感参数"),
+    "sensitive_params_blocked": ReasonCode(
+        "sensitive_params_blocked", False, "source_skipped", "请求包含凭据或敏感参数"
+    ),
     "unsafe_request_header": ReasonCode("unsafe_request_header", False, "source_skipped", "包含不允许的请求头"),
     "invalid_method_body": ReasonCode("invalid_method_body", False, "source_skipped", "HTTP 方法与请求体组合不合法"),
-    "redirect_missing_location": ReasonCode("redirect_missing_location", False, "source_skipped", "重定向响应缺少 Location"),
+    "redirect_missing_location": ReasonCode(
+        "redirect_missing_location", False, "source_skipped", "重定向缺少 Location"
+    ),
     "non_json_response": ReasonCode("non_json_response", False, "source_skipped", "接口响应不是有效 JSON"),
 }
 
@@ -113,6 +118,7 @@ def fetch_failure(
         summary = summary_template
     if summary_detail:
         summary = f"{summary}：{summary_detail[:160]}"
+    fingerprint = url_fingerprint(url)
     data: dict[str, Any] = {
         "url": url,
         "errorCode": reason.code,
@@ -120,6 +126,8 @@ def fetch_failure(
         "recoverable": reason.recoverable,
         "outcome": reason.outcome,
     }
+    if fingerprint:
+        data["urlFingerprint"] = fingerprint
     if final_url is not None:
         data["finalUrl"] = final_url
     if status_code is not None:

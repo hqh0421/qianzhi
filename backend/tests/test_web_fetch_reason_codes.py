@@ -255,3 +255,84 @@ def test_api_fetch_success_path_unchanged():
     assert result.ok is True
     assert result.data["json"] == {"ok": True}
     assert "errorCode" not in result.data
+
+
+# ── 10/W2 URL 契约：可校验/可追踪/可去重 ─────────────────────────────
+
+
+def test_url_contract_normalize_strips_tracking_and_fragment():
+    from app.core.agent.tools.url_contract import normalize_url
+
+    assert (
+        normalize_url("HTTPS://WWW.Example.com/a/?utm_source=x&id=3&utm_campaign=y#frag")
+        == "https://www.example.com/a?id=3"
+    )
+    assert normalize_url("https://example.com/path/") == "https://example.com/path"
+    assert normalize_url("https://example.com/") == "https://example.com/"
+    assert normalize_url("https://example.com:443/p") == "https://example.com/p"
+    assert normalize_url("http://example.com:80/p") == "http://example.com/p"
+    # 业务参数一概保留、原序不变
+    assert normalize_url("https://e.com/p?b=2&a=1") == "https://e.com/p?b=2&a=1"
+
+
+def test_url_contract_validate_rejects_bad_candidates():
+    from app.core.agent.tools.url_contract import validate_candidate_url
+
+    ok, _ = validate_candidate_url("https://example.com/a")
+    assert ok
+    for bad in ("", "ftp://x", "https://e.com/\x01", "https://" + "a" * 3000 + ".com"):
+        ok, reason = validate_candidate_url(bad)
+        assert not ok and reason
+
+
+def test_url_contract_fingerprint_folds_tracking_variants():
+    from app.core.agent.tools.url_contract import url_fingerprint
+
+    variants = [
+        "https://news.example.com/story?id=9&utm_source=weixin",
+        "https://news.example.com/story?id=9",
+        "https://news.example.com/story?id=9#top",
+    ]
+    prints = {url_fingerprint(v) for v in variants}
+    assert len(prints) == 1, "同文不同 tracking 变体必须折叠为同一指纹"
+    assert len(next(iter(prints))) == 16
+
+
+def test_dedupe_by_fingerprint_keeps_first_and_reports_removed():
+    from app.core.agent.tools.url_contract import dedupe_by_fingerprint
+
+    items = [
+        {"url": "https://x.com/a?utm_source=w", "rank": 1},
+        {"url": "https://x.com/a", "rank": 2},
+        {"url": "https://y.com/b", "rank": 3},
+    ]
+    kept, removed = dedupe_by_fingerprint(items)
+    assert removed == 1
+    assert [item["url"] for item in kept] == ["https://x.com/a", "https://y.com/b"]
+    assert all(item["urlFingerprint"] for item in kept)
+
+
+def test_search_and_fetch_share_fingerprint_contract():
+    """跨工具追踪：web_search 输出的指纹与 web_fetch 失败数据的指纹同算法同键。"""
+    import asyncio
+
+    from app.core.agent.tools.url_contract import url_fingerprint
+
+    fake = {"response": _FakeResponse(status_code=429)}
+    result = _run_fetch(client_kwargs=fake)
+    url = result.data["url"]
+    assert result.data["urlFingerprint"] == url_fingerprint(url)
+    assert len(result.data["urlFingerprint"]) == 16
+
+
+def test_web_search_wiring_dedupes_before_ranking():
+    """web_search 在排序前去重（源扫描）：同文 tracking 变体不占 max_results 名额。"""
+    from pathlib import Path
+
+    source = (
+        Path(__file__).resolve().parents[1] / "app" / "core" / "agent" / "tools" / "web_search.py"
+    ).read_text(encoding="utf-8")
+    dedupe_index = source.index("dedupe_by_fingerprint(")
+    rank_index = source.index("_rank_search_results(query, formatted")
+    assert dedupe_index < rank_index, "去重必须发生在排序/截断之前"
+    assert '"urlFingerprint": r.get("urlFingerprint", "")' in source

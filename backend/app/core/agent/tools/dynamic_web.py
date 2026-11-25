@@ -35,6 +35,7 @@ from app.core.agent.tools.fetch_errors import (
     fetch_failure,
 )
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
+from app.core.agent.tools.url_contract import url_fingerprint
 from app.core.agent.tools.web_fetch import _clean_html_text, _is_private_host
 from app.schemas.model import BaseSchema
 
@@ -1126,6 +1127,7 @@ async def _web_api_fetch(payload: dict[str, Any], session: Any | None) -> AgentT
                         summary=f"已读取公开 JSON 接口，返回 {len(clipped)} 字符" + ("（已截断）" if truncated else ""),
                         data={
                             "url": original_url,
+                            "urlFingerprint": url_fingerprint(original_url),
                             "finalUrl": final_url,
                             "statusCode": response.status_code,
                             "contentType": content_type,

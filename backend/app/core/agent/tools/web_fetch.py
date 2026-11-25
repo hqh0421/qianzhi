@@ -30,6 +30,7 @@ from app.core.agent.tools.fetch_errors import (
     fetch_failure,
 )
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
+from app.core.agent.tools.url_contract import url_fingerprint
 
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_REDIRECTS = 5
@@ -522,6 +523,7 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                 ),
                 data={
                     "url": url,
+                    "urlFingerprint": url_fingerprint(url),
                     "finalUrl": final_url,
                     "title": title,
                     "contentType": content_type,
@@ -554,6 +556,7 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
             ),
             data={
                 "url": url,
+                "urlFingerprint": url_fingerprint(url),
                 "finalUrl": final_url,
                 "title": title,
                 "contentType": content_type,

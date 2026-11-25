@@ -63,7 +63,8 @@ async def test_workspace_materialization_is_verified_scoped_and_idempotent() -> 
     service = BuiltinSkillService(None, storage=storage)
     service._repo = repository
 
-    assert await service.ensure_workspace("workspace-a") == 2
+    # catalog 现有 3 个内置 skill（skill-creator / rpa-browser / ppt-master）
+    assert await service.ensure_workspace("workspace-a") == 3
     assert await service.ensure_workspace("workspace-a") == 0
 
     row = await repository.get_by_name("workspace-a", "skill-creator")
@@ -73,7 +74,7 @@ async def test_workspace_materialization_is_verified_scoped_and_idempotent() -> 
     assert row.trust_status == "verified"
     assert row.enabled is True
     assert row.package_object_key.startswith("workspace/workspace-a/skills/builtin_")
-    assert len(storage.uploads) == 2
+    assert len(storage.uploads) == 3
 
 
 def test_builtin_skill_cannot_be_edited() -> None:
