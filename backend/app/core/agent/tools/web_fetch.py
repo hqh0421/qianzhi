@@ -6,6 +6,7 @@ returns cleaned text snippets so the agent is not limited to search summaries.
 
 from __future__ import annotations
 
+import asyncio
 import html
 import ipaddress
 import re
@@ -20,7 +21,6 @@ from trafilatura import bare_extraction, extract
 from app.core.agent.tools.fetch_errors import (
     STAGE_DECODE,
     STAGE_DNS_CONNECT,
-    STAGE_EXTRACT,
     STAGE_READ,
     STAGE_REDIRECT,
     STAGE_STATUS,
@@ -368,24 +368,53 @@ def _decode_response_text(response: httpx.Response) -> tuple[str, str]:
     return best_text, best_encoding
 
 
-async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolExecutionResult:
-    del session
-    url = str(payload.get("url") or "").strip()
-    max_chars = int(payload.get("max_chars") or payload.get("maxChars") or 12000)
-    cursor = max(0, int(payload.get("cursor") or 0))
-    timeout_seconds = int(payload.get("timeout_seconds") or payload.get("timeoutSeconds") or 12)
+_FETCH_RETRY_BACKOFF_SECONDS = 0.6
+_FETCH_MAX_ATTEMPTS = 2
+_RETRYABLE_FETCH_CODES = {
+    "http_rate_limited",
+    "http_server_error",
+    "connect_timeout",
+    "read_timeout",
+    "pool_timeout",
+    "request_timeout",
+    "tls_error",
+    "connect_error",
+    "request_error",
+}
 
+
+class FetchFailureSignalError(Exception):
+    """已分类失败的进程内信号：携带构造好的失败结果，由重试层决定返回或再试。"""
+
+    def __init__(self, result: AgentToolExecutionResult) -> None:
+        super().__init__(result.summary)
+        self.result = result
+
+
+def _is_retryable_failure(result: AgentToolExecutionResult) -> bool:
+    data = result.data or {}
+    return bool(data.get("recoverable")) and data.get("errorCode") in _RETRYABLE_FETCH_CODES
+
+
+async def _download_once(url: str, timeout_seconds: int) -> tuple[bytes, httpx.Response]:
+    """单次抓取（含重定向链与安全校验），返回 (raw_bytes, response)。
+
+    分类失败以 FetchFailureSignalError 抛出（携带已构造结果）；HTTP 层之外的安全
+    语义（内网判定/重定向目标校验）都在此层完成，重试层无需重复。
+    """
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        return fetch_failure("invalid_url", stage=STAGE_VALIDATE, url=url)
-    if _is_private_host(parsed.hostname or ""):
-        return fetch_failure(
-            "private_host_blocked",
-            stage=STAGE_VALIDATE,
-            url=url,
-            errors=["URL host resolves to a private, loopback, local, multicast, or reserved address"],
+        raise FetchFailureSignalError(fetch_failure("invalid_url", stage=STAGE_VALIDATE, url=url))
+    # DNS 解析（含内网判定）移出事件循环：socket.getaddrinfo 是阻塞调用
+    if await asyncio.to_thread(_is_private_host, parsed.hostname or ""):
+        raise FetchFailureSignalError(
+            fetch_failure(
+                "private_host_blocked",
+                stage=STAGE_VALIDATE,
+                url=url,
+                errors=["URL host resolves to a private, loopback, local, multicast, or reserved address"],
+            )
         )
-
     try:
         async with httpx.AsyncClient(
             timeout=timeout_seconds,
@@ -404,14 +433,16 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                 if (
                     current_parsed.scheme not in {"http", "https"}
                     or not current_parsed.netloc
-                    or _is_private_host(current_parsed.hostname or "")
+                    or await asyncio.to_thread(_is_private_host, current_parsed.hostname or "")
                 ):
-                    return fetch_failure(
-                        "redirect_insecure",
-                        stage=STAGE_REDIRECT,
-                        url=url,
-                        final_url=current_url,
-                        errors=["Redirect target is not a public HTTP/HTTPS address"],
+                    raise FetchFailureSignalError(
+                        fetch_failure(
+                            "redirect_insecure",
+                            stage=STAGE_REDIRECT,
+                            url=url,
+                            final_url=current_url,
+                            errors=["Redirect target is not a public HTTP/HTTPS address"],
+                        )
                     )
                 async with client.stream("GET", current_url) as streamed_response:
                     response = streamed_response
@@ -420,139 +451,155 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                         if not location:
                             break
                         if redirect_count >= MAX_REDIRECTS:
-                            return fetch_failure(
-                                "redirect_loop",
-                                stage=STAGE_REDIRECT,
-                                url=url,
-                                final_url=current_url,
+                            raise FetchFailureSignalError(
+                                fetch_failure("redirect_loop", stage=STAGE_REDIRECT, url=url, final_url=current_url)
                             )
                         current_url = urljoin(str(response.url), location)
                         continue
                     declared_length = response.headers.get("content-length")
                     if declared_length and declared_length.isdigit() and int(declared_length) > MAX_RESPONSE_BYTES:
-                        return fetch_failure(
-                            "response_too_large",
-                            stage=STAGE_READ,
-                            url=url,
-                            final_url=str(response.url),
-                            max_response_bytes=MAX_RESPONSE_BYTES,
-                        )
-                    chunks: list[bytes] = []
-                    downloaded = 0
-                    async for chunk in response.aiter_bytes():
-                        downloaded += len(chunk)
-                        if downloaded > MAX_RESPONSE_BYTES:
-                            return fetch_failure(
+                        raise FetchFailureSignalError(
+                            fetch_failure(
                                 "response_too_large",
                                 stage=STAGE_READ,
                                 url=url,
                                 final_url=str(response.url),
                                 max_response_bytes=MAX_RESPONSE_BYTES,
                             )
+                        )
+                    chunks: list[bytes] = []
+                    downloaded = 0
+                    async for chunk in response.aiter_bytes():
+                        downloaded += len(chunk)
+                        if downloaded > MAX_RESPONSE_BYTES:
+                            raise FetchFailureSignalError(
+                                fetch_failure(
+                                    "response_too_large",
+                                    stage=STAGE_READ,
+                                    url=url,
+                                    final_url=str(response.url),
+                                    max_response_bytes=MAX_RESPONSE_BYTES,
+                                )
+                            )
                         chunks.append(chunk)
                     raw_content = b"".join(chunks)
                     break
             if response is None:
                 raise RuntimeError("No HTTP response received")
-        content_type = response.headers.get("content-type", "")
-        final_url = str(response.url)
         if response.status_code >= 400:
             reason = classify_http_status(response.status_code)
-            return fetch_failure(
-                reason.code,
-                stage=STAGE_STATUS,
-                url=url,
-                final_url=final_url,
-                status_code=response.status_code,
+            raise FetchFailureSignalError(
+                fetch_failure(
+                    reason.code,
+                    stage=STAGE_STATUS,
+                    url=url,
+                    final_url=str(response.url),
+                    status_code=response.status_code,
+                )
             )
-        is_supported_text = any(
-            marker in content_type
-            for marker in ("text/html", "text/plain", "application/xhtml")
-        )
-        if not is_supported_text:
-            return fetch_failure(
-                "unsupported_content_type",
-                stage=STAGE_DECODE,
-                url=url,
-                final_url=final_url,
-                content_type=content_type,
-            )
+        return raw_content, response
+    except httpx.TimeoutException as exc:
+        if isinstance(exc, httpx.ConnectTimeout):
+            code = "connect_timeout"
+        elif isinstance(exc, httpx.ReadTimeout):
+            code = "read_timeout"
+        elif isinstance(exc, httpx.PoolTimeout):
+            code = "pool_timeout"
+        else:
+            code = "request_timeout"
+        raise FetchFailureSignalError(fetch_failure(code, stage=STAGE_DNS_CONNECT, url=url)) from exc
+    except httpx.ConnectError as exc:
+        cause_text = (str(getattr(exc, "__cause__", None) or "") + str(exc)).lower()
+        code = "tls_error" if ("ssl" in cause_text or "certificate" in cause_text) else "connect_error"
+        stage = STAGE_TLS if code == "tls_error" else STAGE_DNS_CONNECT
+        raise FetchFailureSignalError(
+            fetch_failure(code, stage=stage, url=url, summary_detail=str(exc)[:160])
+        ) from exc
+    except httpx.RequestError as exc:
+        detail = type(exc).__name__.removesuffix("Error").lower() or "request_error"
+        raise FetchFailureSignalError(
+            fetch_failure("request_error", stage=STAGE_DNS_CONNECT, url=url, summary_detail=detail)
+        ) from exc
 
-        decoded_headers = {
-            key: value
-            for key, value in response.headers.items()
-            if key.lower() not in {"content-encoding", "content-length"}
-        }
-        buffered_response = httpx.Response(
-            status_code=response.status_code,
-            headers=decoded_headers,
-            content=raw_content,
-            request=httpx.Request("GET", final_url),
+
+async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolExecutionResult:
+    del session
+    url = str(payload.get("url") or "").strip()
+    max_chars = int(payload.get("max_chars") or payload.get("maxChars") or 12000)
+    cursor = max(0, int(payload.get("cursor") or 0))
+    timeout_seconds = int(payload.get("timeout_seconds") or payload.get("timeoutSeconds") or 12)
+
+    # 10/W3：可重试失败（429/5xx/超时/连接类）GET 有界重试一次，固定短退避
+    raw_content = b""
+    response: httpx.Response | None = None
+    for attempt in range(_FETCH_MAX_ATTEMPTS):
+        try:
+            raw_content, response = await _download_once(url, timeout_seconds)
+            break
+        except FetchFailureSignalError as signal:
+            if attempt + 1 < _FETCH_MAX_ATTEMPTS and _is_retryable_failure(signal.result):
+                await asyncio.sleep(_FETCH_RETRY_BACKOFF_SECONDS)
+                continue
+            return signal.result
+
+    final_url = str(response.url)
+    status_code = response.status_code
+    content_type = response.headers.get("content-type", "")
+    is_supported_text = any(
+        marker in content_type
+        for marker in ("text/html", "text/plain", "application/xhtml")
+    )
+    if not is_supported_text:
+        return fetch_failure(
+            "unsupported_content_type",
+            stage=STAGE_DECODE,
+            url=url,
+            final_url=final_url,
+            content_type=content_type,
         )
-        raw_text, encoding = _decode_response_text(buffered_response)
-        extracted = _extract_structured_content(raw_text, final_url)
-        title = extracted["title"]
-        main_text = extracted["text"]
-        fallback_text = extracted["fallbackText"]
-        content_signals = _analyze_static_content(raw_text, fallback_text)
-        javascript_shell = bool(content_signals["requiresBrowser"])
-        extraction_metrics = _content_quality_metrics(main_text, fallback_text, raw_text)
-        preserve_broad_text = (
-            javascript_shell
-            or extraction_metrics["mainContentRatio"] < 0.25
-            or extraction_metrics["linkTextRatio"] > 0.45
-        )
-        text = fallback_text if preserve_broad_text else main_text
-        if preserve_broad_text:
-            fallback_title, _ = _clean_html_text(raw_text)
-            title = fallback_title or title
-        quality = _score_fetch_quality(
-            text,
-            title,
-            javascript_shell=javascript_shell,
-            content_signals=content_signals,
-            extraction_metrics=extraction_metrics,
-        )
-        if javascript_shell:
-            return AgentToolExecutionResult(
-                ok=True,
-                summary=(
-                    f"已读取网页 {title or final_url} 的静态内容，但检测到动态加载或空值占位信号；"
-                    "这些信号仅表示静态提取可能不完整，请结合任务判断是否使用 "
-                    "browser_network_discover 获取渲染正文和候选公开数据接口。"
-                ),
-                data={
-                    "url": url,
-                    "urlFingerprint": url_fingerprint(url),
-                    "finalUrl": final_url,
-                    "title": title,
-                    "contentType": content_type,
-                    "encoding": encoding,
-                    "quality": quality,
-                    "text": text,
-                    "mainText": main_text,
-                    "fallbackText": fallback_text,
-                    "markdown": extracted["markdown"],
-                    "metadata": extracted["metadata"],
-                    "sections": extracted["sections"],
-                    "extractionMethod": extracted["extractionMethod"],
-                    "textChars": len(text),
-                    "rawTextChars": len(text),
-                    "requiresBrowser": True,
-                },
-                errors=None,
-            )
-        clipped = text[cursor:cursor + max_chars]
-        truncated = cursor + len(clipped) < len(text)
-        markdown = extracted["markdown"]
-        clipped_markdown = markdown[cursor:cursor + max_chars]
-        summary_title = f"《{title[:60]}》" if title else final_url
-        quality_note = f"，正文质量 {quality['level']}"
+
+    decoded_headers = {
+        key: value
+        for key, value in response.headers.items()
+        if key.lower() not in {"content-encoding", "content-length"}
+    }
+    buffered_response = httpx.Response(
+        status_code=status_code,
+        headers=decoded_headers,
+        content=raw_content,
+        request=httpx.Request("GET", final_url),
+    )
+    raw_text, encoding = _decode_response_text(buffered_response)
+    extracted = _extract_structured_content(raw_text, final_url)
+    title = extracted["title"]
+    main_text = extracted["text"]
+    fallback_text = extracted["fallbackText"]
+    content_signals = _analyze_static_content(raw_text, fallback_text)
+    javascript_shell = bool(content_signals["requiresBrowser"])
+    extraction_metrics = _content_quality_metrics(main_text, fallback_text, raw_text)
+    preserve_broad_text = (
+        javascript_shell
+        or extraction_metrics["mainContentRatio"] < 0.25
+        or extraction_metrics["linkTextRatio"] > 0.45
+    )
+    text = fallback_text if preserve_broad_text else main_text
+    if preserve_broad_text:
+        fallback_title, _ = _clean_html_text(raw_text)
+        title = fallback_title or title
+    quality = _score_fetch_quality(
+        text,
+        title,
+        javascript_shell=javascript_shell,
+        content_signals=content_signals,
+        extraction_metrics=extraction_metrics,
+    )
+    if javascript_shell:
         return AgentToolExecutionResult(
             ok=True,
             summary=(
-                f"已读取网页正文 {summary_title}，返回 {len(clipped)} 字符{quality_note}"
-                + ("（已截断）" if truncated else "")
+                f"已读取网页 {title or final_url} 的静态内容，但检测到动态加载或空值占位信号；"
+                "这些信号仅表示静态提取可能不完整，请结合任务判断是否使用 "
+                "browser_network_discover 获取渲染正文和候选公开数据接口。"
             ),
             data={
                 "url": url,
@@ -562,61 +609,56 @@ async def _web_fetch(payload: dict[str, Any], session: Any | None) -> AgentToolE
                 "contentType": content_type,
                 "encoding": encoding,
                 "quality": quality,
-                "text": clipped,
-                "mainText": main_text[cursor:cursor + max_chars],
-                "fallbackText": fallback_text[cursor:cursor + max_chars],
-                "markdown": clipped_markdown,
+                "text": text,
+                "mainText": main_text,
+                "fallbackText": fallback_text,
+                "markdown": extracted["markdown"],
                 "metadata": extracted["metadata"],
                 "sections": extracted["sections"],
                 "extractionMethod": extracted["extractionMethod"],
-                "textChars": len(clipped),
+                "textChars": len(text),
                 "rawTextChars": len(text),
-                "truncated": truncated,
-                "totalChars": len(text),
-                "returnedChars": len(clipped),
-                "cursor": cursor,
-                "nextCursor": cursor + len(clipped) if truncated else None,
+                "requiresBrowser": True,
             },
             errors=None,
         )
-    except httpx.TimeoutException as exc:
-        if isinstance(exc, httpx.ConnectTimeout):
-            error_code = "connect_timeout"
-        elif isinstance(exc, httpx.ReadTimeout):
-            error_code = "read_timeout"
-        elif isinstance(exc, httpx.PoolTimeout):
-            error_code = "pool_timeout"
-        else:
-            error_code = "request_timeout"
-        return fetch_failure(error_code, stage=STAGE_DNS_CONNECT, url=url)
-    except httpx.ConnectError as exc:
-        cause_chain = str(getattr(exc, "__cause__", None) or "").lower() + str(exc).lower()
-        stage = STAGE_TLS if "ssl" in cause_chain or "certificate" in cause_chain else STAGE_DNS_CONNECT
-        return fetch_failure(
-            "tls_error" if stage == STAGE_TLS else "connect_error",
-            stage=stage,
-            url=url,
-            summary_detail=str(exc)[:160],
-        )
-    except httpx.RequestError as exc:
-        error_code = type(exc).__name__.removesuffix("Error").lower() or "request_error"
-        return fetch_failure(
-            "request_error",
-            stage=STAGE_DNS_CONNECT,
-            url=url,
-            summary_detail=error_code,
-        )
-    except Exception as exc:
-        error_type = type(exc).__name__ or "UnexpectedError"
-        detail = str(exc).strip()
-        safe_detail = f"{error_type}: {detail[:140]}" if detail else error_type
-        return fetch_failure(
-            "unexpected_fetch_error",
-            stage=STAGE_EXTRACT,
-            url=url,
-            summary_detail=safe_detail,
-            errors=[error_type],
-        )
+    clipped = text[cursor:cursor + max_chars]
+    truncated = cursor + len(clipped) < len(text)
+    markdown = extracted["markdown"]
+    clipped_markdown = markdown[cursor:cursor + max_chars]
+    summary_title = f"《{title[:60]}》" if title else final_url
+    quality_note = f"，正文质量 {quality['level']}"
+    return AgentToolExecutionResult(
+        ok=True,
+        summary=(
+            f"已读取网页正文 {summary_title}，返回 {len(clipped)} 字符{quality_note}"
+            + ("（已截断）" if truncated else "")
+        ),
+        data={
+            "url": url,
+            "urlFingerprint": url_fingerprint(url),
+            "finalUrl": final_url,
+            "title": title,
+            "contentType": content_type,
+            "encoding": encoding,
+            "quality": quality,
+            "text": clipped,
+            "mainText": main_text[cursor:cursor + max_chars],
+            "fallbackText": fallback_text[cursor:cursor + max_chars],
+            "markdown": clipped_markdown,
+            "metadata": extracted["metadata"],
+            "sections": extracted["sections"],
+            "extractionMethod": extracted["extractionMethod"],
+            "textChars": len(clipped),
+            "rawTextChars": len(text),
+            "truncated": truncated,
+            "totalChars": len(text),
+            "returnedChars": len(clipped),
+            "cursor": cursor,
+            "nextCursor": cursor + len(clipped) if truncated else None,
+        },
+        errors=None,
+    )
 
 
 def register_web_fetch_tools(registry: AgentToolRegistry) -> None:
