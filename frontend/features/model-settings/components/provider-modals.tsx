@@ -98,7 +98,7 @@ function RagflowPresetPicker({
   useEffect(() => {
     let cancelled = false
     setLoading(true)
-    void loadProviderModelPresets(provider.name)
+    void loadProviderModelPresets(provider)
       .then((items) => {
         if (!cancelled)
           setModels(items.filter(item => provider.supportedTypes.includes(item.type)))
@@ -112,7 +112,7 @@ function RagflowPresetPicker({
           setLoading(false)
       })
     return () => { cancelled = true }
-  }, [provider.name, provider.supportedTypes])
+  }, [provider])
 
   useEffect(() => {
     function closeOnOutsideClick(event: MouseEvent) {
@@ -143,7 +143,7 @@ function RagflowPresetPicker({
         <input
           onChange={event => setQuery(event.target.value)}
           onFocus={() => setOpen(true)}
-          placeholder={loading ? '正在加载 RAGFlow 模型目录…' : models.length ? `搜索 ${models.length} 个预置模型` : '该供应商支持自定义模型标识'}
+          placeholder={loading ? '正在加载模型市场目录…' : models.length ? `搜索 ${models.length} 个预置模型` : '该供应商支持自定义模型标识'}
           value={query}
         />
         <ChevronDown aria-hidden className={open ? 'open' : ''} size={15} />
@@ -171,7 +171,7 @@ function RagflowPresetPicker({
           </div>
         ) : null}
       </div>
-      <small className="fieldHint">模型预设同步自仓库内 RAGFlow 清单；选择后仍可修改模型标识和参数。</small>
+      <small className="fieldHint">模型预设来自 models.dev 开源目录（后端每日自动同步，离线时回退内置清单）；选择后仍可修改模型标识和参数。</small>
     </div>
   )
 }
@@ -281,13 +281,13 @@ export function ModelConfigModal({
                 .map(model => ({ modelId: model.modelId, type: model.type }))}
               onSelect={preset => onChange({
                 ...form,
-                name: preset.name,
+                name: preset.displayName || preset.name,
                 modelId: preset.name,
                 type: preset.type,
                 maxTokens: preset.maxTokens,
                 contextWindow: preset.contextWindow,
                 thinkingMode: preset.thinkingMode,
-                multimodalEnabled: false,
+                multimodalEnabled: preset.multimodal ?? false,
               })}
               provider={provider}
             />

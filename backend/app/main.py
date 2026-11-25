@@ -38,6 +38,7 @@ from app.libs.logging import configure_stdio_utf8, get_logger, setup_logging
 from app.services.agent_event_store import agent_event_retention_loop
 from app.services.agent_native_runtime_resources import agent_native_runtime_resources
 from app.services.harness_reaper_service import harness_reaper_loop
+from app.services.model_marketplace_sync_service import catalog_sync_loop
 from app.services.object_storage_service import ObjectStorageService
 from app.services.outbox_reconcile_service import run_outbox_reconcile_loop
 from app.services.workflow_schedule_service import scheduler_loop
@@ -123,6 +124,8 @@ async def lifespan(app: FastAPI):
     harness_reaper_task = asyncio.create_task(harness_reaper_loop())
     # 18/FR-7：提交窗口 outbox 收敛器（自动对账闭环）。
     outbox_reconcile_task = asyncio.create_task(run_outbox_reconcile_loop())
+    # 模型市场目录定时同步（models.dev -> model_marketplace_*，默认每日一次）。
+    catalog_sync_task = asyncio.create_task(catalog_sync_loop())
     native_runtime_started = False
     try:
         # Native is fail-closed: a missing or stale agent runtime schema aborts API
@@ -135,6 +138,7 @@ async def lifespan(app: FastAPI):
         harness_reaper_task.cancel()
         await asyncio.gather(
             schedule_task, event_retention_task, harness_reaper_task, outbox_reconcile_task,
+            catalog_sync_task,
             return_exceptions=True,
         )
         await stop_agent_runtime_resources(native_runtime_started)

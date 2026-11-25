@@ -1,6 +1,7 @@
 """模型配置 API。"""
 
 import asyncio
+import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -22,11 +23,13 @@ from app.models.model_config import ModelConfig
 from app.schemas.model import (
     AgentModelPolicy,
     AgentModelPolicyResponse,
+    MarketplaceSyncResponse,
     ModelCatalogRequest,
     ModelCatalogResponse,
     ModelConfigRequest,
     ModelConfigResponse,
     ModelEnabledRequest,
+    ModelPresetsResponse,
     ModelTestRequest,
     ModelTestResponse,
 )
@@ -201,6 +204,58 @@ async def save_model_catalog(
         raise
     finally:
         await session.close()
+
+
+@router.get("/catalog/presets/{provider_id}")
+async def get_marketplace_presets(
+    provider_id: str,
+    _: WorkspaceContext = Depends(require_workspace_capability("model.read")),
+):
+    """模型市场预设清单：models.dev 定时同步的全局可选模型（只读）。"""
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{0,63}", provider_id):
+        raise HTTPException(status_code=422, detail="非法的供应商标识")
+    from app.services.model_marketplace_sync_service import get_provider_presets
+
+    logger.info("GET /model/catalog/presets/%s", provider_id)
+    data = await get_provider_presets(provider_id)
+    return {"presets": ModelPresetsResponse.model_validate(data)}
+
+
+@router.post("/catalog/presets/sync")
+async def sync_marketplace_presets(
+    context: WorkspaceContext = Depends(require_workspace_capability("credential.manage")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """手动触发一次模型市场目录同步（拉取 models.dev 快照并整体替换全局清单）。"""
+    from app.services.model_marketplace_sync_service import run_marketplace_sync_once
+
+    logger.info("POST /model/catalog/presets/sync")
+    session = session_factory.create_session()
+    try:
+        stats = await run_marketplace_sync_once()
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="model.marketplace.synced",
+            resource_type="model_marketplace",
+            metadata={
+                "ok": stats["ok"],
+                "channel": stats["channel"],
+                "providerCount": stats["provider_count"],
+                "modelCount": stats["model_count"],
+            },
+        )
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        logger.exception("Marketplace sync audit log failed")
+        raise
+    finally:
+        await session.close()
+    if not stats["ok"]:
+        raise HTTPException(status_code=502, detail=f"模型市场同步失败：{stats['error'][:200]}")
+    return {"sync": MarketplaceSyncResponse.model_validate(stats)}
 
 
 @router.get("/agent-policy", response_model=AgentModelPolicyResponse)

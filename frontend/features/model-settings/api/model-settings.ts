@@ -30,6 +30,40 @@ export const modelSettingsPaths = {
   enabled: (modelId: string) => `/model/catalog/models/${modelId}/enabled`,
   impact: (modelId: string) => `/model/catalog/models/${modelId}/impact`,
   agentPolicy: '/model/agent-policy',
+  presets: (providerId: string) => `/model/catalog/presets/${providerId}`,
+  presetsSync: '/model/catalog/presets/sync',
+}
+
+export type MarketplacePresetItem = {
+  modelId: string
+  name: string
+  type: CatalogModelType
+  contextWindow: number
+  maxOutputTokens: number
+  thinkingMode: boolean
+  toolCall: boolean
+  multimodal: boolean
+  knowledgeCutoff: string
+  releaseDate: string
+  priceInput: number | null
+  priceOutput: number | null
+  status: string
+  openWeights: boolean
+}
+
+export type MarketplacePresets = {
+  providerId: string
+  mapped: boolean
+  presets: MarketplacePresetItem[]
+  syncedAt: string
+}
+
+export function getProviderPresets(providerId: string) {
+  return apiGet<{ presets?: MarketplacePresets; error?: string }>(modelSettingsPaths.presets(providerId))
+}
+
+export function syncMarketplacePresets() {
+  return apiPost<{ sync?: { ok: boolean; channel: string; sourceVersion: string; providerCount: number; modelCount: number; error: string }; error?: string }>(modelSettingsPaths.presetsSync, {})
 }
 
 export function getAgentModelPolicy() {

@@ -216,6 +216,45 @@ class ModelEnabledRequest(BaseSchema):
     impact_hash: str = Field(default="", alias="impactHash", max_length=64)
 
 
+class ModelPresetItem(BaseSchema):
+    """模型市场预设条目（来源 models.dev 定时同步）。"""
+
+    model_config = ConfigDict(extra="ignore", alias_generator=to_camel, populate_by_name=True)
+
+    model_id: str
+    name: str
+    type: str
+    context_window: int = 0
+    max_output_tokens: int = 0
+    thinking_mode: bool = False
+    tool_call: bool = False
+    multimodal: bool = False
+    knowledge_cutoff: str = ""
+    release_date: str = ""
+    price_input: float | None = None
+    price_output: float | None = None
+    status: str = ""
+    open_weights: bool = False
+
+
+class ModelPresetsResponse(BaseSchema):
+    model_config = ConfigDict(extra="ignore", alias_generator=to_camel, populate_by_name=True)
+
+    provider_id: str
+    mapped: bool
+    presets: list[ModelPresetItem] = Field(default_factory=list)
+    synced_at: str = ""
+
+
+class MarketplaceSyncResponse(BaseSchema):
+    ok: bool
+    channel: str = ""
+    source_version: str = ""
+    provider_count: int = 0
+    model_count: int = 0
+    error: str = ""
+
+
 def _validate_endpoint(value: str, *, allow_empty: bool, allow_local_mock: bool) -> str:
     normalized = value.strip()
     if not normalized and allow_empty:

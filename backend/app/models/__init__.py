@@ -36,6 +36,11 @@ from app.models.integration_provider_config import IntegrationProviderConfig
 from app.models.integration_release_operation import IntegrationReleaseOperation
 from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocument, KnowledgeProcessRule, KnowledgeQuery
 from app.models.model_config import ModelConfig, ModelProviderConfig
+from app.models.model_marketplace import (
+    ModelMarketplaceModel,
+    ModelMarketplaceProvider,
+    ModelMarketplaceSync,
+)
 from app.models.rpa_browser_task import RpaBrowserCheckpoint, RpaBrowserStep, RpaBrowserTask
 from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
 from app.models.workflow_checkpoint import WorkflowCheckpoint
@@ -90,6 +95,9 @@ __all__ = [
     "IntegrationReleaseOperation",
     "ModelConfig",
     "ModelProviderConfig",
+    "ModelMarketplaceModel",
+    "ModelMarketplaceProvider",
+    "ModelMarketplaceSync",
     "RpaBrowserTask",
     "RpaBrowserStep",
     "RpaBrowserCheckpoint",

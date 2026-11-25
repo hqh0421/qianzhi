@@ -18,6 +18,18 @@ class Settings(BaseSettings):
     integration_oauth_refresh_lock_wait_seconds: float = 8.0
     integration_oauth_refresh_lock_lease_seconds: int = 30
     integration_oauth_refresh_lock_redis_timeout_seconds: float = 0.5
+    # 模型市场目录同步（models.dev 开源数据库，MIT）。
+    # 国内通道优先：npmmirror 的 @opencode-ai/models 官方 SDK 包内含全量离线快照；
+    # 直连 api.json 作为备用通道（海外/代理环境下可用，国内实测周期性 stall）。
+    catalog_sync_enabled: bool = True
+    catalog_sync_interval_hours: float = 24.0
+    catalog_sync_check_interval_seconds: int = 1800
+    catalog_sync_first_check_delay_seconds: int = 30
+    catalog_sync_npm_registry: str = "https://registry.npmmirror.com"
+    catalog_sync_npm_package: str = "@opencode-ai/models"
+    catalog_sync_direct_url: str = "https://models.dev/api.json"
+    catalog_sync_timeout_seconds: int = 120
+    catalog_sync_proxy_url: str = ""  # 仅直连通道使用；空 = 不走代理
     dingtalk_dws_poc_enabled: bool = False
     dingtalk_dws_executable: str = "dws"
     app_env: str = "development"
