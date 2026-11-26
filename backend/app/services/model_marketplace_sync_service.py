@@ -48,7 +48,9 @@ QIANZHI_TO_MODELSDV: dict[str, tuple[str, ...]] = {
     "deepseek": ("deepseek",),
     "moonshot": ("moonshotai", "moonshotai-cn"),
     "tongyi-qianwen": ("alibaba", "alibaba-cn"),
-    "zhipu-ai": ("zhipuai",),
+    # Z.AI（zai）是智谱较新品牌，models.dev 两侧都有条目且 zai 更全（glm-5.3-flashx 等）；
+    # 并入取并集，同名 model_id 按 release_date 排序去重
+    "zhipu-ai": ("zhipuai", "zai"),
     "xai": ("xai",),
     "mistral": ("mistral",),
     "minimax": ("minimax", "minimax-cn"),
@@ -420,10 +422,12 @@ async def get_provider_presets(provider_id: str) -> dict:
         presets.append({
             "model_id": row.model_id,
             "name": row.name or row.model_id,
-            "model_type": row.model_type,
+            # 字段名与 ModelPresetItem 严格对齐（type/thinking_mode），错位会让
+            # 响应模型校验 500，前端预设选择器拿不到任何模型。
+            "type": row.model_type,
             "context_window": row.context_window,
             "max_output_tokens": row.max_output_tokens,
-            "reasoning": row.reasoning,
+            "thinking_mode": row.reasoning,
             "tool_call": row.tool_call,
             "multimodal": row.supports_image_input,
             "knowledge_cutoff": row.knowledge_cutoff,
