@@ -357,7 +357,7 @@ export default function TablesPage() {
             </div>
             <label className="tablesField"><span>名称</span><input autoFocus maxLength={120} placeholder="例如：客户线索" value={newTableName} onChange={(event) => setNewTableName(event.target.value)} /></label>
             <label className="tablesField"><span>说明</span><textarea maxLength={500} placeholder="可选，说明这张表记录的内容" value={newTableDescription} onChange={(event) => setNewTableDescription(event.target.value)} /></label>
-            <fieldset className="tablesScopeField"><legend>资源归属</legend><label><input checked={newTableScope === 'team'} name="tableScope" type="radio" onChange={() => setNewTableScope('team')} />工作区团队共享</label><label><input checked={newTableScope === 'personal'} name="tableScope" type="radio" onChange={() => setNewTableScope('personal')} />仅当前个人</label></fieldset>
+            <fieldset className="tablesScopeField"><legend>资源归属</legend><label><input checked={newTableScope === 'team'} name="tableScope" type="radio" onChange={() => setNewTableScope('team')} />工作区团队共享</label><label><input checked={newTableScope === 'personal'} name="tableScope" type="radio" onChange={() => setNewTableScope('personal')} />个人归属</label></fieldset>
             <div className="tablesDialogActions"><button className="tablesButton" disabled={busy} onClick={() => setCreateOpen(false)} type="button">取消</button><button className="tablesButton tablesButtonPrimary" disabled={busy || !newTableName.trim()} onClick={handleCreateTable} type="button">{busy ? '创建中...' : '创建数据表'}</button></div>
           </section>
         </div>

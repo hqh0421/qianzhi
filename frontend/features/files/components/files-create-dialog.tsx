@@ -34,7 +34,7 @@ export function FilesCreateDialog({
         <fieldset className="filesCreateScope">
           <legend>资源归属</legend>
           <label className={scope === 'team' ? 'active' : ''}><input checked={scope === 'team'} name="file-scope" type="radio" onChange={() => onScopeChange('team')} /><span>工作区团队共享</span><small>管理员与所有者可删除</small></label>
-          <label className={scope === 'personal' ? 'active' : ''}><input checked={scope === 'personal'} name="file-scope" type="radio" onChange={() => onScopeChange('personal')} /><span>仅当前个人</span><small>仅在你的个人资源中使用</small></label>
+          <label className={scope === 'personal' ? 'active' : ''}><input checked={scope === 'personal'} name="file-scope" type="radio" onChange={() => onScopeChange('personal')} /><span>个人归属</span><small>按创建者标记，不改变当前访问范围。</small></label>
         </fieldset>
         <div className="filesCreateActions"><button className="filesChip" disabled={creating} onClick={onClose} type="button">取消</button><button className="filesChip filesChipPrimary" disabled={creating || !name.trim()} onClick={onSubmit} type="button">{creating ? '创建中...' : '创建'}</button></div>
       </section>

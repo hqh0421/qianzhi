@@ -270,7 +270,7 @@ export default function CreateWizard({ onCreated, onCancel }: CreateWizardProps)
               <label>资源归属</label>
               <div className="wizardRadioGroup">
                 <label className={resourceScope === 'team' ? 'active' : ''}><input checked={resourceScope === 'team'} name="knowledge-scope" type="radio" onChange={() => setResourceScope('team')} /><span>工作区团队共享</span><small>成员可查看，管理员与所有者管理删除。</small></label>
-                <label className={resourceScope === 'personal' ? 'active' : ''}><input checked={resourceScope === 'personal'} name="knowledge-scope" type="radio" onChange={() => setResourceScope('personal')} /><span>仅当前个人</span><small>仅用于当前个人的资源与检索。</small></label>
+                <label className={resourceScope === 'personal' ? 'active' : ''}><input checked={resourceScope === 'personal'} name="knowledge-scope" type="radio" onChange={() => setResourceScope('personal')} /><span>个人归属</span><small>按创建者标记，不改变当前访问范围。</small></label>
               </div>
             </div>
 
