@@ -633,7 +633,16 @@ class WorkspaceSkillService:
                 ),
             ),
             name=(str, Field(description="New Skill name: lowercase letters, numbers, and hyphens only.")),
-            description=(str, Field(description="What the Skill does and which user requests should trigger it.")),
+            description=(
+                str,
+                Field(
+                    max_length=500,
+                    description=(
+                        "What the Skill does and which user requests should trigger it. "
+                        "Keep it under 500 characters."
+                    ),
+                ),
+            ),
             instructions=(str, Field(description="Complete Markdown instructions for the generated SKILL.md.")),
             files=(
                 list[dict[str, str]],

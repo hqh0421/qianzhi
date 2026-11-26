@@ -5,10 +5,34 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.workspace_skill import WorkspaceSkill
 
+# workspace_skills 各 varchar 列宽（超长 INSERT 会让 asyncpg 报
+# StringDataRightTruncationError 并回滚整个引导事务—— builtin 引导在每次
+# 请求时重试，会让工作区所有对话连锁失败）。统一在此收口截断。
+_VARCHAR_LIMITS = {
+    "name": 128,
+    "description": 500,
+    "source_type": 32,
+    "source_url": 2000,
+    "source_ref": 255,
+    "source_path": 1000,
+    "version": 64,
+    "package_object_key": 1200,
+    "package_filename": 255,
+    "package_mime_type": 100,
+}
+
 
 class WorkspaceSkillRepository:
     def __init__(self, session: AsyncSession):
         self._session = session
+
+    @staticmethod
+    def _clamp(payload: dict) -> dict:
+        for field, limit in _VARCHAR_LIMITS.items():
+            value = payload.get(field)
+            if isinstance(value, str) and len(value) > limit:
+                payload[field] = value[:limit]
+        return payload
 
     async def list(self, workspace_id: str, enabled_only: bool = False) -> list[WorkspaceSkill]:
         stmt = (
@@ -40,6 +64,7 @@ class WorkspaceSkillRepository:
         return result.scalars().first()
 
     async def upsert(self, payload: dict) -> WorkspaceSkill:
+        payload = self._clamp(dict(payload))
         row = None
         if payload.get("id"):
             row = await self.get(str(payload["workspace_id"]), str(payload["id"]))
