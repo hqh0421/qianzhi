@@ -1,0 +1,176 @@
+{
+  "url_contract": {
+    "fingerprint_match": true,
+    "normalized": "https://www.news.cn/politics",
+    "fingerprint": "3d4ba431"
+  },
+  "static_high": {
+    "ok": true,
+    "errorCode": null,
+    "stage": null,
+    "outcome": null,
+    "qualityLevel": "medium",
+    "qualityScore": 65,
+    "requiresBrowser": null,
+    "candidateApis": 0,
+    "textChars": 6825,
+    "encoding": "utf-8",
+    "cjkSample": "新华网_让新闻离你更近\n关于新华社\nENGLIS",
+    "retrieve": {
+      "ok": true,
+      "errorCode": null,
+      "route": {
+        "selectedRoute": "simple",
+        "reasonCode": "simple_quality_sufficient",
+        "outcomeCode": null,
+        "escalated": false,
+        "escalationCount": 0
+      },
+      "chain": [
+        "web_fetch"
+      ],
+      "qualityLevel": "medium"
+    }
+  },
+  "portal_medium": {
+    "ok": true,
+    "errorCode": null,
+    "stage": null,
+    "outcome": null,
+    "qualityLevel": "medium",
+    "qualityScore": 65,
+    "requiresBrowser": null,
+    "candidateApis": 0,
+    "textChars": 9944,
+    "encoding": "utf-8",
+    "cjkSample": "央视网_世界就在眼前\n时政\n新闻\n评论\n视频\n财",
+    "retrieve": {
+      "ok": true,
+      "errorCode": null,
+      "route": {
+        "selectedRoute": "simple",
+        "reasonCode": "simple_quality_sufficient",
+        "outcomeCode": null,
+        "escalated": false,
+        "escalationCount": 0
+      },
+      "chain": [
+        "web_fetch"
+      ],
+      "qualityLevel": "medium"
+    }
+  },
+  "lowquality_escalate": {
+    "ok": true,
+    "errorCode": null,
+    "stage": null,
+    "outcome": null,
+    "qualityLevel": "low",
+    "qualityScore": 55,
+    "requiresBrowser": null,
+    "candidateApis": 0,
+    "textChars": 0,
+    "encoding": "utf-8",
+    "cjkSample": "",
+    "retrieve": {
+      "ok": true,
+      "errorCode": null,
+      "route": {
+        "selectedRoute": "rpa",
+        "reasonCode": "low_quality_extraction",
+        "outcomeCode": "dynamic_render_sufficient",
+        "escalated": true,
+        "escalationCount": 2
+      },
+      "chain": [
+        "web_fetch",
+        "browser_network_discover"
+      ],
+      "qualityLevel": "high"
+    }
+  },
+  "anti_crawler": {
+    "ok": true,
+    "errorCode": null,
+    "stage": null,
+    "outcome": null,
+    "qualityLevel": "low",
+    "qualityScore": 60,
+    "requiresBrowser": null,
+    "candidateApis": 0,
+    "textChars": 128,
+    "encoding": "utf-8",
+    "cjkSample": "Website Under Maintenanc",
+    "retrieve": {
+      "ok": false,
+      "errorCode": "connect_timeout",
+      "route": {
+        "selectedRoute": "simple",
+        "reasonCode": "simple_path_failed",
+        "outcomeCode": null,
+        "escalated": false,
+        "escalationCount": 0
+      },
+      "chain": [
+        "web_fetch"
+      ],
+      "qualityLevel": "low"
+    }
+  },
+  "unreachable": {
+    "ok": false,
+    "errorCode": "connect_timeout",
+    "stage": "dns_connect",
+    "outcome": "retry_later",
+    "qualityLevel": null,
+    "qualityScore": null,
+    "requiresBrowser": null,
+    "candidateApis": 0,
+    "textChars": 0,
+    "encoding": null,
+    "cjkSample": "",
+    "retrieve": {
+      "ok": false,
+      "errorCode": "connect_timeout",
+      "route": {
+        "selectedRoute": "simple",
+        "reasonCode": "simple_path_failed",
+        "outcomeCode": null,
+        "escalated": false,
+        "escalationCount": 0
+      },
+      "chain": [
+        "web_fetch"
+      ],
+      "qualityLevel": "low"
+    }
+  },
+  "gbk_site": {
+    "ok": true,
+    "errorCode": null,
+    "stage": null,
+    "outcome": null,
+    "qualityLevel": "high",
+    "qualityScore": 100,
+    "requiresBrowser": null,
+    "candidateApis": 0,
+    "textChars": 2424,
+    "encoding": "utf-8",
+    "cjkSample": "冢虎影院\n    \n        \n     ",
+    "retrieve": {
+      "ok": true,
+      "errorCode": null,
+      "route": {
+        "selectedRoute": "simple",
+        "reasonCode": "simple_quality_sufficient",
+        "outcomeCode": null,
+        "escalated": false,
+        "escalationCount": 0
+      },
+      "chain": [
+        "web_fetch"
+      ],
+      "qualityLevel": "high"
+    }
+  }
+}

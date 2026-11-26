@@ -1,0 +1,96 @@
+{
+  "static_web_fetch": {
+    "ok": true,
+    "summary": "已读取网页正文 《央视网_世界就在眼前》，返回 9953 字符，正文质量 medium",
+    "qualityLevel": "medium",
+    "qualityScore": 65,
+    "qualityReasons": [
+      "navigation_or_link_noise",
+      "weak_main_content"
+    ],
+    "requiresBrowser": null,
+    "textChars": 9953,
+    "candidateApiCount": 0,
+    "errorCode": null,
+    "stage": null
+  },
+  "shell_web_fetch": {
+    "ok": false,
+    "summary": "连接目标站点超时",
+    "qualityLevel": null,
+    "qualityScore": null,
+    "qualityReasons": null,
+    "requiresBrowser": null,
+    "textChars": 0,
+    "candidateApiCount": 0,
+    "errorCode": "connect_timeout",
+    "stage": "dns_connect"
+  },
+  "shell_web_retrieve": {
+    "ok": false,
+    "summary": "[SIMPLE] 连接目标站点超时",
+    "qualityLevel": "low",
+    "qualityScore": null,
+    "qualityReasons": null,
+    "requiresBrowser": null,
+    "textChars": 0,
+    "candidateApiCount": 0,
+    "errorCode": "connect_timeout",
+    "stage": "dns_connect",
+    "route": {
+      "selectedRoute": "simple",
+      "reasonCode": "simple_path_failed",
+      "outcomeCode": null,
+      "escalated": false,
+      "escalations": null
+    },
+    "toolCallChain": [
+      "web_fetch"
+    ]
+  },
+  "lowquality_web_retrieve": {
+    "ok": true,
+    "summary": "[RPA] 已渲染动态页面《中国政府网_中央人民政府门户网站》，得到 1273 字符，发现 0 个候选数据接口",
+    "qualityLevel": "high",
+    "qualityScore": 100,
+    "qualityReasons": [],
+    "requiresBrowser": null,
+    "textChars": 0,
+    "candidateApiCount": 0,
+    "errorCode": null,
+    "stage": null,
+    "route": {
+      "selectedRoute": "rpa",
+      "reasonCode": "low_quality_extraction",
+      "outcomeCode": "dynamic_render_sufficient",
+      "escalated": true,
+      "escalations": [
+        {
+          "from": "simple_fetch",
+          "to": "complex_path",
+          "reasonCode": "low_quality_extraction",
+          "evidence": {
+            "level": "low",
+            "textChars": 0,
+            "qualityReasons": [
+              "too_short",
+              "missing_title"
+            ]
+          }
+        },
+        {
+          "from": "site_api",
+          "to": "browser_discovery",
+          "reasonCode": "no_site_api_candidates",
+          "evidence": {
+            "candidateCount": 0
+          }
+        }
+      ]
+    },
+    "toolCallChain": [
+      "web_fetch",
+      "browser_network_discover"
+    ]
+  }
+}
