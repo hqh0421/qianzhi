@@ -6,8 +6,8 @@ import { CircleAlert } from 'lucide-react'
 import { apiPost } from '@/lib/api'
 import { consumeOidcState } from '@/lib/casdoor'
 import { AuthReply, persistAuthenticatedWorkspace, safeNextPath } from '@/lib/auth-session'
-import './page.css'
-import './links.css'
+import '../page.css'
+import '../links.css'
 
 function requestedPath() {
   return safeNextPath(new URLSearchParams(window.location.search).get('next'))
