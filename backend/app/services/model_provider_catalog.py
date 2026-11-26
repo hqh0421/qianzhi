@@ -101,4 +101,64 @@ DEFAULT_PROVIDER_META: dict[str, dict[str, object]] = {
     "openai-compatible": _provider("OpenAI-API-Compatible", "API", ("llm", "text-embedding", "rerank", "image-generation", "video-generation", "tts"), "", "https://platform.openai.com/docs/api-reference"),
     "perplexity": _provider("Perplexity", "Pe", ("text-embedding",), "https://api.perplexity.ai", "https://docs.perplexity.ai"),
     "google-cloud": _provider("Google Cloud", "GC", ("llm", "text-embedding"), "", "https://cloud.google.com/vertex-ai/generative-ai/docs"),
+    # 以下为 models.dev 市场源中升一级的官方厂商/云平台（v2.9.1 增补）；
+    # 聚合器/中转站不收录，接入走 openai-compatible 通用供应商
+    "qiniu-ai": _provider(
+        "七牛云 AI",
+        "QN",
+        ("llm", "image-generation", "video-generation"),
+        "https://api.qnaigc.com/v1",
+        "https://developer.qiniu.com/aitokenapi",
+        "qiniu-ai",
+    ),
+    "nearai": _provider(
+        "NEAR AI Cloud",
+        "NAC",
+        ("llm", "text-embedding", "rerank", "image-generation"),
+        "https://cloud-api.near.ai/v1",
+        "https://docs.near.ai/",
+        "nearai",
+    ),
+    "cloudflare-workers-ai": _provider(
+        "Cloudflare Workers AI",
+        "CF",
+        ("llm",),
+        # Workers AI 的 OpenAI 兼容路径含账号 ID 段；开启完整地址后填
+        # https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1
+        "https://api.cloudflare.com/client/v4",
+        "https://developers.cloudflare.com/workers-ai/models/",
+        "cloudflare-workers-ai",
+    ),
+    "chutes": _provider(
+        "Chutes",
+        "Cu",
+        ("llm",),
+        "https://llm.chutes.ai/v1",
+        "https://llm.chutes.ai/v1/models",
+        "chutes",
+    ),
+    "byteplus": _provider(
+        "BytePlus ModelArk (火山国际)",
+        "BP",
+        ("llm",),
+        "https://ark.ap-southeast.bytepluses.com/api/v3",
+        "https://docs.byteplus.com/en/docs/ModelArk/1529329",
+        "byteplus",
+    ),
+    "sambanova": _provider(
+        "SambaNova",
+        "SN",
+        ("llm",),
+        "https://api.sambanova.ai/v1",
+        "https://docs.sambanova.ai/cloud/docs/get-started/supported-models",
+        "sambanova",
+    ),
+    "ai21": _provider(
+        "AI21 (Jamba)",
+        "A21",
+        ("llm",),
+        "https://api.ai21.com/studio/v1",
+        "https://docs.ai21.com/docs/jamba-foundation-models",
+        "ai21",
+    ),
 }
