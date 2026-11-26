@@ -42,7 +42,7 @@ def _provider(
 
 DEFAULT_PROVIDER_META: dict[str, dict[str, object]] = {
     "openai": _provider("OpenAI", "O", ("llm", "text-embedding", "image-generation", "tts"), "https://api.openai.com/v1", "https://platform.openai.com/docs", "openai"),
-    "anthropic": _provider("Anthropic", "A", ("llm",), "https://api.anthropic.com", "https://docs.anthropic.com", "anthropic"),
+    "anthropic": _provider("Anthropic (Claude)", "A", ("llm",), "https://api.anthropic.com", "https://docs.anthropic.com", "anthropic"),
     "gemini": _provider("Gemini", "G", ("llm", "text-embedding", "image-generation"), "https://generativelanguage.googleapis.com/v1beta/openai", "https://ai.google.dev/gemini-api/docs/openai"),
     "deepseek": _provider("DeepSeek", "D", ("llm",), "https://api.deepseek.com/v1", "https://api-docs.deepseek.com"),
     "moonshot": _provider("Moonshot", "M", ("llm",), "https://api.moonshot.cn/v1", "https://platform.moonshot.cn/docs"),
