@@ -11023,3 +11023,34 @@ mark.searchHighlightCurrent {
     max-height: clamp(72px, 16vh, 160px);
   }
 }
+
+/* 侧边栏对话组：组内搜索与时间分组（用户验收反馈，长对话记录定位） */
+.sidebarSearchRow {
+  margin: 0 0 6px;
+}
+
+.sidebarSearchInput {
+  background: #fff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  color: #252b3a;
+  font-size: 12px;
+  height: 30px;
+  padding: 0 8px;
+  width: 100%;
+}
+
+.sidebarSearchInput:focus {
+  border-color: #5c5eea;
+  outline: none;
+}
+
+.sidebarTimeGroup {
+  margin-top: 4px;
+}
+
+.sidebarTimeLabel {
+  color: #8d96a5;
+  font-size: 11px;
+  padding: 2px 10px 2px;
+}
