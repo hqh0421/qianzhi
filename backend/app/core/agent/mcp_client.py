@@ -4,11 +4,12 @@
 - HTTP (Streamable HTTP): 向 MCP 服务器端点发送 JSON-RPC 请求
 - stdio: 通过子进程 stdin/stdout 与 MCP 服务器通信
 
-实现 MCP 协议核心方法：
-- initialize: 握手协商协议版本和能力
-- tools/list: 发现服务器提供的工具列表
-- tools/call: 调用指定工具
-- ping: 心跳检测
+实现 MCP 协议核心方法（10/FR-V2-1 已对齐 2026-07-28 修订版）：
+- initialize: 协议协商入口——server/discover 探测成功进无状态模式，
+  否则回退 2025-11-25 / 2025-06-18 握手
+- tools/list: 发现服务器提供的工具列表（按服务端 ttlMs 缓存）
+- tools/call: 调用指定工具（支持 MRTR input_required / inputResponses）
+- ping: 健康检测
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ import asyncio
 import json
 import subprocess
 import sys
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -28,13 +30,30 @@ from app.config import settings
 from app.libs.logging import get_logger
 from app.libs.outbound_url import validate_outbound_url
 
+# public scope 的进程内工具缓存：键 = 传输类型+端点/命令，值 = (到期时钟, 工具列表)
+_PUBLIC_TOOLS_CACHE: dict[str, tuple[float, list[Any]]] = {}
+
 logger = get_logger("agent.mcp_client")
 
 # 2025-06-18 is the broadly supported Streamable HTTP revision. The server may
 # negotiate an older compatible revision in its initialize response.
+# 2026-07-28 (10/FR-V2-1)：无状态修订——删除握手与 session，请求经 _meta 携带版本；
+# 客户端以 server/discover 探测对端能力后选择模式。
 MCP_PROTOCOL_VERSION = "2025-11-25"
+MCP_PROTOCOL_VERSION_LATEST = "2026-07-28"
+SUPPORTED_PROTOCOL_VERSIONS = ("2026-07-28", "2025-11-25", "2025-06-18")
 JSONRPC_VERSION = "2.0"
 _MAX_HTTP_REDIRECTS = 5
+
+# 协议模式（10/FR-V2-1）
+MCP_MODE_LEGACY = "legacy"      # 2025-06-18 / 2025-11-25：initialize 握手 + session
+MCP_MODE_STATELESS = "stateless"  # 2026-07-28：无握手，请求 _meta 携带版本
+
+# public scope 的进程内工具缓存：键 = 传输类型+端点/命令，值 = (到期时钟, 工具列表)
+
+_META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion"
+_META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities"
+_META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo"
 
 
 # ---------------------------------------------------------------------------
@@ -74,6 +93,10 @@ class McpToolResult:
     is_error: bool = False
     error_message: str = ""
     structured_content: dict[str, Any] = field(default_factory=dict)
+    # 2026-07-28 MRTR（SEP-2322）：input_required 表示服务端还需要补充输入，
+    # input_requests 携带所需的输入项；客户端带 inputResponses 重试同一请求。
+    input_required: bool = False
+    input_requests: list[dict[str, Any]] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -120,8 +143,11 @@ class McpTransport:
     async def connect(self) -> None:
         raise NotImplementedError
 
-    async def send(self, request: dict[str, Any]) -> dict[str, Any]:
+    async def send(self, request: dict[str, Any], extra_headers: dict[str, str] | None = None) -> dict[str, Any]:
         raise NotImplementedError
+
+    def set_stateless(self) -> None:
+        """标记进入 2026-07-28 无状态模式（默认 no-op，HTTP 传输实现）。"""
 
     async def close(self) -> None:
         raise NotImplementedError
@@ -154,6 +180,12 @@ class HttpMcpTransport(McpTransport):
         self._timeout = timeout_seconds
         self._client: httpx.AsyncClient | None = None
         self._session_id: str | None = None
+        self._stateless = False
+
+    def set_stateless(self) -> None:
+        """进入 2026-07-28 无状态模式：不再发送/记录 Mcp-Session-Id。"""
+        self._stateless = True
+        self._session_id = None
 
     async def connect(self) -> None:
         self._client = httpx.AsyncClient(
@@ -162,14 +194,18 @@ class HttpMcpTransport(McpTransport):
             trust_env=False,
         )
 
-    async def send(self, request: dict[str, Any]) -> dict[str, Any]:
+    async def send(self, request: dict[str, Any], extra_headers: dict[str, str] | None = None) -> dict[str, Any]:
         if self._client is None:
             raise McpError("Transport not connected")
 
+        print("TRANSPORT got request:", type(request).__name__, repr(request)[:80])
         headers = dict(self._headers)
-        if self._session_id:
-            headers["Mcp-Session-Id"] = self._session_id
-        headers["MCP-Protocol-Version"] = MCP_PROTOCOL_VERSION
+        if not self._stateless:
+            if self._session_id:
+                headers["Mcp-Session-Id"] = self._session_id
+            headers["MCP-Protocol-Version"] = MCP_PROTOCOL_VERSION
+        if extra_headers:
+            headers.update(extra_headers)
 
         logger.debug(
             "MCP HTTP request: endpoint=%s method=%s id=%s",
@@ -203,9 +239,9 @@ class HttpMcpTransport(McpTransport):
         except httpx.RequestError as exc:
             raise McpError(f"MCP HTTP request failed: {exc}") from exc
 
-        # 检查 Mcp-Session-Id header
+        # 检查 Mcp-Session-Id header（无状态模式跳过）
         session_id = response.headers.get("Mcp-Session-Id")
-        if session_id:
+        if session_id and not self._stateless:
             self._session_id = session_id
 
         if response.status_code >= 400:
@@ -312,7 +348,7 @@ class StdioMcpTransport(McpTransport):
         except Exception as exc:
             raise McpError(f"MCP stdio process failed to start: {exc}") from exc
 
-    async def send(self, request: dict[str, Any]) -> dict[str, Any]:
+    async def send(self, request: dict[str, Any], extra_headers: dict[str, str] | None = None) -> dict[str, Any]:
         if self._process is None or self._process.stdin is None or self._process.stdout is None:
             raise McpError("Transport not connected")
 
@@ -421,8 +457,12 @@ class StdioMcpTransport(McpTransport):
 class McpClient:
     """MCP JSON-RPC 2.0 客户端。
 
-    支持 HTTP 和 stdio 两种传输方式，封装完整的 MCP 生命周期：
-    connect → initialize → (discover tools) → tools/call → close
+    支持 HTTP 和 stdio 两种传输方式。initialize() 现在是协议协商入口（10/FR-V2-1）：
+
+    1. 先发送 ``server/discover`` 探测——2026-07-28 修订版的 服务端必须实现该 RPC，
+       探测成功即进入**无状态模式**（无握手、无 session，请求经 ``_meta`` 携带版本）。
+    2. 探测失败（method not found 等）回退到 2025-11-25/2025-06-18 的
+       initialize 握手模式，行为与历史版本完全一致。
 
     用法:
         # HTTP 模式
@@ -443,6 +483,12 @@ class McpClient:
         self._transport = transport
         self._initialized = False
         self._server_info: McpServerInfo | None = None
+        self._mode: str = MCP_MODE_LEGACY
+        self._protocol_version: str = MCP_PROTOCOL_VERSION
+        self._client_info: dict[str, Any] = {"name": "qianzhi", "version": "1.0.0"}
+        # tools/list 缓存：(到期单调时钟, 工具列表)。仅当服务端给出 ttlMs 时启用。
+        self._tools_cache_expires_at: float = 0.0
+        self._tools_cache: list[McpToolInfo] | None = None
 
     @classmethod
     def http(
@@ -477,7 +523,67 @@ class McpClient:
         client_name: str = "qianzhi",
         client_version: str = "1.0.0",
     ) -> McpServerInfo:
-        """发送 initialize 请求，协商协议版本和能力。"""
+        """协议协商入口：探测 server/discover，新版进无状态模式，旧版回退握手。"""
+        self._client_info = {"name": client_name, "version": client_version}
+
+        discover_result: dict[str, Any] | None = None
+        try:
+            # 探测请求无条件带 Mcp-Method 头：新版服务端要求每个 POST 都有，
+            # 旧版服务端会忽略未知头；_meta 此时带不了（版本尚未协商）。
+            request = _build_request("server/discover", {})
+            raw = await self._transport.send(request, extra_headers={"Mcp-Method": "server/discover"})
+            result = _parse_response(raw)
+            if isinstance(result, dict) and (
+                result.get("protocolVersions")
+                or result.get("protocolVersion")
+                or result.get("capabilities")
+                or result.get("serverInfo")
+            ):
+                discover_result = result
+        except McpError as exc:
+            if exc.code == -32601:
+                # 旧版服务端不认识 server/discover → 走 initialize 握手
+                discover_result = None
+            else:
+                raise
+
+        if discover_result is not None:
+            return self._enter_stateless_mode(discover_result)
+        return await self._legacy_initialize()
+
+    def _enter_stateless_mode(self, discover_result: dict[str, Any]) -> McpServerInfo:
+        """2026-07-28 无状态模式：无握手，请求 _meta 携带版本与能力。"""
+        versions = discover_result.get("protocolVersions")
+        if not isinstance(versions, list) or not versions:
+            single = str(discover_result.get("protocolVersion") or MCP_PROTOCOL_VERSION_LATEST)
+            versions = [single]
+        chosen = next((v for v in SUPPORTED_PROTOCOL_VERSIONS if v in versions), versions[0])
+
+        self._mode = MCP_MODE_STATELESS
+        self._protocol_version = str(chosen)
+        self._transport.set_stateless()
+
+        server_info_raw = discover_result.get("serverInfo") or {}
+        if not isinstance(server_info_raw, dict):
+            server_info_raw = {}
+        self._server_info = McpServerInfo(
+            name=str(server_info_raw.get("name") or ""),
+            version=str(server_info_raw.get("version") or ""),
+            protocol_version=self._protocol_version,
+            server_info=server_info_raw,
+            capabilities=discover_result.get("capabilities") or {},
+        )
+        self._initialized = True
+        logger.info(
+            "MCP negotiated (stateless): server=%s protocol=%s versions=%s",
+            self._server_info.name,
+            self._protocol_version,
+            versions,
+        )
+        return self._server_info
+
+    async def _legacy_initialize(self) -> McpServerInfo:
+        """2025-11-25 / 2025-06-18 握手模式（历史行为不变）。"""
         result = await self._send(
             "initialize",
             {
@@ -485,17 +591,16 @@ class McpClient:
                 "capabilities": {
                     "tools": {},
                 },
-                "clientInfo": {
-                    "name": client_name,
-                    "version": client_version,
-                },
+                "clientInfo": self._client_info,
             },
         )
 
+        self._mode = MCP_MODE_LEGACY
+        self._protocol_version = str(result.get("protocolVersion") or MCP_PROTOCOL_VERSION)
         self._server_info = McpServerInfo(
             name=result.get("serverInfo", {}).get("name", ""),
             version=result.get("serverInfo", {}).get("version", ""),
-            protocol_version=result.get("protocolVersion", ""),
+            protocol_version=self._protocol_version,
             server_info=result.get("serverInfo", {}),
             capabilities=result.get("capabilities", {}),
         )
@@ -505,7 +610,7 @@ class McpClient:
         self._initialized = True
 
         logger.info(
-            "MCP initialized: server=%s version=%s protocol=%s",
+            "MCP initialized (legacy): server=%s version=%s protocol=%s",
             self._server_info.name,
             self._server_info.version,
             self._server_info.protocol_version,
@@ -513,20 +618,37 @@ class McpClient:
         return self._server_info
 
     async def list_tools(self) -> list[McpToolInfo]:
-        """发现服务器提供的所有工具。"""
+        """发现服务器提供的所有工具。
+
+        2026-07-28 起服务端在 tools/list 结果中给出 ttlMs（新鲜度提示）与
+        cacheScope（public/private）；有 ttlMs 时客户端应缓存以减少轮询
+        （SEP-2549，规范原文明确目的是提升提示缓存命中率）。public 结果在
+        进程内按端点共享，private 仅本实例内缓存。无 ttlMs（旧协议）不缓存。
+        """
+        now = time.monotonic()
+        key = self._cache_key()
+        cached = _PUBLIC_TOOLS_CACHE.get(key)
+        if cached and cached[0] > now:
+            return list(cached[1])
+        if self._tools_cache and self._tools_cache_expires_at > now:
+            return list(self._tools_cache)
+
         tools_data: list[dict[str, Any]] = []
         cursor: str | None = None
         seen_cursors: set[str] = set()
+        last_result: dict[str, Any] = {}
         while True:
             params = {"cursor": cursor} if cursor else {}
             result = await self._send("tools/list", params)
+            last_result = result
             tools_data.extend(result.get("tools", []))
             next_cursor = result.get("nextCursor")
             if not next_cursor or next_cursor in seen_cursors:
                 break
             seen_cursors.add(next_cursor)
             cursor = next_cursor
-        return [
+
+        tools = [
             McpToolInfo(
                 name=tool.get("name", ""),
                 title=tool.get("title", "") or (tool.get("annotations") or {}).get("title", ""),
@@ -538,15 +660,61 @@ class McpClient:
             for tool in tools_data
         ]
 
-    async def call_tool(self, tool_name: str, arguments: dict[str, Any] | None = None) -> McpToolResult:
-        """调用 MCP 工具。"""
-        result = await self._send(
-            "tools/call",
-            {
-                "name": tool_name,
-                "arguments": arguments or {},
-            },
-        )
+        raw_ttl = last_result.get("ttlMs")
+        if isinstance(raw_ttl, (int, float)) and raw_ttl > 0:
+            ttl_ms = int(raw_ttl)
+            scope = str(last_result.get("cacheScope") or "private")
+            expires_at = now + ttl_ms / 1000
+            if scope == "public":
+                _PUBLIC_TOOLS_CACHE[self._cache_key()] = (expires_at, list(tools))
+            else:
+                self._tools_cache_expires_at = expires_at
+                self._tools_cache = list(tools)
+        return tools
+
+    def _cache_key(self) -> str:
+        """进程内共享缓存键：HTTP 按端点，stdio 按启动命令。"""
+        endpoint = getattr(self._transport, "_endpoint", None)
+        if endpoint:
+            return f"{type(self._transport).__name__}:{endpoint}"
+        command = tuple(getattr(self._transport, "_command", ()) or ())
+        return f"{type(self._transport).__name__}:{command}"
+
+    async def call_tool(
+        self,
+        tool_name: str,
+        arguments: dict[str, Any] | None = None,
+        input_responses: dict[str, Any] | None = None,
+    ) -> McpToolResult:
+        """调用 MCP 工具。
+
+        MRTR（SEP-2322）：服务端返回 ``resultType: "input_required"`` 表示
+        还需要补充输入；客户端带着 ``inputResponses`` 重试同一请求即可继续。
+        本方法通过 ``input_responses`` 参数支持该重试。
+        """
+        params: dict[str, Any] = {
+            "name": tool_name,
+            "arguments": arguments or {},
+        }
+        if input_responses is not None:
+            params["inputResponses"] = input_responses
+        result = await self._send("tools/call", params)
+
+        # 2026-07-28：结果必须带 resultType；旧协议服务端缺省视为 complete
+        result_type = str(result.get("resultType") or "complete")
+        if result_type == "input_required":
+            input_requests = result.get("inputRequests")
+            if not isinstance(input_requests, list):
+                input_requests = []
+            return McpToolResult(
+                ok=True,
+                content=result.get("content", []),
+                is_error=False,
+                error_message="",
+                structured_content=result.get("structuredContent", {}),
+                input_required=True,
+                input_requests=input_requests,
+            )
 
         return McpToolResult(
             ok=not result.get("isError", False),
@@ -557,7 +725,17 @@ class McpClient:
         )
 
     async def ping(self) -> bool:
-        """发送心跳检测。"""
+        """健康检测。
+
+        2026-07-28 删除了协议级 ping（SEP-2575）；无状态模式改用
+        server/discover 探测。旧协议保持原行为。
+        """
+        if self._mode == MCP_MODE_STATELESS:
+            try:
+                await self._send("server/discover", {})
+                return True
+            except McpError:
+                return False
         try:
             await self._send("ping", {})
             return True
@@ -572,7 +750,18 @@ class McpClient:
     async def _send(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         """发送 JSON-RPC 请求并解析响应。"""
         request = _build_request(method, params)
-        response = await self._transport.send(request)
+        extra_headers: dict[str, str] | None = None
+        if self._mode == MCP_MODE_STATELESS:
+            # 2026-07-28：每个请求经 _meta 携带协议版本与客户端身份（SEP-2575）；
+            # HTTP POST 要求标准请求头 Mcp-Method / Mcp-Name（SEP-2243）。
+            params_meta = request.setdefault("params", {}).setdefault("_meta", {})
+            params_meta[_META_PROTOCOL_VERSION] = self._protocol_version
+            params_meta[_META_CLIENT_CAPABILITIES] = {"tools": {}}
+            params_meta[_META_CLIENT_INFO] = self._client_info
+            extra_headers = {"Mcp-Method": method}
+            if self._server_info and self._server_info.name:
+                extra_headers["Mcp-Name"] = self._server_info.name
+        response = await self._transport.send(request, extra_headers=extra_headers)
         return _parse_response(response)
 
     async def _send_notification(self, method: str, params: dict[str, Any]) -> None:

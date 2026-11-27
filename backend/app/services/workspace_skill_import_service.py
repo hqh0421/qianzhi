@@ -62,6 +62,8 @@ class ImportedSkillPackage:
     files: dict[str, str] = field(default_factory=dict)
     package_bytes: bytes = field(default=b"", repr=False)
     package_filename: str = "skill.zip"
+    # Agent Skills 开放标准的 allowed-tools 声明（导入时展示，供使用者核验）
+    allowed_tools: list[str] = field(default_factory=list)
 
 
 def _skill_archive_filename(name: str) -> str:
@@ -141,6 +143,16 @@ def _parse_skill_metadata(content: str) -> tuple[dict[str, Any], list[str]]:
             raise SkillImportError("missing_name", "SKILL.md 必须声明 name 或一级标题")
     if not str(metadata.get("description") or "").strip():
         warnings.append("缺少 frontmatter.description，Agent 自动发现效果可能较差")
+
+    # Agent Skills 开放标准的 allowed-tools 声明（10/FR-V2-2）：归一为字符串列表，
+    # 供导入结果展示；千智不依据该声明扩权——沙箱配额仍由平台强制
+    allowed_tools: list[str] = []
+    raw_allowed = metadata.get("allowed-tools") or metadata.get("allowed_tools")
+    if isinstance(raw_allowed, str):
+        raw_allowed = [part.strip() for part in raw_allowed.split(",")]
+    if isinstance(raw_allowed, list):
+        allowed_tools = [str(item).strip() for item in raw_allowed if str(item).strip()]
+    metadata["allowed_tools"] = allowed_tools
     return metadata, warnings
 
 
@@ -176,6 +188,7 @@ def parse_skill_package(content: bytes, *, filename: str = "skill.zip", source_p
         return ImportedSkillPackage(
             name=str(metadata["name"]).strip(),
             description=str(metadata.get("description") or "").strip(),
+            allowed_tools=list(metadata.get("allowed_tools") or []),
             content=skill_md,
             version=str(metadata.get("version") or "").strip(),
             source_path=source_path or "SKILL.md",
@@ -260,6 +273,7 @@ def parse_skill_package(content: bytes, *, filename: str = "skill.zip", source_p
     return ImportedSkillPackage(
         name=str(metadata["name"]).strip(),
         description=str(metadata.get("description") or "").strip(),
+        allowed_tools=list(metadata.get("allowed_tools") or []),
         content=skill_md,
         version=str(metadata.get("version") or "").strip(),
         source_path=entry_path,
