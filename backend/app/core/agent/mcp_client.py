@@ -198,7 +198,6 @@ class HttpMcpTransport(McpTransport):
         if self._client is None:
             raise McpError("Transport not connected")
 
-        print("TRANSPORT got request:", type(request).__name__, repr(request)[:80])
         headers = dict(self._headers)
         if not self._stateless:
             if self._session_id:

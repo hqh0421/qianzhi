@@ -8697,6 +8697,9 @@ mark.searchHighlightCurrent {
 .simSidebar {
   background: #f6f7fa;
   padding: 16px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .simSidebar .workspaceIdentity {
@@ -9372,13 +9375,19 @@ mark.searchHighlightCurrent {
   color: #4f5f75;
 }
 
-.sidebarConversationList,
-.sidebarWorkflowList {
-  box-sizing: border-box;
-  height: auto;
+/* 侧边栏自适应（用户验收反馈 v2）：对话列表弹性伸缩——空间富余时展开更多对话，
+   空间不足时列表内滚吸收差额，导航与资源模块恒定完整可见（ChatGPT/飞书同款形态） */
+.sidebarConversationsGroup {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
   min-height: 0;
-  /* 随浏览器比例/视口高度自适应：放大比例时列表自动收窄，模块不被裁切 */
-  max-height: clamp(96px, 20vh, 200px);
+}
+
+.sidebarConversationList {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
   padding-right: 4px;
