@@ -43,7 +43,20 @@
 - V2 当前重点是固定 Agent Core、灵活 Profile、生产可靠性和企业治理，入口见 [V2 产品规划](prd/v2/README.md)。
 - AI OS、Managed VM、Desktop Edge Runtime 等只属于远期设想，不进入 V2 范围和验收。
 
-## 5. 维护规则
+## 5. 外部参考材料
+
+只提供决策输入，不是产品承诺，也不定义需求。采纳项以 PRD 为准，采纳与不做的理由在各材料内。
+
+| 材料 | 日期 | 回答的问题 |
+| :--- | :--- | :--- |
+| [Agent 平台竞品追踪 2026-Q4](product/competitive-analysis/agent-platforms-2026-Q4.md) | 2026-11-27 | 海外与国内 Agent 平台最近一个季度做了什么；千智该学什么、明确不学什么（采纳 8 项进 v2.9.3 / v3.2，不做 12 项） |
+| [RPA 浏览器智能体方案调研](product/competitive-analysis/rpa-browser-agents-2026-09-01.md) | 2026-09-01 | 浏览器执行器该自研、该借鉴谁；确定性优先的混合架构 |
+| [RPA 浏览器 Runner 选型](product/competitive-analysis/rpa-browser-runner-2026-08-28.md) | 2026-08-28 | Steel、远程 CDP、agent-browser 的选型依据 |
+| [对话交互对标调研](research/agent-chat-ux-benchmark-2026-11-20.md) | 2026-11-20 | 对话界面改版的外部基准 |
+| [Agent Harness 对标](research/agent-harness-benchmark-2026-11-11.md) | 2026-11-11 | 内核行为与上游框架的差异基线 |
+| [工作区隔离对标调研](research/workspace-isolation-benchmark-2026-11-26.md) | 2026-11-26 | 租户、工作区、资源 ACL、用户归属四层边界的业界做法 |
+
+## 6. 维护规则
 
 1. 新增大模块前先在[对应矩阵](TECH_PROGRESS_MAP.md)登记唯一产品主文件和技术主文件。
 2. 一个大模块只允许一篇主产品文档和一篇主技术架构；细节文档必须标明所属主文件。
