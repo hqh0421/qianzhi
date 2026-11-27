@@ -9377,7 +9377,8 @@ mark.searchHighlightCurrent {
   box-sizing: border-box;
   height: auto;
   min-height: 0;
-  max-height: 120px;
+  /* 随浏览器比例/视口高度自适应：放大比例时列表自动收窄，模块不被裁切 */
+  max-height: clamp(96px, 20vh, 200px);
   overflow-x: hidden;
   overflow-y: auto;
   padding-right: 4px;
@@ -10975,4 +10976,50 @@ mark.searchHighlightCurrent {
     gap: 6px;
   }
 
+}
+
+/* ── 侧边栏视口高度自适应（用户验收反馈：大比例下模块显示不全）── */
+@media (max-height: 900px) {
+  .simSidebar {
+    padding: 10px 8px 8px;
+  }
+
+  .workspacePicker {
+    margin-bottom: 8px;
+  }
+
+  .sidebarNav,
+  .sidebarGroup {
+    margin-bottom: 6px;
+  }
+
+  .sidebarNav button,
+  .sidebarNav a,
+  .sidebarGroup button,
+  .sidebarGroup a,
+  .sidebarFooter button,
+  .sidebarFooter a {
+    min-height: 32px;
+  }
+}
+
+@media (max-height: 740px) {
+  .simSidebar {
+    padding: 8px 6px 6px;
+  }
+
+  .sidebarNav button,
+  .sidebarNav a,
+  .sidebarGroup button,
+  .sidebarGroup a,
+  .sidebarFooter button,
+  .sidebarFooter a {
+    min-height: 30px;
+    font-size: 12px;
+  }
+
+  .sidebarConversationList,
+  .sidebarWorkflowList {
+    max-height: clamp(72px, 16vh, 160px);
+  }
 }
