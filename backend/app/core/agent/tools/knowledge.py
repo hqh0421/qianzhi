@@ -133,8 +133,9 @@ class ListKnowledgeBasesInput(BaseModel):
 
 
 async def _list_knowledge_bases(payload: dict[str, Any], session=None) -> AgentToolExecutionResult:
-    """列出所有可用知识库。"""
+    """列出当前用户可见的知识库（04/FR-1：team 全部 + 自己的 personal）。"""
     try:
+        from app.api.v1.identity import current_actor_context
         from app.services.knowledge_service import KnowledgeService
 
         kb_service = KnowledgeService()
@@ -147,7 +148,14 @@ async def _list_knowledge_bases(payload: dict[str, Any], session=None) -> AgentT
                 summary="知识库列表缺少工作区上下文",
                 errors=["missing workspaceId"],
             )
-        items, total = await kb_service.list_kbs(workspace_id, page, page_size)
+        actor = current_actor_context()
+        items, total = await kb_service.list_kbs(
+            workspace_id,
+            page,
+            page_size,
+            actor_user_id=actor.user_id if actor else None,
+            actor_is_owner_admin=(actor.role in {"owner", "admin"}) if actor else False,
+        )
 
         kb_list = [
             {

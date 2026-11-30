@@ -10,6 +10,7 @@ import redis
 from sqlalchemy import select
 
 from app.config import settings
+from app.api.v1.identity import current_actor_context
 from app.core.rag.embedding.cached_embedding import CachedEmbedding
 from app.core.rag.embedding.openai_embedding import OpenAIEmbedding
 from app.core.rag.entities.document import Document
@@ -56,6 +57,15 @@ DEFAULT_PROCESSING_RULE = ProcessingRule(
     ),
 )
 
+
+
+
+def _request_actor() -> tuple[str | None, bool]:
+    """当前请求的 (用户 ID, 是否 Owner/Admin)——无请求上下文时返回 (None, False) 表示系统视角。"""
+    actor = current_actor_context()
+    if actor is None or not actor.user_id:
+        return None, False
+    return actor.user_id, actor.role in {"owner", "admin"}
 
 class KnowledgeService:
     """Knowledge base CRUD, indexing, and retrieval."""
@@ -355,15 +365,43 @@ class KnowledgeService:
         )
         return result
 
-    async def get_kb(self, kb_id: str, workspace_id: str) -> KnowledgeBase | None:
+    async def get_kb(
+        self,
+        kb_id: str,
+        workspace_id: str,
+        *,
+        actor_user_id: str | None = None,
+        actor_is_owner_admin: bool = False,
+    ) -> KnowledgeBase | None:
+        if actor_user_id is None:
+            actor_user_id, actor_is_owner_admin = _request_actor()
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
-            return await repo.get_kb(kb_id, workspace_id)
+            return await repo.get_kb(
+                kb_id,
+                workspace_id,
+                actor_user_id=actor_user_id,
+                actor_is_owner_admin=actor_is_owner_admin,
+            )
 
-    async def list_kbs(self, workspace_id: str, page: int = 1, page_size: int = 20) -> tuple[list, int]:
+    async def list_kbs(
+        self,
+        workspace_id: str,
+        page: int = 1,
+        page_size: int = 20,
+        *,
+        actor_user_id: str | None = None,
+        actor_is_owner_admin: bool = False,
+    ) -> tuple[list, int]:
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
-            return await repo.list_kbs(workspace_id, page, page_size)
+            return await repo.list_kbs(
+                workspace_id,
+                page,
+                page_size,
+                actor_user_id=actor_user_id,
+                actor_is_owner_admin=actor_is_owner_admin,
+            )
 
     async def get_kb_statistics(self, kb_id: str, workspace_id: str) -> dict:
         """获取知识库统计信息。"""

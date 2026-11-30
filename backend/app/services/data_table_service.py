@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.libs.logging import get_logger
+from app.core.file_system.visibility import visible_condition
 from app.models.data_table import DataTable, DataTableRow
 from app.schemas.data_table import (
     AddColumnRequest,
@@ -82,8 +83,15 @@ class DataTableService:
         include_archived: bool = False,
         offset: int = 0,
         limit: int = 100,
+        actor_user_id: str | None = None,
+        actor_is_owner_admin: bool = False,
     ) -> tuple[list[DataTable], int]:
         stmt = select(DataTable).where(DataTable.workspace_id == workspace_id)
+        # 12/4.2b：可见集合（team 全部 + 自己的 personal；管理员另可读成员 personal）
+        if actor_user_id:
+            stmt = stmt.where(
+                visible_condition(DataTable, user_id=actor_user_id, admin_level=actor_is_owner_admin)
+            )
         if not include_archived:
             stmt = stmt.where(DataTable.archived_at.is_(None))
         if search.strip():
@@ -95,8 +103,20 @@ class DataTableService:
         )
         return list(result.scalars().all()), int(total or 0)
 
-    async def get_table(self, table_id: str, workspace_id: str, *, include_archived: bool = False) -> DataTable | None:
+    async def get_table(
+        self,
+        table_id: str,
+        workspace_id: str,
+        *,
+        include_archived: bool = False,
+        actor_user_id: str | None = None,
+        actor_is_owner_admin: bool = False,
+    ) -> DataTable | None:
         stmt = select(DataTable).where(DataTable.id == table_id, DataTable.workspace_id == workspace_id)
+        if actor_user_id:
+            stmt = stmt.where(
+                visible_condition(DataTable, user_id=actor_user_id, admin_level=actor_is_owner_admin)
+            )
         if not include_archived:
             stmt = stmt.where(DataTable.archived_at.is_(None))
         result = await self.session.execute(stmt)

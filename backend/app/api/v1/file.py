@@ -11,13 +11,17 @@ from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
 from app.api.v1.identity import (
+    WorkspaceContext,
+    current_actor_context,
     current_workspace_context,
     current_workspace_id,
     require_csrf_token,
     require_workspace_capability,
 )
+from app.core.file_system.visibility import admin_viewed, is_admin_level
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
+from app.services.identity_service import append_audit_log
 from app.services.object_storage_service import ObjectStorageService, build_workspace_object_prefix
 from app.services.resource_impact_service import ResourceImpactService
 
@@ -25,6 +29,30 @@ logger = get_logger("api.file")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
 storage = ObjectStorageService()
+
+
+def _actor() -> tuple[str, bool]:
+    """当前请求的 (用户 ID, 是否 Owner/Admin)。路由级依赖已确保身份可用。"""
+    actor = current_actor_context()
+    if actor is None or not actor.user_id:
+        return "", is_admin_level(getattr(actor, "role", "") if actor else "")
+    return actor.user_id, is_admin_level(actor.role)
+
+
+async def _audit_admin_access(session, *, workspace_id: str, actor_id: str, records: list) -> None:
+    """Owner/Admin 读取成员 personal 资源时落 resource.admin_access 审计（05 §9.3）。"""
+
+    for record in records:
+        if admin_viewed(record, user_id=actor_id):
+            await append_audit_log(
+                session,
+                workspace_id=workspace_id,
+                actor_id=actor_id,
+                action="resource.admin_access",
+                resource_type="file",
+                resource_id=record.id,
+                metadata={"resource_scope": "personal"},
+            )
 
 # 允许的文件类型（可按需扩展）
 MAX_FILE_SIZE = 50 * 1024 * 1024  # 50MB
@@ -96,8 +124,11 @@ async def upload_attachment(file: UploadFile = File(...)):
         async with session_factory.create_session() as session:
             from app.core.file_system.service import FileService
 
+            actor = current_actor_context()
             content_type = file.content_type or "application/octet-stream"
             svc = FileService(session)
+            actor = current_actor_context()
+            # 05/FR-3：会话附件默认 personal（归属上传者），不依赖数据库默认值
             result = await svc.upload_file(
                 workspace_id=current_workspace_id(),
                 file_content=content,
@@ -105,6 +136,8 @@ async def upload_attachment(file: UploadFile = File(...)):
                 mime_type=content_type,
                 context="chat_attachment",
                 metadata={"source": "chat_attachment"},
+                created_by=actor.user_id if actor else None,
+                resource_scope="personal",
             )
             await session.commit()
     except Exception as e:
@@ -215,6 +248,7 @@ async def workspace_list_files(
     search: str = Query(""),
     offset: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
+    context: WorkspaceContext = Depends(current_workspace_context),
 ):
     """列出工作区文件库中的文件。"""
     try:
@@ -222,13 +256,24 @@ async def workspace_list_files(
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            return await svc.list_files(
+            actor_id, admin = _actor()
+            result = await svc.list_files(
                 workspace_id=DEFAULT_WORKSPACE_ID(),
                 folder_id=folder_id,
                 search=search,
                 offset=offset,
                 limit=limit,
+                actor_user_id=actor_id,
+                actor_is_owner_admin=admin,
             )
+            personal_others = [
+                f for f in result.files if f.resource_scope == "personal" and f.created_by != actor_id
+            ]
+            await _audit_admin_access(
+                session, workspace_id=context.workspace_id, actor_id=actor_id, records=personal_others
+            )
+            await session.commit()
+            return result
     except Exception as e:
         logger.error("列出文件失败: %s", str(e)[:200])
         raise HTTPException(status_code=500, detail="列出文件失败")

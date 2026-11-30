@@ -16,6 +16,7 @@ from app.core.file_system.schemas import (
     FileListResponse,
 )
 from app.core.file_system.storage import FileStorageService
+from app.core.file_system.visibility import is_visible, visible_condition
 from app.libs.logging import get_logger
 from app.models.workspace_file import WorkspaceFile
 
@@ -137,6 +138,9 @@ class FileService:
         search: str = "",
         offset: int = 0,
         limit: int = 100,
+        *,
+        actor_user_id: str | None = None,
+        actor_is_owner_admin: bool = False,
     ) -> FileListResponse:
         """列出工作区文件。
 
@@ -146,6 +150,9 @@ class FileService:
             search: 搜索关键词（匹配文件名）
             offset: 偏移量
             limit: 每页数量
+            actor_user_id: 当前操作者；提供时应用可见集合过滤
+              （05/FR-2：team 全部 + 自己的 personal；管理员另可读成员 personal）
+            actor_is_owner_admin: 操作者是否 Owner/Admin
 
         Returns:
             文件列表响应
@@ -157,6 +164,16 @@ class FileService:
                 WorkspaceFile.deleted_at.is_(None),
             )
         )
+
+        # 可见集合（05/FR-2）：team 全部 + 自己的 personal（管理员另可读成员 personal）
+        if actor_user_id:
+            stmt = stmt.where(
+                visible_condition(
+                    WorkspaceFile,
+                    user_id=actor_user_id,
+                    admin_level=actor_is_owner_admin,
+                )
+            )
 
         # 文件夹过滤
         if folder_id is None:
@@ -199,13 +216,31 @@ class FileService:
 
         return FileListResponse(files=files, total=total)
 
-    async def get_file(self, file_id: str, workspace_id: str | None = None) -> WorkspaceFile | None:
-        """获取文件记录。"""
+    async def get_file(
+        self,
+        file_id: str,
+        workspace_id: str | None = None,
+        *,
+        actor_user_id: str | None = None,
+        actor_is_owner_admin: bool = False,
+    ) -> WorkspaceFile | None:
+        """获取文件记录。
+
+        05/FR-2：提供 actor 时应用可见集合；personal 资源对非创建者非管理员
+        返回 None（与"不存在"一致，不泄露存在性）。
+        """
         stmt = select(WorkspaceFile).where(WorkspaceFile.id == file_id, WorkspaceFile.deleted_at.is_(None))
         if workspace_id:
             stmt = stmt.where(WorkspaceFile.workspace_id == workspace_id)
         result = await self._session.execute(stmt)
-        return result.scalar_one_or_none()
+        record = result.scalar_one_or_none()
+        if record is None:
+            return None
+        if actor_user_id and not is_visible(
+            record, user_id=actor_user_id, admin_level=actor_is_owner_admin
+        ):
+            return None
+        return record
 
     async def update_file_content(self, file_id: str, content: str, workspace_id: str | None = None) -> None:
         """覆盖写入文件文本内容。"""

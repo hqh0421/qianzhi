@@ -3,6 +3,7 @@
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.file_system.visibility import is_visible, visible_condition
 from app.libs.logging import get_logger
 from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocument, KnowledgeProcessRule
 
@@ -22,16 +23,44 @@ class KnowledgeRepository:
         await self.session.flush()
         return kb
 
-    async def get_kb(self, kb_id: str, workspace_id: str) -> KnowledgeBase | None:
+    async def get_kb(
+        self,
+        kb_id: str,
+        workspace_id: str,
+        *,
+        actor_user_id: str | None = None,
+        actor_is_owner_admin: bool = False,
+    ) -> KnowledgeBase | None:
+        """获取知识库记录。
+
+        04/FR-1：提供 actor 时应用可见集合；personal 知识库对非创建者非管理员
+        返回 None（与"不存在"一致）。
+        """
         stmt = select(KnowledgeBase).where(
             KnowledgeBase.id == kb_id,
             KnowledgeBase.workspace_id == workspace_id,
         )
         result = await self.session.execute(stmt)
-        return result.scalar_one_or_none()
+        kb = result.scalar_one_or_none()
+        if kb is None:
+            return None
+        if actor_user_id and not is_visible(kb, user_id=actor_user_id, admin_level=actor_is_owner_admin):
+            return None
+        return kb
 
-    async def list_kbs(self, workspace_id: str, page: int = 1, page_size: int = 20) -> tuple[list[dict], int]:
+    async def list_kbs(
+        self,
+        workspace_id: str,
+        page: int = 1,
+        page_size: int = 20,
+        *,
+        actor_user_id: str | None = None,
+        actor_is_owner_admin: bool = False,
+    ) -> tuple[list[dict], int]:
         """列出知识库，包含文档数量。
+
+        04/FR-1：提供 actor 时按可见集合过滤（team 全部 + 自己的 personal；
+        管理员另可读成员 personal）。
 
         Returns:
             (items, total) 其中 items 为 dict 列表，包含 kb 对象和 document_count
@@ -41,6 +70,14 @@ class KnowledgeRepository:
         count_stmt = select(func.count()).select_from(KnowledgeBase).where(
             KnowledgeBase.workspace_id == workspace_id,
         )
+        if actor_user_id:
+            count_stmt = count_stmt.where(
+                visible_condition(
+                    KnowledgeBase,
+                    user_id=actor_user_id,
+                    admin_level=actor_is_owner_admin,
+                )
+            )
         count_result = await self.session.execute(count_stmt)
         total = count_result.scalar() or 0
 
@@ -63,6 +100,14 @@ class KnowledgeRepository:
             .offset(offset)
             .limit(page_size)
         )
+        if actor_user_id:
+            list_stmt = list_stmt.where(
+                visible_condition(
+                    KnowledgeBase,
+                    user_id=actor_user_id,
+                    admin_level=actor_is_owner_admin,
+                )
+            )
         result = await self.session.execute(list_stmt)
         rows = result.all()
 

@@ -72,6 +72,47 @@ from app.utils.datetime import format_datetime
 logger = get_logger("api.knowledge")
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
+
+async def _visible_kb_gate(
+    kb_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+) -> None:
+    """04/FR-1 门禁：personal 知识库对非创建者非管理员按不存在处理（统一 404）。"""
+    from app.models.knowledge import KnowledgeBase
+
+    actor = context.user
+    stmt = select(KnowledgeBase).where(
+        KnowledgeBase.id == kb_id,
+        KnowledgeBase.workspace_id == context.workspace_id,
+    )
+    result = await session_factory.create_session() if False else None
+    session = session_factory.create_session()
+    try:
+        row = (await session.execute(stmt)).scalar_one_or_none()
+    finally:
+        await session.close()
+    if row is None:
+        return
+    creator = row.created_by
+    admin = context.role in {"owner", "admin"}
+    user_id = actor.id if actor else None
+    if scope := row.resource_scope:
+        if scope == "team":
+            return
+        if scope == "personal" and (creator == user_id or admin):
+            return
+    raise HTTPException(status_code=404, detail="Knowledge base not found")
+
+
+
+def _kb_actor() -> tuple[str | None, bool]:
+    """当前请求的 (用户 ID, 是否 Owner/Admin)——路由级依赖已确保身份可用。"""
+    actor = current_actor_context()
+    if actor is None or not actor.user_id:
+        return None, False
+    return actor.user_id, actor.role in {"owner", "admin"}
+
+
 DEFAULT_WORKSPACE_ID = current_workspace_id
 
 service = KnowledgeService()
@@ -191,7 +232,10 @@ async def list_knowledge_bases(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ):
-    items, total = await service.list_kbs(DEFAULT_WORKSPACE_ID(), page, page_size)
+    actor_id, admin = _kb_actor()
+    items, total = await service.list_kbs(
+        DEFAULT_WORKSPACE_ID(), page, page_size, actor_user_id=actor_id, actor_is_owner_admin=admin
+    )
     return KnowledgeBaseListResponse(
         items=[_kb_to_response(item["kb"], document_count=item["document_count"]) for item in items],
         total=total,
@@ -202,7 +246,13 @@ async def list_knowledge_bases(
 
 @router.get("/{kb_id}", response_model=KnowledgeBaseResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def get_knowledge_base(kb_id: str):
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
+    actor_id, admin = _kb_actor()
+    kb = await service.get_kb(
+        kb_id,
+        DEFAULT_WORKSPACE_ID(),
+        actor_user_id=actor_id,
+        actor_is_owner_admin=admin,
+    )
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
     return _kb_to_response(kb)
@@ -211,7 +261,13 @@ async def get_knowledge_base(kb_id: str):
 @router.get("/{kb_id}/statistics", response_model=KnowledgeBaseStatisticsResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def get_knowledge_base_statistics(kb_id: str):
     """获取知识库统计信息（文档数/片段数/总 token 数等）。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
+    actor_id, admin = _kb_actor()
+    kb = await service.get_kb(
+        kb_id,
+        DEFAULT_WORKSPACE_ID(),
+        actor_user_id=actor_id,
+        actor_is_owner_admin=admin,
+    )
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
     stats = await service.get_kb_statistics(kb_id, DEFAULT_WORKSPACE_ID())
@@ -706,7 +762,13 @@ async def list_query_logs(
     page_size: int = Query(20, ge=1, le=100),
 ):
     """列出知识库的查询日志（含命中结果数）。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
+    actor_id, admin = _kb_actor()
+    kb = await service.get_kb(
+        kb_id,
+        DEFAULT_WORKSPACE_ID(),
+        actor_user_id=actor_id,
+        actor_is_owner_admin=admin,
+    )
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
     items, total = await service.list_query_logs(kb_id, DEFAULT_WORKSPACE_ID(), page, page_size)
@@ -721,7 +783,13 @@ async def list_query_logs(
 @router.get("/{kb_id}/queries/statistics", response_model=QueryStatisticsResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def get_query_statistics(kb_id: str):
     """获取知识库查询统计面板（总查询次数/平均命中/热门查询/来源分布）。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
+    actor_id, admin = _kb_actor()
+    kb = await service.get_kb(
+        kb_id,
+        DEFAULT_WORKSPACE_ID(),
+        actor_user_id=actor_id,
+        actor_is_owner_admin=admin,
+    )
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
     stats = await service.get_query_statistics(kb_id, DEFAULT_WORKSPACE_ID())
@@ -974,7 +1042,13 @@ async def reindex_document(
     用于修复旧文档的 source_name 问题，将向量存储中的临时文件名
     更新为实际的文档名称。
     """
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
+    actor_id, admin = _kb_actor()
+    kb = await service.get_kb(
+        kb_id,
+        DEFAULT_WORKSPACE_ID(),
+        actor_user_id=actor_id,
+        actor_is_owner_admin=admin,
+    )
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
@@ -1026,7 +1100,13 @@ async def reindex_all_documents(
     context: WorkspaceContext = Depends(current_workspace_context),
 ):
     """重新索引知识库中的所有文档（后台异步执行）。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
+    actor_id, admin = _kb_actor()
+    kb = await service.get_kb(
+        kb_id,
+        DEFAULT_WORKSPACE_ID(),
+        actor_user_id=actor_id,
+        actor_is_owner_admin=admin,
+    )
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
@@ -1152,7 +1232,13 @@ async def download_document(kb_id: str, doc_id: str):
     从 MinIO 读取上传的原始文件，以流式返回供浏览器下载或预览。
     仅对上传类型的文档有效，手动添加的文档无原始文件。
     """
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
+    actor_id, admin = _kb_actor()
+    kb = await service.get_kb(
+        kb_id,
+        DEFAULT_WORKSPACE_ID(),
+        actor_user_id=actor_id,
+        actor_is_owner_admin=admin,
+    )
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
@@ -1217,7 +1303,13 @@ async def download_document(kb_id: str, doc_id: str):
 @router.get("/{kb_id}/process-rule", response_model=ProcessRuleResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def get_process_rule(kb_id: str):
     """获取知识库的处理规则配置（对标 RAGFlow parser_config）。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
+    actor_id, admin = _kb_actor()
+    kb = await service.get_kb(
+        kb_id,
+        DEFAULT_WORKSPACE_ID(),
+        actor_user_id=actor_id,
+        actor_is_owner_admin=admin,
+    )
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
@@ -1232,7 +1324,13 @@ async def update_process_rule(
     context: WorkspaceContext = Depends(current_workspace_context),
 ):
     """更新知识库的处理规则配置。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
+    actor_id, admin = _kb_actor()
+    kb = await service.get_kb(
+        kb_id,
+        DEFAULT_WORKSPACE_ID(),
+        actor_user_id=actor_id,
+        actor_is_owner_admin=admin,
+    )
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
@@ -1250,7 +1348,13 @@ async def update_process_rule(
 @router.get("/{kb_id}/documents/{doc_id}/debug", dependencies=[Depends(require_workspace_capability("knowledge.read"))])
 async def debug_document(kb_id: str, doc_id: str):
     """调试端点：查看文档的 MinIO 存储信息和向量元数据。"""
-    kb = await service.get_kb(kb_id, DEFAULT_WORKSPACE_ID())
+    actor_id, admin = _kb_actor()
+    kb = await service.get_kb(
+        kb_id,
+        DEFAULT_WORKSPACE_ID(),
+        actor_user_id=actor_id,
+        actor_is_owner_admin=admin,
+    )
     if not kb:
         raise HTTPException(status_code=404, detail="Knowledge base not found")
 
