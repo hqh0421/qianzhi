@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.agent.tools.file._ownership import actor_file_ownership
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.file_system.service import FileService
 from app.core.file_system.storage import FileStorageService
@@ -75,6 +76,7 @@ async def _file_compress_executor(payload: dict[str, Any], session=None) -> Agen
                 "archived_file_ids": file_ids,
                 "file_count": len(file_ids),
             },
+    **actor_file_ownership(),
         )
         session.add(record)
         await session.flush()

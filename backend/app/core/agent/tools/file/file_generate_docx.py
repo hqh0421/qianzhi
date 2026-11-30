@@ -14,6 +14,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.agent.tools.file._ownership import actor_file_ownership
 from app.core.agent.tools.file.docx_style_utils import (
     apply_profile_to_document,
     build_fallback_profile,
@@ -113,6 +114,7 @@ async def _file_generate_docx_executor(payload: dict[str, Any], session=None) ->
             size=len(docx_bytes),
             folder_id=folder_id,
             meta=meta,
+    **actor_file_ownership(),
         )
         session.add(record)
         await session.flush()

@@ -9,6 +9,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.agent.tools.file._ownership import actor_file_ownership
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.file_system.storage import FileStorageService
 from app.libs.logging import get_logger
@@ -75,6 +76,7 @@ async def _file_fetch_executor(payload: dict[str, Any], session=None) -> AgentTo
             mime_type=mime_type,
             size=len(file_bytes),
             metadata={"source_url": url},
+    **actor_file_ownership(),
         )
         session.add(record)
         await session.flush()

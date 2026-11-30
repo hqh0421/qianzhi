@@ -57,6 +57,8 @@ async def _file_write_executor(payload: dict[str, Any], session=None) -> AgentTo
         key = await storage.upload_file(workspace_id, file_id, name, content_bytes, mime_type)
 
         # 创建数据库记录
+        from app.core.agent.tools.file._ownership import actor_file_ownership
+
         record = WorkspaceFile(
             id=file_id,
             workspace_id=workspace_id,
@@ -66,6 +68,7 @@ async def _file_write_executor(payload: dict[str, Any], session=None) -> AgentTo
             size=len(content_bytes),
             folder_id=folder_id,
             metadata={"content_length": len(content)},
+            **actor_file_ownership(),
         )
         session.add(record)
         await session.flush()

@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.agent.tools.file._ownership import actor_file_ownership
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.file_system.service import FileService
 from app.core.file_system.storage import FileStorageService
@@ -79,6 +80,7 @@ async def _file_decompress_executor(payload: dict[str, Any], session=None) -> Ag
                         "source_zip_id": file_id,
                         "zip_path": info.filename,
                     },
+    **actor_file_ownership(),
                 )
                 session.add(record)
                 await session.flush()
