@@ -30,7 +30,6 @@ class _RecordingClient:
     async def post(self, url, headers=None, json=None, **kwargs):
         request = httpx.Request("POST", url, headers=headers or {}, json=json)
         body = json_module.loads(request.content) if request.content else {}
-        print("FAKE post:", body.get("method"), "| content len:", len(request.content))
         self.log.append({"method": body.get("method"), "body": body, "headers": dict(request.headers)})
         return await self._transport.handle_async_request(request)
 
@@ -195,7 +194,6 @@ async def test_ttl_cache_prevents_refetch_within_ttl() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         nonlocal fetches
-        print("HANDLER got content:", repr(request.content[:120]))
         body = json.loads(request.content)
         method = body.get("method")
         if method == "server/discover":
