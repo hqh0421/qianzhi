@@ -39,7 +39,7 @@ export function useFilesController() {
   const [editorSaving, setEditorSaving] = useState(false)
   const [createKind, setCreateKind] = useState<'file' | 'folder' | null>(null)
   const [createName, setCreateName] = useState('')
-  const [createScope, setCreateScope] = useState<'team' | 'personal'>('team')
+  const [createScope, setCreateScope] = useState<'team' | 'personal'>('personal')
   const [creating, setCreating] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<FileItem | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -91,7 +91,7 @@ export function useFilesController() {
 
   async function handleNewFile() {
     setCreateName('')
-    setCreateScope('team')
+    setCreateScope('personal')
     setCreateKind('file')
   }
 
@@ -117,7 +117,7 @@ export function useFilesController() {
 
   async function handleNewFolder() {
     setCreateName('')
-    setCreateScope('team')
+    setCreateScope('personal')
     setCreateKind('folder')
   }
 
