@@ -14,7 +14,8 @@
   cd backend && uv run python ../scripts/diag/v292_http_route_smoke_20261201.py
   可选 env：SMOKE_BASE（默认 http://localhost）、SMOKE_DB_CONTAINER（默认 qianzhi-db）
 
-产物：scripts/diag/v292_http_route_smoke_20261201.json（逐项断言证据）。
+产物：scripts/diag/v292_http_route_smoke_20261201.json（逐项断言证据；
+SMOKE_EXPECT_VERSION 非 v2.9.2 时文件名追加版本后缀，避免覆盖各版证据）。
 """
 
 from __future__ import annotations
@@ -31,8 +32,14 @@ import httpx
 
 BASE = os.getenv("SMOKE_BASE", "http://localhost").rstrip("/")
 DB_CONTAINER = os.getenv("SMOKE_DB_CONTAINER", "qianzhi-db")
+EXPECT_VERSION = os.getenv("SMOKE_EXPECT_VERSION", "v2.9.2")
 SUFFIX = uuid.uuid4().hex[:8]
-EVIDENCE = os.path.join(os.path.dirname(__file__), "v292_http_route_smoke_20261201.json")
+_evidence_name = (
+    "v292_http_route_smoke_20261201.json"
+    if EXPECT_VERSION == "v2.9.2"
+    else f"v292_http_route_smoke_20261201_{EXPECT_VERSION}.json"
+)
+EVIDENCE = os.path.join(os.path.dirname(__file__), _evidence_name)
 
 checks: list[dict] = []
 
@@ -96,7 +103,7 @@ def main() -> int:
         version = json.loads(health.stdout.strip().splitlines()[-1]).get("version")
     except Exception:
         version = f"<unreadable: {health.stderr[:120]}>"
-    check("health 版本 = v2.9.2", version == "v2.9.2", f"实际 version={version}")
+    check(f"health 版本 = {EXPECT_VERSION}", version == EXPECT_VERSION, f"实际 version={version}")
 
     # 1) 注册 Owner / A（创建者，editor——member 无 knowledge.edit 建不了 KB）
     owner = register(f"smoke-o-{SUFFIX}@example.com")
