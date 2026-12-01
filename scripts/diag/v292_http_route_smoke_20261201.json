@@ -1,0 +1,155 @@
+{
+  "generated_at": "2026-12-01T14:16:24.019071+00:00",
+  "base": "http://localhost",
+  "suffix": "f43dbb9d",
+  "version_checked": "v2.9.2",
+  "total": 29,
+  "failed": 0,
+  "checks": [
+    {
+      "name": "health 版本 = v2.9.2",
+      "ok": true,
+      "detail": "实际 version=v2.9.2"
+    },
+    {
+      "name": "三用户注册并拿到 Bearer",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "A/B 挂入工作区（DB 成员关系）",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "工作区嵌入模型目录就绪（PUT /model/catalog）",
+      "ok": true,
+      "detail": "{\"ok\":true,\"catalog\":{\"providers\":[{\"id\":\"openai\",\"name\":\"OpenAI\",\"description\":\"RAGFlow 同步供应商入口；可配置官方 API、兼容网关或私有部署地址。\",\"shortLabel\":\"O\",\"vendor\":\"openai\",\"supportedTypes\":[\"llm\",\"text-embedding\",\"im"
+    },
+    {
+      "name": "05/FR-1 A 上传文件（无显式 scope → 默认 personal）",
+      "ok": true,
+      "detail": "{\"id\":\"file_0d680012dabe\",\"name\":\"personal-f43dbb9d.txt\",\"size\":24,\"mime_type\":\"text/plain\",\"key\":\"workspace/4849b6d3-d42b-441e-bfe9-f15ec9a6e03a/files/file_0d680012dabe_personal-f43dbb9d.txt\",\"folder"
+    },
+    {
+      "name": "05/FR-1 A 上传 team 文件（显式 scope）",
+      "ok": true,
+      "detail": "{\"id\":\"file_2542c2b940c1\",\"name\":\"team-f43dbb9d.txt\",\"size\":17,\"mime_type\":\"text/plain\",\"key\":\"workspace/4849b6d3-d42b-441e-bfe9-f15ec9a6e03a/files/file_2542c2b940c1_team-f43dbb9d.txt\",\"folder_id\":nul"
+    },
+    {
+      "name": "04/FR-3 A 建 KB（缺省 personal）",
+      "ok": true,
+      "detail": "{\"id\":\"739fa5e6-a88a-4786-82d2-7c6316dc28ba\",\"workspace_id\":\"4849b6d3-d42b-441e-bfe9-f15ec9a6e03a\",\"name\":\"kb-personal-f43dbb9d\",\"description\":\"\",\"embedding_model\":\"text-embedding-mock\",\"embedding_pro"
+    },
+    {
+      "name": "04/FR-3 A 建 team KB（显式 scope）",
+      "ok": true,
+      "detail": "{\"id\":\"0cb28c4d-a619-461b-b338-8ff730724958\",\"workspace_id\":\"4849b6d3-d42b-441e-bfe9-f15ec9a6e03a\",\"name\":\"kb-team-f43dbb9d\",\"description\":\"\",\"embedding_model\":\"text-embedding-mock\",\"embedding_provide"
+    },
+    {
+      "name": "A 在 personal KB 建手动文档",
+      "ok": true,
+      "detail": "{\"id\":\"7d433547-a266-427e-a13f-317bff35ef50\",\"name\":\"doc-personal-f43dbb9d.md\",\"path\":\"\",\"status\":\"pending\",\"word_count\":35,\"token_count\":17,\"created_at\":\"2026-12-01T22:16:23.375213+08:00\"}"
+    },
+    {
+      "name": "A 在 team KB 建手动文档",
+      "ok": true,
+      "detail": "{\"id\":\"39e22f2c-17ab-405d-a917-b452dc04d984\",\"name\":\"doc-team-f43dbb9d.md\",\"path\":\"\",\"status\":\"pending\",\"word_count\":31,\"token_count\":15,\"created_at\":\"2026-12-01T22:16:23.403560+08:00\"}"
+    },
+    {
+      "name": "05/FR-2 B 列表不含 A 的 personal 文件",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "05/FR-2 B 列表含 team 文件",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "05/FR-2 B 按名搜索 personal 文件为空",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "05/FR-2+FR-4 B get personal 文件 → 统一 404（与不存在同形）",
+      "ok": true,
+      "detail": "got=404 ghost=404"
+    },
+    {
+      "name": "05/FR-2+FR-4 B download personal 文件 → 统一 404（与不存在同形）",
+      "ok": true,
+      "detail": "got=404 ghost=404"
+    },
+    {
+      "name": "05/FR-2+FR-4 B preview personal 文件 → 统一 404（与不存在同形）",
+      "ok": true,
+      "detail": "got=404 ghost=404"
+    },
+    {
+      "name": "05/FR-2+FR-4 B impact personal 文件 → 能力门禁统一 403（无泄露）",
+      "ok": true,
+      "detail": "got=403 ghost=403"
+    },
+    {
+      "name": "04/FR-1 B 的 KB 列表不含 A 的 personal KB",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "04/FR-1 B 的 KB 列表含 team KB",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "04/FR-1 B 打开 A 的 personal KB → 统一 404",
+      "ok": true,
+      "detail": "{\"detail\":\"Knowledge base not found\"}"
+    },
+    {
+      "name": "04/FR-1 B 列 A 的 personal KB 文档 → 统一 404",
+      "ok": true,
+      "detail": "{\"detail\":\"Knowledge base not found\"}"
+    },
+    {
+      "name": "04/FR-2 B 检索 A 的 personal KB → 统一 404",
+      "ok": true,
+      "detail": "{\"detail\":\"Knowledge base not found\"}"
+    },
+    {
+      "name": "04/FR-1 B 读 A personal KB 内文档 → 统一 404",
+      "ok": true,
+      "detail": "{\"detail\":\"Knowledge base not found\"}"
+    },
+    {
+      "name": "a8d45dc0 B 借可见 team KB 读 personal 库 doc_id → 404",
+      "ok": true,
+      "detail": "实际 404 {\"detail\":\"Document not found\"}"
+    },
+    {
+      "name": "对照组 B 读 team KB 内 doc_id → 200",
+      "ok": true,
+      "detail": "实际 200"
+    },
+    {
+      "name": "B 下载 team 文件 → 200 内容一致",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "name": "Owner 读成员 personal 文件 → 200 内容一致",
+      "ok": true,
+      "detail": "实际 200"
+    },
+    {
+      "name": "05/FR-4 Owner 读取留 resource.admin_access 审计",
+      "ok": true,
+      "detail": "audit=200 logs=1"
+    },
+    {
+      "name": "05/FR-4 审计元数据不含文件名",
+      "ok": true,
+      "detail": ""
+    }
+  ]
+}
