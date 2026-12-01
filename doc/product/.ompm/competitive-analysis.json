@@ -103,6 +103,101 @@
         {"recommendation": "add versioned refs, postconditions, and deterministic waits", "priority": "high"},
         {"recommendation": "add bounded healing and workflow replay before visual CUA", "priority": "high"}
       ]
+    },
+    {
+      "id": "agent-org-forms-2026-12-01",
+      "timestamp": "2026-12-01T00:00:00+08:00",
+      "competitors": ["Microsoft Agent 365", "LangSmith Fleet/Governance", "Salesforce Agentforce", "OpenAI Dots/Workspace Agents", "xAI Grok Bot", "Anthropic Claude Cowork", "agno AgentOS", "CrewAI Enterprise", "钉钉 AI 助理/数字员工", "A2A 协议"],
+      "feature_matrix": {
+        "agent_identity": {
+          "our_product": "partial",
+          "agent365": {"status": "supported_entra_agent_id_conditional_access_extended_to_agents", "confidence": "high", "source": {"url": "https://www.microsoft.com/en-us/microsoft-agent-365", "fetched_at": "2026-12-01"}},
+          "a2a": {"status": "protocol_level_agent_card_identity", "confidence": "high", "source": {"url": "https://github.com/a2aproject/A2A/blob/main/README.md", "fetched_at": "2026-12-01"}},
+          "qianzhi_note": "资源归属 created_by 与子代理独立身份已有；无平台级 Agent 身份对象（可登录/可授权/可停用的实体）"
+        },
+        "agent_registry_ledger": {
+          "our_product": "missing",
+          "agent365": {"status": "supported_unified_registry_plus_agents_map", "confidence": "high", "source": {"url": "https://www.microsoft.com/en-us/microsoft-agent-365", "fetched_at": "2026-12-01"}},
+          "langsmith_fleet": {"status": "supported_company_wide_agent_ledger", "confidence": "medium", "source": {"url": "https://www.langchain.com/blog", "fetched_at": "2026-12-01"}},
+          "qianzhi_note": "对应竞品追踪 A8（08/FR-V2-2，v3.2 排期），尚未实现"
+        },
+        "lifecycle_management": {
+          "our_product": "partial",
+          "agent365": {"status": "supported_it_onboarding_ownerless_flagging_expiring_inactive_blocking_risky", "confidence": "high", "source": {"url": "https://www.microsoft.com/en-us/microsoft-agent-365", "fetched_at": "2026-12-01"}},
+          "dingtalk": {"status": "personal_assistant_promoted_to_org_level_requires_admin_approval_irreversible", "confidence": "medium", "source": {"url": "https://open.dingtalk.com/document/ai-dev/ai-assistant-faq", "fetched_at": "2026-12-01"}},
+          "qianzhi_note": "用户 Agent 有 revision/发布快照（A7 部分）；无自动生命周期规则（过期/无主/风险拦截）"
+        },
+        "multi_agent_collaboration": {
+          "our_product": "supported",
+          "agentforce": {"status": "supported_multi_agent_orchestration_turn_agents_into_teams", "confidence": "high", "source": {"url": "https://www.salesforce.com/agentforce/", "fetched_at": "2026-12-01"}},
+          "agno": {"status": "supported_teams_in_sdk_runtime_in_agentos", "confidence": "high", "source": {"url": "https://docs.agno.com/agent-os/introduction", "fetched_at": "2026-12-01"}},
+          "crewai": {"status": "supported_role_based_crews_hierarchical_process", "confidence": "high", "source": {"url": "https://www.crewai.com/", "fetched_at": "2026-12-01"}},
+          "qianzhi_note": "Actor 监督树（supervisor+专项子代理、审批穿透）与主流收敛一致，是千智既有资产"
+        },
+        "org_relationship_modeling": {
+          "our_product": "missing",
+          "dingtalk": {"status": "digital_employee_stable_identity_understands_org_relations_delegated_review_continuous_service", "confidence": "medium", "source": {"url": "https://a2m.msup.com.cn/course/19457", "fetched_at": "2026-12-01"}},
+          "qianzhi_note": "Profile 是场景身份，但不建模汇报线/部门/权限域等组织关系；教育行业（家校/教研）恰恰强组织"
+        },
+        "tool_credential_gateway": {
+          "our_product": "partial",
+          "langsmith_tool_gateway": {"status": "supported_credentials_execution_identity_per_agent_allowlist_audit", "confidence": "medium", "source": {"url": "https://www.langchain.com/blog", "fetched_at": "2026-12-01"}},
+          "agent365": {"status": "supported_least_privilege_which_users_data_tools_mcp_servers", "confidence": "high", "source": {"url": "https://www.microsoft.com/en-us/microsoft-agent-365", "fetched_at": "2026-12-01"}},
+          "qianzhi_note": "模块 06 Credentials 与 Connector 凭据已有；缺统一执行身份与按 Agent 工具白名单的网关语义"
+        },
+        "outcome_cost_attribution": {
+          "our_product": "partial",
+          "langsmith": {"status": "supported_track_spend_by_outcome", "confidence": "medium", "source": {"url": "https://www.langchain.com/blog", "fetched_at": "2026-12-01"}},
+          "agentforce": {"status": "supported_agent_optimizer_post_launch_tuning", "confidence": "high", "source": {"url": "https://www.salesforce.com/agentforce/", "fetched_at": "2026-12-01"}},
+          "agent365": {"status": "supported_agent_analytics_performance_quality_business_impact_roi", "confidence": "high", "source": {"url": "https://www.microsoft.com/en-us/microsoft-agent-365", "fetched_at": "2026-12-01"}},
+          "qianzhi_note": "配额/成本（模块 06）与 RSI 评测已有；缺按任务结果归因成本（A8 的一部分）"
+        },
+        "resident_personal_agent": {
+          "our_product": "strategic_omission",
+          "openai_dots": {"status": "supported_ga_2026_11_18_each_dot_own_cloud_computer", "confidence": "medium", "source": {"url": "https://help.openai.com/en/articles/10128477-chatgpt-enterprise-and-edu-release-notes", "fetched_at": "2026-12-01"}},
+          "grok_bot": {"status": "supported_resident_agent_persistent_cloud_linux_vm_works_without_api", "confidence": "medium", "source": {"url": "https://www.datacamp.com/zh/blog/grok-bot", "fetched_at": "2026-12-01"}},
+          "claude_cowork": {"status": "supported_virtual_coworker_for_office_workers_file_agent", "confidence": "medium", "source": {"url": "https://fortune.com/2026/01/13/anthropic-claude-cowork-ai-agent-file-managing-threaten-startups", "fetched_at": "2026-12-01"}},
+          "qianzhi_note": "总纲 §1.1/§1.2 明确不做（个人通用入口/云电脑）；Dots Pro 版不受工作区管理是治理空洞卖点"
+        },
+        "enterprise_admin_control": {
+          "our_product": "partial",
+          "openai_dots": {"status": "supported_enterprise_default_on_with_admin_opt_out_role_gating_site_restrictions_but_pro_plan_outside_workspace_control", "confidence": "medium", "source": {"url": "https://www.beri.net/article/openai-dots-ga-chatgpt-enterprise-default-on-november-18-billing-admin-opt-out-pilot-group", "fetched_at": "2026-12-01"}},
+          "crewai": {"status": "supported_control_plane_in_execution_path_rbac_immutable_audit_hitl_gates", "confidence": "high", "source": {"url": "https://www.crewai.com/", "fetched_at": "2026-12-01"}},
+          "qianzhi_note": "审批/ACL 语义完整（v2.9.2）；缺组织级免批上限（A4，v3.2）"
+        },
+        "open_interop_protocol": {
+          "our_product": "partial",
+          "agno": {"status": "serves_via_mcp_a2a_ag_ui_slack_telegram_whatsapp_interfaces", "confidence": "high", "source": {"url": "https://docs.agno.com/agent-os/introduction", "fetched_at": "2026-12-01"}},
+          "a2a": {"status": "v1_0_stable_2026_03_linux_foundation_aaif_merged_ibm_acp", "confidence": "high", "source": {"url": "https://github.com/a2aproject/A2A/blob/main/README.md", "fetched_at": "2026-12-01"}},
+          "qianzhi_note": "MCP 客户端已有（07/FR-V2-1 对齐 2026-07-28 于 v2.9.3）；Skills 对齐 A3；A2A 未接；千智作为 remote MCP Server 未定义"
+        }
+      },
+      "gaps": {
+        "missing_features": [
+          {"feature": "Agent 级身份对象（独立于用户，可授权/可停用/可审计）", "supported_by": ["Microsoft Agent 365 (Entra Agent ID)", "A2A AgentCard"], "confidence": "high"},
+          {"feature": "全公司 Agent 台账与关系图谱（谁拥有、连什么、表现如何）", "supported_by": ["Microsoft Agent 365 (Registry+Agents map)", "LangSmith Fleet"], "confidence": "high"},
+          {"feature": "自动生命周期规则（无主检测、过期停用、风险拦截）", "supported_by": ["Microsoft Agent 365"], "confidence": "high"},
+          {"feature": "组织关系建模（汇报线/部门/权限域，数字员工语言）", "supported_by": ["钉钉数字员工实践"], "confidence": "medium"},
+          {"feature": "按任务结果归因成本与 Agent 绩效视图", "supported_by": ["LangSmith (spend by outcome)", "Salesforce Agent Optimizer", "Microsoft Agent 365 analytics"], "confidence": "high"}
+        ],
+        "unique_advantages": [
+          {"feature": "执行范式双轨制 + Actor 监督树 + RSI 评测闭环（组织化的执行内核已备）", "confidence": "high", "basis": "代码与架构文档核对，竞品未公开同等完备语义"},
+          {"feature": "开放标准组合（MCP/A2A/Skills 开放对齐）对抗 E7 套装捆绑锁定", "confidence": "medium", "basis": "微软以 $99 E7 捆绑发放 Agent 365（$15 独立 SKU），第三方开放可迁移是差异化空位"},
+          {"feature": "教育行业政策窗口：遴选要求能力评估/安全审核/备案，组织化台账+评测即申报材料", "confidence": "medium", "basis": "教育部行动计划原文（见 agent-platforms-2026-Q4.md §4.3）"}
+        ]
+      },
+      "opportunities": [
+        {"opportunity": "对标正式更换：组织范式主对标 Microsoft Agent 365，国内形态主对标钉钉数字员工，机制对标 LangSmith Fleet/Tool Gateway 与 Salesforce Agent Optimizer", "confidence": "high", "basis": "三者分别定义了身份台账生命周期、组织关系语言、治理与绩效的产品形态"},
+        {"opportunity": "叙事升级而非路线推翻：把已排期的 A4/A6/A8 从'治理功能'重述为'Agent 组织化（企业 AI 劳动力）'主线", "confidence": "high", "basis": "差距清单与竞品追踪 v3.2 排期项一一对应，无需新增窗口即可换叙事"},
+        {"opportunity": "个人常驻 Agent（Dots/Grok Bot/Cowork）确认不做，其企业版管理面与个人版管理面之间的治理空洞作为 B 端销售切入", "confidence": "medium", "basis": "Dots Pro 不受工作区管理被安全厂商点名为数据治理风险"}
+      ],
+      "recommendations": [
+        {"recommendation": "产品定位表述从'给个人提效的 Agent 平台'升级为'给组织提效的 Agent 组织平台（企业 AI 劳动力）'，使用面从两层扩为三层（产品智能层/企业应用层/Agent 组织层）", "priority": "high"},
+        {"recommendation": "立项评估 Agent 级身份与组织关系模型（登记人/责任人/权限域/部门映射），落点模块 01+08，先出规格再定窗口", "priority": "high"},
+        {"recommendation": "v3.2 窗口的 A4/A6/A8 验收口径按 Agent 365 能力清单校准（台账=Registry+Analytics，审批送达=Onboarding 治理面，组织上限=Lifecycle 规则）", "priority": "high"},
+        {"recommendation": "不与微软正面打全公司控制面；以行业纵深（教育）+开放可迁移+私有化+RSI 成本经济学为差异位", "priority": "high"},
+        {"recommendation": "补一次国内端侧产品 MCP client 支持度与数字员工 RPA 厂商（来也/实在）专项调研，验证开放接入层覆盖面", "priority": "medium"}
+      ]
     }
   ],
   "search_record": {
@@ -132,8 +227,21 @@
       {"url": "https://github.com/Skyvern-AI/skyvern", "title": "Skyvern", "used_for": "workflow and visual agent architecture"},
       {"url": "https://developers.openai.com/api/docs/guides/tools-computer-use", "title": "OpenAI Computer Use", "used_for": "visual loop and safety"},
       {"url": "https://docs.uipath.com/agents/automation-cloud/latest/user-guide-ha/what-is-healing-agent", "title": "UiPath Healing Agent", "used_for": "JIT healing"},
-      {"url": "https://docs.uipath.com/maestro/automation-cloud/latest/user-guide/overview", "title": "UiPath Maestro", "used_for": "durable orchestration"}
-    ]
+      {"url": "https://docs.uipath.com/maestro/automation-cloud/latest/user-guide/overview", "title": "UiPath Maestro", "used_for": "durable orchestration"},
+      {"url": "https://www.microsoft.com/en-us/microsoft-agent-365", "title": "Microsoft Agent 365 官方页", "used_for": "Registry/Agents map/Onboarding/Lifecycle/Access control 能力清单与 $15 定价（2026-12-01 抓取原文）"},
+      {"url": "https://docs.agno.com/agent-os/introduction", "title": "Agno AgentOS 文档", "used_for": "Runtime/Control Plane 分层、MCP/A2A/AG-UI 接口面（2026-12-01 抓取原文）"},
+      {"url": "https://www.crewai.com/", "title": "CrewAI 官方页", "used_for": "Discover-Build-Govern-Optimize 四段、Control Plane 在执行路径、HITL 闸门（2026-12-01 抓取原文）"},
+      {"url": "https://www.langchain.com/blog", "title": "LangChain Blog 索引", "used_for": "核实 We rebuilt LangSmith around the agent / Tool Gateway / governance starts with observability / track spend by outcome 四篇在列（2026-12-01 抓取原文）"},
+      {"url": "https://www.salesforce.com/agentforce/", "title": "Salesforce Agentforce 官方页", "used_for": "Multi-Agent Orchestration/Long-Horizon Runtime/Agent Optimizer/AI Skills in Coworker、digital labor 定位（2026-12-01 抓取原文）"},
+      {"url": "https://help.openai.com/en/articles/10128477-chatgpt-enterprise-and-edu-release-notes", "title": "OpenAI Enterprise/Edu release notes", "used_for": "Dots GA 2026-11-18、管理员控制（经由 WebSearch 摘要，置信中）"},
+      {"url": "https://www.beri.net/article/openai-dots-ga-chatgpt-enterprise-default-on-november-18-billing-admin-opt-out-pilot-group", "title": "beri.net Dots GA 分析", "used_for": "Dots 默认开启+管理员 opt-out+计费起点（置信中）"},
+      {"url": "https://www.datacamp.com/zh/blog/grok-bot", "title": "DataCamp Grok Bot 详解", "used_for": "Grok Bot=xAI 常驻个人 Agent、持久云 VM、无 API 直连（二手，置信中）"},
+      {"url": "https://fortune.com/2026/01/13/anthropic-claude-cowork-ai-agent-file-managing-threaten-startups", "title": "Fortune: Anthropic launches Claude Cowork", "used_for": "Claude Cowork 定位=办公人员虚拟同事/文件 Agent（置信中）"},
+      {"url": "https://github.com/a2aproject/A2A/blob/main/README.md", "title": "A2A 项目 README", "used_for": "A2A v1.0（2026-03-12 tag）、Linux 基金会 AAIF 托管、与 IBM ACP 合并（置信高/中）"},
+      {"url": "https://open.dingtalk.com/document/ai-dev/ai-assistant-faq", "title": "钉钉 AI 助理开放规则文档", "used_for": "个人助理→组织级助理须管理员审批且不可逆（置信中）"},
+      {"url": "https://a2m.msup.com.cn/course/19457", "title": "在钉钉上构建数字员工实践（msup 课程页）", "used_for": "数字员工=稳定身份+组织关系+授权+结果记录+人工评价（置信中）"}
+    ],
+    "search_queries_used_note": "agent-org-forms-2026-12-01 期检索词：Microsoft Agent 365 control plane manage agents like employees 2026 / agno AgentOS agent operating system runtime 2026 / A2A protocol agent interconnection Linux Foundation adoption 2026 / Dots OpenAI agent GA November 2026 admin controls workspace / Grok bot xAI 智能体 产品 2026 是什么 / Claude Cowork Anthropic AI coworker product 2026 / 钉钉 AI 助理 数字员工 企业 2026 组织；另经 webReader 直抓官方页 5 站"
   },
-  "last_updated": "2026-09-01T00:00:00+08:00"
+  "last_updated": "2026-12-01T00:00:00+08:00"
 }

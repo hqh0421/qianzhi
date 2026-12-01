@@ -1,6 +1,6 @@
 # 千智文档总入口
 
-> 文档版本 3.0｜适用版本：跨版本｜状态：规范性入口｜更新时间：2026-09-07
+> 文档版本 3.1｜适用版本：跨版本｜状态：规范性入口｜更新时间：2026-12-01
 
 本目录只保留四类事实，并按“产品定义 → 技术实现 → 实施状态 → 验收证据”单向引用。任何需求或架构只允许有一个主文件，其他文件只能补充细节或导航，禁止复制整段结论。
 
@@ -50,11 +50,13 @@
 | 材料 | 日期 | 回答的问题 |
 | :--- | :--- | :--- |
 | [Agent 平台竞品追踪 2026-Q4](product/competitive-analysis/agent-platforms-2026-Q4.md) | 2026-11-27 | 海外与国内 Agent 平台最近一个季度做了什么；千智该学什么、明确不学什么（采纳 8 项进 v2.9.3 / v3.2，不做 12 项） |
+| [Agent 组织形态产品实践调研](product/competitive-analysis/agent-org-forms-2026-12-01.md) | 2026-12-01 | Agent 协作/组织化（劳动力叙事）的国内外产品实践与三层框架；对标更换建议（Microsoft Agent 365 / 钉钉数字员工 / LangSmith Fleet），千智组织治理层设计的决策输入 |
 | [RPA 浏览器智能体方案调研](product/competitive-analysis/rpa-browser-agents-2026-09-01.md) | 2026-09-01 | 浏览器执行器该自研、该借鉴谁；确定性优先的混合架构 |
 | [RPA 浏览器 Runner 选型](product/competitive-analysis/rpa-browser-runner-2026-08-28.md) | 2026-08-28 | Steel、远程 CDP、agent-browser 的选型依据 |
 | [对话交互对标调研](research/agent-chat-ux-benchmark-2026-11-20.md) | 2026-11-20 | 对话界面改版的外部基准 |
 | [Agent Harness 对标](research/agent-harness-benchmark-2026-11-11.md) | 2026-11-11 | 内核行为与上游框架的差异基线 |
 | [工作区隔离对标调研](research/workspace-isolation-benchmark-2026-11-26.md) | 2026-11-26 | 租户、工作区、资源 ACL、用户归属四层边界的业界做法 |
+| [组织目录 IAM 选型调研](research/org-directory-iam-adoption-2026-12-01.md) | 2026-12-01 | 企业组织目录骨架的自建 vs 复用：Casdoor 目录源收割结论与 B1~B3 直接可用组件清单 |
 
 ## 6. 维护规则
 
