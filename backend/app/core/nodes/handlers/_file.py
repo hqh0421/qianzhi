@@ -65,6 +65,13 @@ class FileNodeHandler(BaseNodeHandler):
 
             workspace_id = context.workflow.get("workspace_id", "default")
 
+            # 05/FR-1/FR-2：以流程触发人身份注入 actor——节点子树内的文件创建归属
+            # 触发人（fetch/decompress 经工具执行器自动写入），读写走可见集合过滤。
+            # 自动化流程按 member 视角（不携带 Owner/Admin 越权视角，fail-closed）。
+            from app.api.v1.identity import set_actor_context
+
+            set_actor_context(context.actor_user_id, role="member")
+
             # ── read: 读取元数据 ──
             if operation == "read":
                 from app.core.agent.tools.file.file_read import _file_read_executor

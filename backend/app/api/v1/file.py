@@ -197,13 +197,13 @@ class FileCreateBody(BaseModel):
     content: str
     mime_type: str = "text/plain"
     folder_id: str | None = None
-    resource_scope: Literal["team", "personal"] = "team"
+    resource_scope: Literal["team", "personal"] = "personal"
 
 
 class FolderCreateBody(BaseModel):
     name: str
     folder_id: str | None = None
-    resource_scope: Literal["team", "personal"] = "team"
+    resource_scope: Literal["team", "personal"] = "personal"
 
 
 @router.post(
@@ -213,6 +213,7 @@ class FolderCreateBody(BaseModel):
 async def workspace_upload(
     file: UploadFile = File(...),
     folder_id: str | None = Query(None),
+    resource_scope: Literal["team", "personal"] = Query("personal"),
 ):
     """上传文件到工作区文件库（持久化 + DB 记录）。"""
     if not file.filename:
@@ -228,12 +229,15 @@ async def workspace_upload(
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
+            actor = current_actor_context()
             result = await svc.upload_file(
                 workspace_id=DEFAULT_WORKSPACE_ID(),
                 file_content=content,
                 filename=file.filename,
                 mime_type=file.content_type or "application/octet-stream",
                 folder_id=folder_id,
+                created_by=actor.user_id if actor else None,
+                resource_scope=resource_scope,
             )
             await session.commit()
             return result
@@ -287,9 +291,12 @@ async def workspace_get_file(file_id: str):
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID())
+            actor_id, admin = _actor()
+            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID(), actor_user_id=actor_id, actor_is_owner_admin=admin)
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
+            await _audit_admin_access(session, workspace_id=DEFAULT_WORKSPACE_ID(), actor_id=actor_id, records=[f])
+            await session.commit()
             return {
                 "id": f.id,
                 "name": f.name,
@@ -316,9 +323,12 @@ async def workspace_get_file_content(file_id: str):
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID())
+            actor_id, admin = _actor()
+            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID(), actor_user_id=actor_id, actor_is_owner_admin=admin)
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
+            await _audit_admin_access(session, workspace_id=DEFAULT_WORKSPACE_ID(), actor_id=actor_id, records=[f])
+            await session.commit()
             content = (await svc.get_file_content(f)).decode("utf-8")
             return {"id": f.id, "name": f.name, "content": content, "mime_type": f.mime_type}
     except HTTPException:
@@ -343,8 +353,11 @@ async def workspace_update_file_content(file_id: str, body: FileContentUpdateBod
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
+            actor_id, admin = _actor()
+            record = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID(), actor_user_id=actor_id, actor_is_owner_admin=admin)
+            if not record:
                 raise ValueError("文件不存在")
+            await _audit_admin_access(session, workspace_id=DEFAULT_WORKSPACE_ID(), actor_id=actor_id, records=[record])
             await svc.update_file_content(file_id, body.content, DEFAULT_WORKSPACE_ID())
             await session.commit()
             return {"success": True}
@@ -366,8 +379,11 @@ async def workspace_rename_file(file_id: str, body: FileRenameBody):
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
+            actor_id, admin = _actor()
+            record = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID(), actor_user_id=actor_id, actor_is_owner_admin=admin)
+            if not record:
                 raise HTTPException(status_code=404, detail="文件不存在")
+            await _audit_admin_access(session, workspace_id=DEFAULT_WORKSPACE_ID(), actor_id=actor_id, records=[record])
             f = await svc.rename_file(file_id, body.name, DEFAULT_WORKSPACE_ID())
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
@@ -391,8 +407,11 @@ async def workspace_move_file(file_id: str, body: FileMoveBody):
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            if not await svc.get_file(file_id, DEFAULT_WORKSPACE_ID()):
+            actor_id, admin = _actor()
+            record = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID(), actor_user_id=actor_id, actor_is_owner_admin=admin)
+            if not record:
                 raise HTTPException(status_code=404, detail="文件不存在")
+            await _audit_admin_access(session, workspace_id=DEFAULT_WORKSPACE_ID(), actor_id=actor_id, records=[record])
             f = await svc.move_file(file_id, body.folder_id, DEFAULT_WORKSPACE_ID())
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
@@ -420,9 +439,11 @@ async def workspace_delete_file(
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            record = await svc.get_file(file_id, context.workspace_id)
+            actor_id, admin = _actor()
+            record = await svc.get_file(file_id, context.workspace_id, actor_user_id=actor_id, actor_is_owner_admin=admin)
             if not record:
                 raise ValueError("文件不存在")
+            await _audit_admin_access(session, workspace_id=context.workspace_id, actor_id=actor_id, records=[record])
             if record.resource_scope == "team" and context.role not in {"owner", "admin"}:
                 raise HTTPException(status_code=403, detail="团队共享文件仅工作区管理员或所有者可以删除")
             impact_service = ResourceImpactService(session)
@@ -453,8 +474,13 @@ async def workspace_file_impact(
     async with session_factory.create_session() as session:
         from app.core.file_system.service import FileService
 
-        if not await FileService(session).get_file(file_id, context.workspace_id):
+        svc = FileService(session)
+        actor_id, admin = _actor()
+        record = await svc.get_file(file_id, context.workspace_id, actor_user_id=actor_id, actor_is_owner_admin=admin)
+        if not record:
             raise HTTPException(status_code=404, detail="文件不存在")
+        await _audit_admin_access(session, workspace_id=context.workspace_id, actor_id=actor_id, records=[record])
+        await session.commit()
         return await ResourceImpactService(session).file_impact(context.workspace_id, file_id)
 
 
@@ -521,9 +547,12 @@ async def workspace_download_file(
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID())
+            actor_id, admin = _actor()
+            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID(), actor_user_id=actor_id, actor_is_owner_admin=admin)
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
+            await _audit_admin_access(session, workspace_id=DEFAULT_WORKSPACE_ID(), actor_id=actor_id, records=[f])
+            await session.commit()
 
             content = await svc.get_file_content(f)
             ascii_name = quote(f.name or "download", safe="")
@@ -580,9 +609,12 @@ async def workspace_preview_file(
             from app.core.file_system.service import FileService
 
             svc = FileService(session)
-            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID())
+            actor_id, admin = _actor()
+            f = await svc.get_file(file_id, DEFAULT_WORKSPACE_ID(), actor_user_id=actor_id, actor_is_owner_admin=admin)
             if not f:
                 raise HTTPException(status_code=404, detail="文件不存在")
+            await _audit_admin_access(session, workspace_id=DEFAULT_WORKSPACE_ID(), actor_id=actor_id, records=[f])
+            await session.commit()
 
             mime_type = f.mime_type or "application/octet-stream"
             if not is_inline_previewable(mime_type, f.name or ""):

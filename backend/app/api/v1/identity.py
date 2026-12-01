@@ -36,6 +36,15 @@ _actor_context: ContextVar[ActorContext | None] = ContextVar("actor_context", de
 
 def current_actor_context() -> ActorContext | None:
     return _actor_context.get()
+
+
+def set_actor_context(user_id: str | None, role: str = "member") -> None:
+    """后台执行路径（工作流节点/后台任务）显式注入操作者身份。
+
+    供归属写入（05/FR-1）与可见性解析（05/FR-2）在无 HTTP 请求上下文时使用；
+    自动化流程一律按 member 视角（不携带 Owner/Admin 越权视角，fail-closed）。
+    """
+    _actor_context.set(ActorContext(user_id=user_id, role=role) if user_id else None)
 ACCESS_COOKIE = "qianzhi_access_token"
 REFRESH_COOKIE = "qianzhi_refresh_token"
 WORKSPACE_COOKIE = "qianzhi_workspace_id"

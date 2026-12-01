@@ -45,6 +45,22 @@ class KnowledgeRepository:
         if kb is None:
             return None
         if actor_user_id and not is_visible(kb, user_id=actor_user_id, admin_level=actor_is_owner_admin):
+            # 05/FR-4：越权探测留审计（不含库名/内容）；响应侧统一按不存在处理。
+            try:
+                from app.services.identity_service import append_audit_log
+
+                await append_audit_log(
+                    self.session,
+                    workspace_id=kb.workspace_id,
+                    actor_id=actor_user_id,
+                    action="access.denied",
+                    resource_type="knowledge_base",
+                    resource_id=kb_id,
+                    metadata={"reason": "scope", "resource_scope": kb.resource_scope},
+                )
+                await self.session.flush()
+            except Exception:
+                pass
             return None
         return kb
 

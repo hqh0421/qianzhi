@@ -22,7 +22,7 @@ class FakeFileService:
     def __init__(self, _session):
         pass
 
-    async def get_file(self, _file_id: str, _workspace_id: str):
+    async def get_file(self, _file_id: str, _workspace_id: str, *, actor_user_id=None, actor_is_owner_admin=False):
         return SimpleNamespace(resource_scope="team")
 
     async def permanent_delete_file(self, _file_id: str, _workspace_id: str):

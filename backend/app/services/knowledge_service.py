@@ -393,6 +393,8 @@ class KnowledgeService:
         actor_user_id: str | None = None,
         actor_is_owner_admin: bool = False,
     ) -> tuple[list, int]:
+        if actor_user_id is None:
+            actor_user_id, actor_is_owner_admin = _request_actor()
         async with session_factory.create_session() as session:
             repo = KnowledgeRepository(session)
             return await repo.list_kbs(
@@ -962,8 +964,22 @@ class KnowledgeService:
             ),
         )
 
-    async def retrieve(self, kb_id: str, workspace_id: str, req: RetrieveRequest) -> RetrieveResponse:
-        kb = await self.get_kb(kb_id, workspace_id)
+    async def retrieve(
+        self,
+        kb_id: str,
+        workspace_id: str,
+        req: RetrieveRequest,
+        *,
+        actor_user_id: str | None = None,
+        actor_is_owner_admin: bool = False,
+    ) -> RetrieveResponse:
+        """04/FR-2：检索前置可见性门禁——不可见知识库按不存在处理（统一 not found）。"""
+        kb = await self.get_kb(
+            kb_id,
+            workspace_id,
+            actor_user_id=actor_user_id,
+            actor_is_owner_admin=actor_is_owner_admin,
+        )
         if not kb:
             raise ValueError(f"Knowledge base {kb_id} not found")
 

@@ -41,7 +41,15 @@ class KnowledgeNodeHandler(BaseNodeHandler):
 
             kb_service = KnowledgeService()
             req = RetrieveRequest(query=query, search_method=retrieval_method, top_k=top_k, score_threshold=score_threshold, score_threshold_enabled=score_threshold > 0)
-            resp = await kb_service.retrieve(kb_id, context.workspace_id, req)
+            # 04/FR-2：以流程触发人身份做可见性过滤（自动化流程保守取 team + 本人 personal，
+            # 不携带 Owner/Admin 视角）；不可见知识库按不存在失败，fail-closed。
+            resp = await kb_service.retrieve(
+                kb_id,
+                context.workspace_id,
+                req,
+                actor_user_id=context.actor_user_id,
+                actor_is_owner_admin=False,
+            )
 
             logger.info(
                 "Knowledge node retrieved: node=%s results=%d",

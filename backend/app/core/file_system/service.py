@@ -11,12 +11,14 @@ from fastapi import UploadFile
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.v1.identity import current_actor_context
+
 from app.core.file_system.schemas import (
     FileListItem,
     FileListResponse,
 )
 from app.core.file_system.storage import FileStorageService
-from app.core.file_system.visibility import is_visible, visible_condition
+from app.core.file_system.visibility import is_admin_level, is_visible, visible_condition
 from app.libs.logging import get_logger
 from app.models.workspace_file import WorkspaceFile
 
@@ -228,7 +230,14 @@ class FileService:
 
         05/FR-2：提供 actor 时应用可见集合；personal 资源对非创建者非管理员
         返回 None（与"不存在"一致，不泄露存在性）。
+        未显式提供 actor 时回退请求上下文（与 KnowledgeService 同口径）；
+        无请求上下文 = 系统视角不过滤（后台任务/治理接管）。
         """
+        if actor_user_id is None:
+            actor = current_actor_context()
+            if actor is not None and actor.user_id:
+                actor_user_id = actor.user_id
+                actor_is_owner_admin = is_admin_level(actor.role)
         stmt = select(WorkspaceFile).where(WorkspaceFile.id == file_id, WorkspaceFile.deleted_at.is_(None))
         if workspace_id:
             stmt = stmt.where(WorkspaceFile.workspace_id == workspace_id)
@@ -239,6 +248,23 @@ class FileService:
         if actor_user_id and not is_visible(
             record, user_id=actor_user_id, admin_level=actor_is_owner_admin
         ):
+            # 05/FR-4：越权探测留审计——只记 ID 与归属元数据，不记文件名/内容；
+            # 响应侧仍与"不存在"完全一致（统一 404）。审计失败不影响拒绝语义。
+            try:
+                from app.services.identity_service import append_audit_log
+
+                await append_audit_log(
+                    self._session,
+                    workspace_id=record.workspace_id,
+                    actor_id=actor_user_id,
+                    action="access.denied",
+                    resource_type="file",
+                    resource_id=file_id,
+                    metadata={"reason": "scope", "resource_scope": record.resource_scope},
+                )
+                await self._session.flush()
+            except Exception:
+                logger.warning("Failed to append access.denied audit: file=%s", file_id)
             return None
         return record
 

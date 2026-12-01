@@ -57,9 +57,10 @@ def test_registry_registers_real_parallel_and_merge_handlers() -> None:
 async def test_knowledge_node_uses_the_current_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, str] = {}
 
-    async def fake_retrieve(self, knowledge_base_id, workspace_id, request):
+    async def fake_retrieve(self, knowledge_base_id, workspace_id, request, *, actor_user_id=None, actor_is_owner_admin=False):
         captured["knowledge_base_id"] = knowledge_base_id
         captured["workspace_id"] = workspace_id
+        captured["actor_user_id"] = actor_user_id
         return SimpleNamespace(results=[], total=0)
 
     monkeypatch.setattr(
@@ -85,4 +86,5 @@ async def test_knowledge_node_uses_the_current_workspace(monkeypatch: pytest.Mon
     assert captured == {
         "knowledge_base_id": "kb-1",
         "workspace_id": "workspace-1",
+        "actor_user_id": None,
     }

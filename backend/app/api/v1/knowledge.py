@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from app.api.v1.identity import (
     WorkspaceContext,
+    current_actor_context,
     current_workspace_context,
     current_workspace_id,
     identity_service,
@@ -19,7 +20,7 @@ from app.api.v1.identity import (
 from app.db.session_factory import session_factory
 from app.libs.background_tasks import spawn_background_task
 from app.libs.logging import get_logger
-from app.models.knowledge import KnowledgeBase, KnowledgeDocument
+from app.models.knowledge import DocumentSegment, KnowledgeBase, KnowledgeDocument
 from app.schemas.knowledge import (
     CreateKnowledgeBaseRequest,
     CreateManualDocumentRequest,
@@ -77,31 +78,66 @@ async def _visible_kb_gate(
     kb_id: str,
     context: WorkspaceContext = Depends(current_workspace_context),
 ) -> None:
-    """04/FR-1 门禁：personal 知识库对非创建者非管理员按不存在处理（统一 404）。"""
-    from app.models.knowledge import KnowledgeBase
+    """04/FR-1/FR-2 门禁：不可见知识库一律按不存在处理（统一 404，不泄露存在性）。
 
-    actor = context.user
-    stmt = select(KnowledgeBase).where(
-        KnowledgeBase.id == kb_id,
-        KnowledgeBase.workspace_id == context.workspace_id,
+    personal 知识库仅创建者与 Owner/Admin 可见；可见性口径见
+    app.core.file_system.visibility（模块 12 §4.2b）。
+    """
+    actor_id, admin = _kb_actor()
+    kb = await service.get_kb(
+        kb_id,
+        context.workspace_id,
+        actor_user_id=actor_id,
+        actor_is_owner_admin=admin,
     )
-    result = await session_factory.create_session() if False else None
-    session = session_factory.create_session()
-    try:
-        row = (await session.execute(stmt)).scalar_one_or_none()
-    finally:
-        await session.close()
-    if row is None:
-        return
-    creator = row.created_by
-    admin = context.role in {"owner", "admin"}
-    user_id = actor.id if actor else None
-    if scope := row.resource_scope:
-        if scope == "team":
-            return
-        if scope == "personal" and (creator == user_id or admin):
-            return
-    raise HTTPException(status_code=404, detail="Knowledge base not found")
+    if kb is None:
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+    # 12/4.2b ②：管理员查看成员 personal 知识库须留 resource.admin_access 审计
+    from app.core.file_system.visibility import admin_viewed
+
+    if actor_id and admin_viewed(kb, user_id=actor_id):
+        try:
+            async with session_factory.create_session() as session:
+                await identity_service.append_audit_log(
+                    session,
+                    workspace_id=context.workspace_id,
+                    actor_id=actor_id,
+                    action="resource.admin_access",
+                    resource_type="knowledge_base",
+                    resource_id=kb.id,
+                    metadata={"resource_scope": "personal"},
+                )
+                await session.commit()
+        except Exception:
+            logger.exception("Failed to append knowledge admin_access audit: kb=%s", kb.id)
+
+
+async def _visible_doc_gate(
+    doc_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+) -> None:
+    """无 kb_id 路径的文档级同款门禁：文档 → 所属知识库可见性。"""
+    doc = await service.get_document(doc_id, context.workspace_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    await _visible_kb_gate(doc.knowledge_base_id, context)
+
+
+async def _visible_segment_gate(
+    segment_id: str,
+    context: WorkspaceContext = Depends(current_workspace_context),
+) -> None:
+    """片段级路由（无 kb_id 路径）的同款门禁：片段 → 所属知识库可见性。"""
+    async with session_factory.create_session() as session:
+        seg = await session.scalar(
+            select(DocumentSegment).where(
+                DocumentSegment.id == segment_id,
+                DocumentSegment.workspace_id == context.workspace_id,
+            )
+        )
+    if seg is None:
+        raise HTTPException(status_code=404, detail="Segment not found")
+    await _visible_kb_gate(seg.knowledge_base_id, context)
 
 
 
@@ -277,7 +313,7 @@ async def get_knowledge_base_statistics(kb_id: str):
 @router.post(
     "/{kb_id}/graph/build",
     response_model=GraphBuildResponse,
-    dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)],
+    dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)],
 )
 async def build_graph_rag_p0(
     kb_id: str,
@@ -331,7 +367,7 @@ async def build_graph_rag_p0(
 @router.get(
     "/{kb_id}/graph/governance",
     response_model=GraphGovernanceResponse,
-    dependencies=[Depends(require_workspace_capability("knowledge.read"))],
+    dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.read"))],
 )
 async def get_graph_governance_status(
     kb_id: str,
@@ -363,6 +399,7 @@ async def get_graph_governance_status(
     "/{kb_id}/graph/governance/repair",
     response_model=GraphOrphanRepairResponse,
     dependencies=[
+        Depends(_visible_kb_gate),
         Depends(require_workspace_capability("knowledge.edit")),
         Depends(require_csrf_token),
     ],
@@ -399,6 +436,7 @@ async def repair_graph_orphan_facts(
     "/{kb_id}/graph/extraction/run",
     response_model=GraphExtractionRunResponse,
     dependencies=[
+        Depends(_visible_kb_gate),
         Depends(require_workspace_capability("knowledge.edit")),
         Depends(require_csrf_token),
     ],
@@ -429,6 +467,7 @@ async def run_graph_llm_extraction(
     "/{kb_id}/graph/extraction/runs/{run_id}/retry",
     response_model=GraphExtractionRunResponse,
     dependencies=[
+        Depends(_visible_kb_gate),
         Depends(require_workspace_capability("knowledge.edit")),
         Depends(require_csrf_token),
     ],
@@ -462,7 +501,7 @@ async def retry_graph_llm_extraction_failures(
 @router.get(
     "/{kb_id}/graph/extraction/candidates",
     response_model=GraphExtractionCandidateListResponse,
-    dependencies=[Depends(require_workspace_capability("knowledge.read"))],
+    dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.read"))],
 )
 async def list_graph_extraction_candidates(
     kb_id: str,
@@ -497,7 +536,7 @@ async def list_graph_extraction_candidates(
 @router.get(
     "/{kb_id}/graph/extraction/candidates/{candidate_id}/disambiguation",
     response_model=GraphCandidateDisambiguationResponse,
-    dependencies=[Depends(require_workspace_capability("knowledge.read"))],
+    dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.read"))],
 )
 async def suggest_graph_candidate_entities(
     kb_id: str,
@@ -524,6 +563,7 @@ async def suggest_graph_candidate_entities(
     "/{kb_id}/graph/extraction/candidates/{candidate_id}/disambiguation/feedback",
     response_model=GraphDisambiguationFeedbackResponse,
     dependencies=[
+        Depends(_visible_kb_gate),
         Depends(require_workspace_capability("knowledge.edit")),
         Depends(require_csrf_token),
     ],
@@ -560,6 +600,7 @@ async def record_graph_candidate_disambiguation_feedback(
     "/{kb_id}/graph/extraction/candidates/{candidate_id}/review",
     response_model=GraphCandidateReviewResponse,
     dependencies=[
+        Depends(_visible_kb_gate),
         Depends(require_workspace_capability("knowledge.edit")),
         Depends(require_csrf_token),
     ],
@@ -598,7 +639,7 @@ async def review_graph_extraction_candidate(
 @router.get(
     "/{kb_id}/graph/versions",
     response_model=GraphDocumentVersionListResponse,
-    dependencies=[Depends(require_workspace_capability("knowledge.read"))],
+    dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.read"))],
 )
 async def list_graph_document_versions(
     kb_id: str,
@@ -639,7 +680,7 @@ async def list_graph_document_versions(
 @router.post(
     "/{kb_id}/graph/versions/{version_id}/rollback",
     response_model=GraphRollbackResponse,
-    dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)],
+    dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)],
 )
 async def rollback_graph_document_version(
     kb_id: str,
@@ -674,7 +715,7 @@ async def rollback_graph_document_version(
 @router.post(
     "/{kb_id}/graph/search",
     response_model=GraphSearchResponse,
-    dependencies=[Depends(require_workspace_capability("knowledge.read"))],
+    dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.read"))],
 )
 async def search_graph_rag_p0(
     kb_id: str,
@@ -796,7 +837,7 @@ async def get_query_statistics(kb_id: str):
     return QueryStatisticsResponse(**stats)
 
 
-@router.patch("/{kb_id}", response_model=KnowledgeBaseResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
+@router.patch("/{kb_id}", response_model=KnowledgeBaseResponse, dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def update_knowledge_base(
     kb_id: str,
     req: UpdateKnowledgeBaseRequest,
@@ -824,7 +865,7 @@ async def update_knowledge_base(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.delete("/{kb_id}", dependencies=[Depends(require_workspace_capability("knowledge.delete")), Depends(require_csrf_token)])
+@router.delete("/{kb_id}", dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.delete")), Depends(require_csrf_token)])
 async def delete_knowledge_base(
     kb_id: str,
     context: WorkspaceContext = Depends(current_workspace_context),
@@ -841,7 +882,7 @@ async def delete_knowledge_base(
     return {"ok": True}
 
 
-@router.post("/{kb_id}/documents/upload", response_model=UploadDocumentResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
+@router.post("/{kb_id}/documents/upload", response_model=UploadDocumentResponse, dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def upload_document(
     kb_id: str,
     file: UploadFile = File(...),
@@ -898,7 +939,7 @@ async def upload_document(
         raise
 
 
-@router.post("/{kb_id}/documents/manual", response_model=UploadDocumentResponse, dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
+@router.post("/{kb_id}/documents/manual", response_model=UploadDocumentResponse, dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def create_manual_document(
     kb_id: str,
     req: CreateManualDocumentRequest,
@@ -923,7 +964,7 @@ async def create_manual_document(
     )
 
 
-@router.get("/{kb_id}/documents", response_model=KnowledgeDocumentListResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
+@router.get("/{kb_id}/documents", response_model=KnowledgeDocumentListResponse, dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.read"))])
 async def list_documents(
     kb_id: str,
     page: int = Query(1, ge=1),
@@ -948,7 +989,7 @@ async def list_documents(
     )
 
 
-@router.get("/{kb_id}/documents/{doc_id}", dependencies=[Depends(require_workspace_capability("knowledge.read"))])
+@router.get("/{kb_id}/documents/{doc_id}", dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.read"))])
 async def get_document(kb_id: str, doc_id: str):
     doc = await service.get_document(doc_id, DEFAULT_WORKSPACE_ID())
     if not doc:
@@ -979,6 +1020,7 @@ async def get_document(kb_id: str, doc_id: str):
     "/{kb_id}/documents/{doc_id}/graph-extraction",
     response_model=KnowledgeDocumentResponse,
     dependencies=[
+        Depends(_visible_kb_gate),
         Depends(require_workspace_capability("knowledge.edit")),
         Depends(require_csrf_token),
     ],
@@ -1012,7 +1054,7 @@ async def update_document_graph_extraction(
     )
     return _doc_to_response(document)
 
-@router.delete("/{kb_id}/documents/{doc_id}", dependencies=[Depends(require_workspace_capability("knowledge.delete")), Depends(require_csrf_token)])
+@router.delete("/{kb_id}/documents/{doc_id}", dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.delete")), Depends(require_csrf_token)])
 async def delete_document(
     kb_id: str,
     doc_id: str,
@@ -1191,7 +1233,7 @@ async def reindex_all_documents(
     return {"ok": True, "reindexed": 0, "total": total, "message": "重新索引任务已启动，正在后台执行"}
 
 
-@router.get("/documents/{doc_id}/segments", response_model=DocumentSegmentListResponse, dependencies=[Depends(require_workspace_capability("knowledge.read"))])
+@router.get("/documents/{doc_id}/segments", response_model=DocumentSegmentListResponse, dependencies=[Depends(_visible_doc_gate), Depends(require_workspace_capability("knowledge.read"))])
 async def list_segments(
     doc_id: str,
     page: int = Query(1, ge=1),
@@ -1206,7 +1248,7 @@ async def list_segments(
     )
 
 
-@router.put("/segments/{segment_id}", dependencies=[Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
+@router.put("/segments/{segment_id}", dependencies=[Depends(_visible_segment_gate), Depends(require_workspace_capability("knowledge.edit")), Depends(require_csrf_token)])
 async def update_segment(segment_id: str, req: UpdateSegmentRequest):
     result = await service.update_segment(
         segment_id,
@@ -1220,7 +1262,7 @@ async def update_segment(segment_id: str, req: UpdateSegmentRequest):
     return {"ok": True}
 
 
-@router.post("/{kb_id}/retrieve", response_model=RetrieveResponse, dependencies=[Depends(require_workspace_capability("knowledge.retrieve")), Depends(require_csrf_token)])
+@router.post("/{kb_id}/retrieve", response_model=RetrieveResponse, dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.retrieve")), Depends(require_csrf_token)])
 async def retrieve(kb_id: str, req: RetrieveRequest):
     return await service.retrieve(kb_id, DEFAULT_WORKSPACE_ID(), req)
 

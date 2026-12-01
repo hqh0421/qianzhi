@@ -87,14 +87,26 @@ async def _knowledge_search(payload: dict[str, Any], session=None) -> AgentToolE
             graph_timeout_ms=graph_timeout_ms,
             graph_context_max_tokens=graph_context_max_tokens,
         )
-        resp = await kb_service.retrieve(kb_id, workspace_id, req)
+        from app.api.v1.identity import current_actor_context
 
+        # 04/FR-2：以当前操作者身份做可见性过滤——不可见知识库按不存在处理（fail-closed）。
+        actor = current_actor_context()
+        resp = await kb_service.retrieve(
+            kb_id,
+            workspace_id,
+            req,
+            actor_user_id=actor.user_id if actor else None,
+            actor_is_owner_admin=(actor.role in {"owner", "admin"}) if actor else False,
+        )
+
+        # 引用归属可回溯（04/FR-2）：每条结果标注来源知识库。
         results = [
             {
                 "content": r.content,
                 "score": r.score,
                 "document_id": r.document_id,
                 "document_name": r.document_name,
+                "knowledge_base_id": kb_id,
                 "metadata": r.metadata,
             }
             for r in resp.results

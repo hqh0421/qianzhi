@@ -41,6 +41,9 @@ class BackgroundAuthorizationTests(unittest.TestCase):
         start = source.index("async def workspace_download_file(")
         endpoint = source[start:]
         self.assertIn('require_workspace_capability("file.read")', endpoint)
-        self.assertIn("get_file(file_id, DEFAULT_WORKSPACE_ID())", endpoint)
+        self.assertIn(
+            "get_file(file_id, DEFAULT_WORKSPACE_ID(), actor_user_id=actor_id, actor_is_owner_admin=admin)",
+            endpoint,
+        )
         self.assertIn('"Cache-Control": "private, no-store"', endpoint)
         self.assertNotIn("get_presigned_url", endpoint)
