@@ -3,7 +3,7 @@
 五条硬规则 → 本文件测试映射：
 ① 写入留归属   → test_create_defaults_*（默认 personal）+ test_get_file_falls_back_to_request_actor
 ② 读取判归属   → test_visible_matrix_*（可见集合口径）+ test_file_service_filters_by_actor
-③ 统一 404     → test_retrieve_gate_raises_uniform_not_found
+③ 统一 404     → test_retrieve_gate_raises_uniform_not_found + test_get_document_rejects_cross_kb_doc_id（跨库 doc_id 回归）
 ④ 文案即契约   → test_create_defaults_*（默认值与契约一致；前端文案见 05/FR-3）
 ⑤ 管理员口径显式化 → test_admin_viewed_matrix_*（admin_viewed 标记，审计由调用方落）
 
@@ -235,3 +235,68 @@ def test_workspace_upload_defaults_to_personal_scope():
     if hasattr(default, "default"):  # FastAPI Query 包装：取内层缺省值
         default = default.default
     assert default == "personal"
+
+
+# ── ②/③ 读取判归属：文档必须归属 URL 中的知识库（跨库 IDOR 回归） ──────
+
+
+@pytest.mark.asyncio
+async def test_get_document_rejects_cross_kb_doc_id(monkeypatch: pytest.MonkeyPatch):
+    """可见库 URL + 不可见库的 doc_id → 404；文档归属必须与 kb_id 绑定。
+
+    `_visible_kb_gate` 只校验 URL 中的 kb_id；若函数体按 doc_id 查到别库的文档
+    便直接返回全文，构成跨库读取。此处用可见库 ID 传 A 个人库文档 ID 复现。
+    """
+    from fastapi import HTTPException
+
+    from app.api.v1 import knowledge as knowledge_api
+    from app.services.knowledge_service import KnowledgeService
+
+    doc = SimpleNamespace(knowledge_base_id="kb-a-personal", content="secret")
+    captured: dict = {}
+
+    async def fake_get_document(self, doc_id, workspace_id):
+        captured["doc_id"] = doc_id
+        captured["workspace_id"] = workspace_id
+        return doc
+
+    monkeypatch.setattr(KnowledgeService, "get_document", fake_get_document)
+
+    with pytest.raises(HTTPException) as exc:
+        await knowledge_api.get_document("kb-visible-to-b", "doc-of-a")
+    assert exc.value.status_code == 404
+    assert exc.value.detail == "Document not found"
+    assert captured == {"doc_id": "doc-of-a", "workspace_id": "default"}
+
+
+@pytest.mark.asyncio
+async def test_get_document_returns_own_kb_document(monkeypatch: pytest.MonkeyPatch):
+    """同库文档仍可正常读取——确认绑定校验未误伤正常路径。"""
+    from app.api.v1 import knowledge as knowledge_api
+    from app.services.knowledge_service import KnowledgeService
+
+    doc = SimpleNamespace(
+        id="doc-ok",
+        knowledge_base_id="kb-visible-to-b",
+        content="hello",
+        name="ok.txt",
+        path="",
+        source_type="upload",
+        status="completed",
+        word_count=1,
+        token_count=1,
+        error_message=None,
+        graph_extraction_config={},
+        enabled=True,
+        created_at=None,
+        updated_at=None,
+    )
+
+    async def fake_get_document(self, doc_id, workspace_id):
+        return doc
+
+    monkeypatch.setattr(KnowledgeService, "get_document", fake_get_document)
+
+    result = await knowledge_api.get_document("kb-visible-to-b", "doc-ok")
+    assert result["content"] == "hello"
+    assert result["knowledge_base_id"] == "kb-visible-to-b"

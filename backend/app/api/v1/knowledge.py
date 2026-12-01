@@ -992,7 +992,7 @@ async def list_documents(
 @router.get("/{kb_id}/documents/{doc_id}", dependencies=[Depends(_visible_kb_gate), Depends(require_workspace_capability("knowledge.read"))])
 async def get_document(kb_id: str, doc_id: str):
     doc = await service.get_document(doc_id, DEFAULT_WORKSPACE_ID())
-    if not doc:
+    if not doc or doc.knowledge_base_id != kb_id:
         raise HTTPException(status_code=404, detail="Document not found")
     # 计算文件大小（字节）
     content = doc.content or ""
