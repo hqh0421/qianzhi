@@ -58,6 +58,7 @@ class AgentTrigger(TimestampMixin, Base):
     last_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
     last_error: Mapped[str] = mapped_column(Text, default="")
+    recent_runs: Mapped[list] = mapped_column(JSONB, default=list)  # 最近 N 次运行摘要（FR-15 面板）
 
     # ── webhook 源（§7.4 密钥按工作区隔离、可单独轮换；仅创建/轮换时返回一次） ──
     webhook_secret: Mapped[str | None] = mapped_column(String(128), nullable=True)

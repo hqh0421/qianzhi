@@ -43,6 +43,7 @@ from app.services.model_marketplace_sync_service import catalog_sync_loop
 from app.services.object_storage_service import ObjectStorageService
 from app.services.outbox_reconcile_service import run_outbox_reconcile_loop
 from app.services.workflow_schedule_service import scheduler_loop
+from app.services.agent_trigger_execution_service import agent_trigger_scheduler_loop
 
 logger = get_logger("main")
 
@@ -121,6 +122,8 @@ async def lifespan(app: FastAPI):
 
     # V1 single-instance scheduler. Distributed coordination remains a V2 concern.
     schedule_task = asyncio.create_task(scheduler_loop())
+    # 17/FR-2a：常驻任务定时源到期扫描（与工作流调度同模式，单实例语义）。
+    agent_trigger_scheduler_task = asyncio.create_task(agent_trigger_scheduler_loop())
     event_retention_task = asyncio.create_task(agent_event_retention_loop())
     harness_reaper_task = asyncio.create_task(harness_reaper_loop())
     # 18/FR-7：提交窗口 outbox 收敛器（自动对账闭环）。

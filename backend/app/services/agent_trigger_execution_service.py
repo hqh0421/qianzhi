@@ -1,0 +1,283 @@
+"""常驻任务触发执行（模块 17）：三类触发源共用的统一执行入口。
+
+顺序遵循 PRD §6：守卫（启用/状态/频率，FR-6）→ 运行记录（FR-9）→
+执行（workflow 走 run_workflow、agent 走 execute_agent_chat——触发只是新入口，
+执行复用统一 Core 的权限/审批/Trace）→ 结果与熔断回写（FR-7）。
+
+预算语义（FR-4）：cron 到期与事件入站在本入口汇聚；agent 路径将预算中的
+max_steps 注入 AgentChatRequest（平台硬上限 20 步）；token/时长/工具调用
+维度的确定性终止随有界执行包装器落地。幂等（FR-5）：cron 由到期 claim 防重，
+webhook 重复投递的去重随 FR-2b 在本入口前挂接。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select
+
+from app.db.session_factory import session_factory
+from app.libs.logging import get_logger
+from app.models.agent_trigger import (
+    TRIGGER_STATUS_ACTIVE,
+    TRIGGER_STATUS_CIRCUIT_OPEN,
+    AgentTrigger,
+    AgentTriggerRun,
+)
+from app.services.workflow_schedule_service import calculate_next_run
+
+logger = get_logger("service.trigger_execution")
+
+# FR-7：连续 N 次失败自动暂停该 Trigger 并通知 owner（审计 + 面板可见）。
+TRIGGER_CIRCUIT_THRESHOLD = 3
+RUN_HISTORY_LIMIT = 10
+AGENT_MAX_STEPS_CEILING = 20  # AgentChatRequest 合法上限
+
+
+async def fire_trigger(
+    trigger_id: str,
+    *,
+    source: str,
+    event_type: str | None = None,
+    event_summary: str = "",
+    event_payload: dict | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """统一触发执行入口（PRD §6 主链）。返回 {status, runId, reason}。"""
+    now = now or datetime.now(UTC)
+    async with session_factory.create_session() as session:
+        trigger = await session.get(AgentTrigger, trigger_id)
+        if trigger is None or not trigger.enabled or trigger.status != TRIGGER_STATUS_ACTIVE:
+            return {"status": "skipped", "reason": "trigger_inactive"}
+        if (
+            trigger.min_interval_seconds
+            and trigger.last_run_at
+            and now - trigger.last_run_at < timedelta(seconds=trigger.min_interval_seconds)
+        ):
+            # FR-6：单 Trigger 最小间隔
+            return {"status": "skipped", "reason": "rate_limited"}
+        run = AgentTriggerRun(
+            id=str(uuid.uuid4()),
+            trigger_id=trigger.id,
+            workspace_id=trigger.workspace_id,
+            trigger_type=trigger.trigger_type,
+            event_type=event_type,
+            event_summary=(event_summary or "")[:2000],
+            input_snapshot=event_payload or trigger.input_mapping or {},
+            status="running",
+            started_at=now,
+            created_by=trigger.created_by,
+        )
+        session.add(run)
+        await session.commit()
+        run_id = run.id
+        workspace_id = trigger.workspace_id
+
+    try:
+        execution = await _execute_target(trigger, event_payload)
+    except Exception as exc:
+        # FR-7：异常也是失败——必须进入熔断计数，不允许静默吞掉
+        logger.exception("Trigger execution raised: trigger=%s", trigger_id)
+        execution = {"status": "failed", "ref_type": None, "ref_id": None, "error": str(exc)[:2000]}
+    return await _finalize_run(
+        trigger_id,
+        run_id=run_id,
+        workspace_id=workspace_id,
+        execution=execution,
+        now=now,
+    )
+
+
+async def _execute_target(trigger: AgentTrigger, event_payload: dict | None) -> dict[str, Any]:
+    """按目标类型执行：workflow → run_workflow；agent → execute_agent_chat。
+
+    两个入口都接收 workspace 会话并复用既有权限/审批/Trace 语义
+    （PRD §3.3：触发只是新入口，不另建 Runtime）。
+    """
+    budget = trigger.budget or {}
+    max_steps = min(int(budget.get("max_steps") or 5), AGENT_MAX_STEPS_CEILING)
+    async with session_factory.create_session() as session:
+        if trigger.target_type == "workflow":
+            from app.services import workflow_service
+            from app.services.model_service import ModelConfigService
+
+            config = await ModelConfigService(session).get_config(trigger.workspace_id)
+            result = await workflow_service.run_workflow(
+                trigger.target_id,
+                "",
+                workspace_id=trigger.workspace_id,
+                model_config=config,
+                session=session,
+                input_variables=trigger.input_mapping or {},
+                actor_user_id=trigger.created_by,
+                invocation_source="agent_trigger",
+            )
+            return {
+                "status": result.get("status") or "succeeded",
+                "ref_type": "workflow_run",
+                "ref_id": result.get("id"),
+                "error": "",
+            }
+        from app.schemas.agent_chat import AgentChatRequest
+        from app.services.agent_chat_service import execute_agent_chat
+        from app.services.model_service import ModelConfigService
+
+        config = await ModelConfigService(session).get_config(trigger.workspace_id)
+        prompt = str((trigger.input_mapping or {}).get("prompt") or "请执行你的常驻任务。")
+        request = AgentChatRequest(
+            surface="workspace_agent",
+            workspace_id=trigger.workspace_id,
+            prompt=prompt[:5000],
+            max_steps=max_steps,
+        )
+        response = await execute_agent_chat(
+            session,
+            request,
+            model_config=config,
+            trusted_actor_id=trigger.created_by,
+        )
+        return {
+            "status": "succeeded",
+            "ref_type": "agent_session",
+            "ref_id": getattr(response, "conversation_id", "") or "",
+            "error": "",
+        }
+
+
+async def _finalize_run(
+    trigger_id: str,
+    *,
+    run_id: str,
+    workspace_id: str,
+    execution: dict[str, Any],
+    now: datetime,
+) -> dict[str, Any]:
+    """运行结果回写 + FR-7 熔断计数 + trigger 最近状态。"""
+    ok = execution.get("status") in ("succeeded", "completed", "success")
+    error = (execution.get("error") or "")[:2000]
+    async with session_factory.create_session() as session:
+        trigger = await session.get(AgentTrigger, trigger_id)
+        run = await session.get(AgentTriggerRun, run_id)
+        if trigger is None or run is None:
+            return {"status": "failed", "runId": run_id, "reason": "record_missing"}
+
+        if ok:
+            run.status = "succeeded"
+            run.terminal_reason = ""
+            trigger.consecutive_failures = 0
+        else:
+            run.status = "failed"
+            run.terminal_reason = error
+            trigger.consecutive_failures = (trigger.consecutive_failures or 0) + 1
+            if trigger.consecutive_failures >= TRIGGER_CIRCUIT_THRESHOLD:
+                # FR-7：熔断自动暂停——保留失败原因与最后一次输入快照（run.input_snapshot）
+                run.status = "failed"
+                trigger.status = TRIGGER_STATUS_CIRCUIT_OPEN
+                trigger.enabled = False
+                trigger.paused_reason = f"circuit_opened_after_{trigger.consecutive_failures}_failures"
+                trigger.circuit_paused_at = now
+                trigger.circuit_last_error = error
+                await _audit_circuit_opened(session, trigger=trigger, actor_id=trigger.created_by)
+        run.finished_at = datetime.now(UTC)
+        run.run_ref_type = execution.get("ref_type")
+        run.run_ref_id = execution.get("ref_id")
+
+        trigger.last_run_at = now
+        trigger.last_run_id = run.run_ref_id or run.id
+        trigger.last_status = run.status
+        trigger.last_error = error
+        trigger.recent_runs = (
+            [
+                {
+                    "runId": run.id,
+                    "status": run.status,
+                    "triggeredAt": now.isoformat(),
+                    "error": error,
+                }
+            ]
+            + list(trigger.recent_runs or [])
+        )[:RUN_HISTORY_LIMIT]
+        await session.commit()
+        if not ok:
+            logger.warning(
+                "Trigger run failed: trigger=%s run=%s failures=%d error=%s",
+                trigger_id,
+                run_id,
+                trigger.consecutive_failures,
+                error[:200],
+            )
+        return {"status": run.status, "runId": run_id, "reason": error}
+
+
+async def _audit_circuit_opened(session, *, trigger: AgentTrigger, actor_id: str | None) -> None:
+    """FR-7 通知 owner 的期一落点：审计留痕（面板与运行记录同源可见）。"""
+    try:
+        from app.services.identity_service import append_audit_log
+
+        await append_audit_log(
+            session,
+            workspace_id=trigger.workspace_id,
+            actor_id=actor_id,
+            action="trigger.circuit_opened",
+            resource_type="agent_trigger",
+            resource_id=trigger.id,
+            metadata={
+                "name": trigger.name,
+                "consecutive_failures": trigger.consecutive_failures,
+            },
+        )
+    except Exception:
+        logger.exception("Failed to append trigger circuit audit: trigger=%s", trigger.id)
+
+
+async def run_due_agent_triggers_once(now: datetime | None = None) -> int:
+    """到期扫描（FR-2a）：claim（推进 next_run_at）后逐个 fire——同一 tick 防双发。"""
+    now = (now or datetime.now(UTC)).astimezone(UTC)
+    async with session_factory.create_session() as claim_session:
+        rows = (
+            (
+                await claim_session.execute(
+                    select(AgentTrigger).where(
+                        AgentTrigger.enabled.is_(True),
+                        AgentTrigger.status == TRIGGER_STATUS_ACTIVE,
+                        AgentTrigger.trigger_type == "cron",
+                        AgentTrigger.next_run_at <= now,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for row in rows:
+            row.next_run_at = calculate_next_run(
+                schedule_type=row.schedule_type,
+                now=now,
+                timezone=row.timezone,
+                interval_minutes=row.interval_minutes,
+                time_of_day=row.time_of_day,
+                weekdays=row.weekdays,
+            )
+        trigger_ids = [row.id for row in rows]
+        await claim_session.commit()
+
+    for trigger_id in trigger_ids:
+        try:
+            await fire_trigger(trigger_id, source="cron", event_type="cron", event_summary="定时到期")
+        except Exception:
+            logger.exception("Agent trigger fire failed: trigger=%s", trigger_id)
+    return len(trigger_ids)
+
+
+async def agent_trigger_scheduler_loop() -> None:
+    """进程内调度循环（与 workflow scheduler_loop 同模式，单实例语义）。"""
+    while True:
+        try:
+            await run_due_agent_triggers_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Agent trigger tick failed")
+        await asyncio.sleep(30)
