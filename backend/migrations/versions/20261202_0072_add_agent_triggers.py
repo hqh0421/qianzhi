@@ -53,6 +53,7 @@ def upgrade() -> None:
         sa.Column("consecutive_failures", sa.Integer(), nullable=False),
         sa.Column("circuit_paused_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("circuit_last_error", sa.Text(), nullable=False),
+        sa.Column("filtered_count", sa.Integer(), nullable=False),
         sa.Column("created_by", sa.String(length=64), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),

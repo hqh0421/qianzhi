@@ -31,16 +31,17 @@ def make_trigger(**over) -> AgentTrigger:
         timezone="Asia/Shanghai",
         last_error="",
         circuit_last_error="",
-        event_filter={},
+        event_filter=over.get("event_filter", {}),
         input_mapping=over.get("input_mapping", {"prompt": "出日报"}),
         target_type=over.get("target_type", "workflow"),
         target_id=over.get("target_id", "wf-1"),
         budget=dict(VALID_BUDGET),
         min_interval_seconds=over.get("min_interval_seconds", 0),
-        max_concurrency=1,
+        max_concurrency=over.get("max_concurrency", 1),
         idempotency_window_seconds=3600,
         consecutive_failures=over.get("consecutive_failures", 0),
         next_run_at=over.get("next_run_at"),
+        filtered_count=over.get("filtered_count", 0),
         created_by="user-a",
     )
     if "last_run_at" in over:
@@ -53,14 +54,20 @@ class _FakeStore(dict):
 
 
 class _FakeResult:
-    def __init__(self, rows):
+    def __init__(self, rows, count=None):
         self._rows = rows
+        self._count = count
 
     def scalars(self):
         return self
 
     def all(self):
         return list(self._rows)
+
+    def scalar_one(self):
+        if self._count is not None:
+            return self._count
+        return self._rows[0] if self._rows else None
 
 
 class _FakeSession:
@@ -88,7 +95,13 @@ class _FakeSession:
     async def get(self, model, pk):
         return self._store.get((model.__name__, pk))
 
-    async def execute(self, _stmt):
+    async def execute(self, stmt):
+        # FR-6 并发守卫的 count 查询：按 count_seq 依序出队（触发级→工作区级）。
+        # 注意用 "count(" 匹配——filtered_count 列名含 "count" 子串
+        if "count(" in str(stmt).lower():
+            seq = self._store.get("count_seq", [0])
+            value = seq.pop(0) if seq else 0
+            return _FakeResult([], count=value)
         return _FakeResult(self._store.get("due_rows", []))
 
 
@@ -213,3 +226,98 @@ def test_run_due_claims_advances_next_run_and_fires_once(env, monkeypatch):
     assert fired == ["t-1"]
     # claim 已推进 next_run_at——同一 tick 内不会重复到期
     assert trigger.next_run_at > NOW
+
+
+# ── FR-3 先过滤后唤醒 ─────────────────────────────────────────────────
+
+
+def test_filter_mismatch_discards_without_execution(env, monkeypatch):
+    store = env
+    store[(AgentTrigger.__name__, "t-1")] = make_trigger(
+        trigger_type="event", event_filter={"priority": "high"}
+    )
+
+    async def _must_not_execute(*args, **kwargs):
+        raise AssertionError("FR-3：过滤不满足时不得执行（0 模型调用）")
+
+    monkeypatch.setattr(trigger_exec, "_execute_target", _must_not_execute)
+    result = asyncio_run(
+        trigger_exec.fire_trigger(
+            "t-1",
+            source="event",
+            event_type="knowledge_base.updated",
+            event_payload={"priority": "low"},
+            now=NOW,
+        )
+    )
+    trigger = store[(AgentTrigger.__name__, "t-1")]
+    assert result["status"] == "filtered"
+    assert result["reason"] == "filter_mismatch:priority"
+    assert trigger.filtered_count == 1  # 仅留丢弃计数（验收场景 6）
+    assert not [k for k in store if k[0] == AgentTriggerRun.__name__]
+
+
+def test_filter_list_membership_passes(env, monkeypatch):
+    store = env
+    store[(AgentTrigger.__name__, "t-1")] = make_trigger(
+        trigger_type="event", event_filter={"priority": ["high", "urgent"]}
+    )
+
+    async def fake_execute(trigger, event_payload):
+        return {"status": "succeeded", "ref_type": "workflow_run", "ref_id": "wr-9", "error": ""}
+
+    monkeypatch.setattr(trigger_exec, "_execute_target", fake_execute)
+    result = asyncio_run(
+        trigger_exec.fire_trigger(
+            "t-1",
+            source="event",
+            event_type="knowledge_base.updated",
+            event_payload={"priority": "urgent"},
+            now=NOW,
+        )
+    )
+    assert result["status"] == "succeeded"
+
+
+# ── FR-4 预算触顶（budget_exhausted 不计熔断） ────────────────────────
+
+
+def test_budget_exhausted_records_reason_without_circuit(env, monkeypatch):
+    store = env
+    store[(AgentTrigger.__name__, "t-1")] = make_trigger()
+
+    async def fake_execute(trigger, event_payload):
+        return {
+            "status": "budget_exhausted",
+            "ref_type": None,
+            "ref_id": None,
+            "error": "时长预算耗尽（max_duration_seconds=60）",
+        }
+
+    monkeypatch.setattr(trigger_exec, "_execute_target", fake_execute)
+    result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    trigger = store[(AgentTrigger.__name__, "t-1")]
+    run = store[(AgentTriggerRun.__name__, result["runId"])]
+    assert run.status == "budget_exhausted"
+    assert "时长预算耗尽" in run.terminal_reason
+    assert trigger.consecutive_failures == 0  # 预算耗尽不是故障，不进熔断
+    assert trigger.status == "active"
+
+
+# ── FR-6 并发与工作区配额 ─────────────────────────────────────────────
+
+
+def test_concurrency_limit_skips_when_running(env, monkeypatch):
+    store = env
+    store[(AgentTrigger.__name__, "t-1")] = make_trigger(max_concurrency=1)
+    store["count_seq"] = [1]  # 已有 1 个 running → 达到 max_concurrency=1
+    result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    assert result == {"status": "skipped", "reason": "concurrency_limited"}
+
+
+def test_workspace_quota_limit_skips(env, monkeypatch):
+    store = env
+    store[(AgentTrigger.__name__, "t-1")] = make_trigger(max_concurrency=5)
+    store["count_seq"] = [1, 20]  # 触发级 1<5 通过；工作区级 20 达上限
+    result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    assert result == {"status": "skipped", "reason": "workspace_quota_limited"}

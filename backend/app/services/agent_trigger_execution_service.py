@@ -17,7 +17,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
@@ -35,6 +35,24 @@ logger = get_logger("service.trigger_execution")
 TRIGGER_CIRCUIT_THRESHOLD = 3
 RUN_HISTORY_LIMIT = 10
 AGENT_MAX_STEPS_CEILING = 20  # AgentChatRequest 合法上限
+# FR-6：工作区常驻运行并发配额（期一固定值；脏 running 行按 1 小时新鲜度界外不计）
+WORKSPACE_RUNNING_LIMIT = 20
+RUNNING_FRESHNESS_SECONDS = 3600
+
+
+def _filter_mismatch(event_filter: dict, payload: dict) -> str | None:
+    """FR-3 过滤语义：顶层键等值匹配，期望值为列表时按成员匹配（任一命中即通过）。
+
+    返回第一个不满足的键；空过滤视为全通过。
+    """
+    for key, expected in (event_filter or {}).items():
+        actual = (payload or {}).get(key)
+        if isinstance(expected, list):
+            if actual not in expected:
+                return key
+        elif actual != expected:
+            return key
+    return None
 
 
 async def fire_trigger(
@@ -60,6 +78,47 @@ async def fire_trigger(
         ):
             # FR-6：单 Trigger 最小间隔
             return {"status": "skipped", "reason": "rate_limited"}
+        # FR-3：先过滤后唤醒——不满足条件直接丢弃计数，不产生任何模型调用（验收场景 6）
+        if trigger.event_filter:
+            mismatch = _filter_mismatch(trigger.event_filter, event_payload or {})
+            if mismatch:
+                trigger.filtered_count = (trigger.filtered_count or 0) + 1
+                await session.commit()
+                logger.info(
+                    "Trigger event filtered: trigger=%s field=%s filtered_count=%d",
+                    trigger_id,
+                    mismatch,
+                    trigger.filtered_count,
+                )
+                return {"status": "filtered", "reason": f"filter_mismatch:{mismatch}"}
+        # FR-6：并发上限——单 Trigger max_concurrency + 工作区常驻运行配额
+        now_fresh = now - timedelta(seconds=RUNNING_FRESHNESS_SECONDS)
+        trigger_running = (
+            await session.execute(
+                select(func.count())
+                .select_from(AgentTriggerRun)
+                .where(
+                    AgentTriggerRun.trigger_id == trigger.id,
+                    AgentTriggerRun.status == "running",
+                    AgentTriggerRun.started_at >= now_fresh,
+                )
+            )
+        ).scalar_one()
+        if trigger_running >= max(1, trigger.max_concurrency):
+            return {"status": "skipped", "reason": "concurrency_limited"}
+        workspace_running = (
+            await session.execute(
+                select(func.count())
+                .select_from(AgentTriggerRun)
+                .where(
+                    AgentTriggerRun.workspace_id == trigger.workspace_id,
+                    AgentTriggerRun.status == "running",
+                    AgentTriggerRun.started_at >= now_fresh,
+                )
+            )
+        ).scalar_one()
+        if workspace_running >= WORKSPACE_RUNNING_LIMIT:
+            return {"status": "skipped", "reason": "workspace_quota_limited"}
         if dedup_key and trigger.idempotency_window_seconds > 0:
             # FR-5：同键同窗口只执行一次——重复投递返回既有运行结果（验收场景 2）
             window_start = now - timedelta(seconds=trigger.idempotency_window_seconds)
@@ -123,52 +182,68 @@ async def _execute_target(trigger: AgentTrigger, event_payload: dict | None) -> 
     """
     budget = trigger.budget or {}
     max_steps = min(int(budget.get("max_steps") or 5), AGENT_MAX_STEPS_CEILING)
-    async with session_factory.create_session() as session:
-        if trigger.target_type == "workflow":
-            from app.services import workflow_service
+    duration_cap = int(budget.get("max_duration_seconds") or 0)
+
+    async def _run() -> dict[str, Any]:
+        async with session_factory.create_session() as session:
+            if trigger.target_type == "workflow":
+                from app.services import workflow_service
+                from app.services.model_service import ModelConfigService
+
+                config = await ModelConfigService(session).get_config(trigger.workspace_id)
+                result = await workflow_service.run_workflow(
+                    trigger.target_id,
+                    "",
+                    workspace_id=trigger.workspace_id,
+                    model_config=config,
+                    session=session,
+                    input_variables=trigger.input_mapping or {},
+                    actor_user_id=trigger.created_by,
+                    invocation_source="agent_trigger",
+                )
+                return {
+                    "status": result.get("status") or "succeeded",
+                    "ref_type": "workflow_run",
+                    "ref_id": result.get("id"),
+                    "error": "",
+                }
+            from app.schemas.agent_chat import AgentChatRequest
+            from app.services.agent_chat_service import execute_agent_chat
             from app.services.model_service import ModelConfigService
 
             config = await ModelConfigService(session).get_config(trigger.workspace_id)
-            result = await workflow_service.run_workflow(
-                trigger.target_id,
-                "",
+            prompt = str((trigger.input_mapping or {}).get("prompt") or "请执行你的常驻任务。")
+            request = AgentChatRequest(
+                surface="workspace_agent",
                 workspace_id=trigger.workspace_id,
+                prompt=prompt[:5000],
+                max_steps=max_steps,
+            )
+            response = await execute_agent_chat(
+                session,
+                request,
                 model_config=config,
-                session=session,
-                input_variables=trigger.input_mapping or {},
-                actor_user_id=trigger.created_by,
-                invocation_source="agent_trigger",
+                trusted_actor_id=trigger.created_by,
             )
             return {
-                "status": result.get("status") or "succeeded",
-                "ref_type": "workflow_run",
-                "ref_id": result.get("id"),
+                "status": "succeeded",
+                "ref_type": "agent_session",
+                "ref_id": getattr(response, "conversation_id", "") or "",
                 "error": "",
             }
-        from app.schemas.agent_chat import AgentChatRequest
-        from app.services.agent_chat_service import execute_agent_chat
-        from app.services.model_service import ModelConfigService
 
-        config = await ModelConfigService(session).get_config(trigger.workspace_id)
-        prompt = str((trigger.input_mapping or {}).get("prompt") or "请执行你的常驻任务。")
-        request = AgentChatRequest(
-            surface="workspace_agent",
-            workspace_id=trigger.workspace_id,
-            prompt=prompt[:5000],
-            max_steps=max_steps,
-        )
-        response = await execute_agent_chat(
-            session,
-            request,
-            model_config=config,
-            trusted_actor_id=trigger.created_by,
-        )
-        return {
-            "status": "succeeded",
-            "ref_type": "agent_session",
-            "ref_id": getattr(response, "conversation_id", "") or "",
-            "error": "",
-        }
+    if duration_cap > 0:
+        # FR-4：时长预算确定性终止——触顶注明原因，不静默降级
+        try:
+            return await asyncio.wait_for(_run(), timeout=duration_cap)
+        except (asyncio.TimeoutError, TimeoutError):
+            return {
+                "status": "budget_exhausted",
+                "ref_type": None,
+                "ref_id": None,
+                "error": f"时长预算耗尽（max_duration_seconds={duration_cap}）",
+            }
+    return await _run()
 
 
 async def _finalize_run(
@@ -180,7 +255,9 @@ async def _finalize_run(
     now: datetime,
 ) -> dict[str, Any]:
     """运行结果回写 + FR-7 熔断计数 + trigger 最近状态。"""
-    ok = execution.get("status") in ("succeeded", "completed", "success")
+    status = execution.get("status") or "failed"
+    ok = status in ("succeeded", "completed", "success")
+    budget_exhausted = status == "budget_exhausted"
     error = (execution.get("error") or "")[:2000]
     async with session_factory.create_session() as session:
         trigger = await session.get(AgentTrigger, trigger_id)
@@ -192,6 +269,10 @@ async def _finalize_run(
             run.status = "succeeded"
             run.terminal_reason = ""
             trigger.consecutive_failures = 0
+        elif budget_exhausted:
+            # FR-4：触顶终止如实注明原因——预算耗尽不是故障，不计入熔断失败
+            run.status = "budget_exhausted"
+            run.terminal_reason = error
         else:
             run.status = "failed"
             run.terminal_reason = error
@@ -208,6 +289,11 @@ async def _finalize_run(
         run.finished_at = datetime.now(UTC)
         run.run_ref_type = execution.get("ref_type")
         run.run_ref_id = execution.get("ref_id")
+        if run.started_at:
+            run.cost = {
+                **(run.cost or {}),
+                "duration_ms": int((run.finished_at - run.started_at).total_seconds() * 1000),
+            }
 
         trigger.last_run_at = now
         trigger.last_run_id = run.run_ref_id or run.id

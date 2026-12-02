@@ -85,6 +85,9 @@ class AgentTrigger(TimestampMixin, Base):
     circuit_paused_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     circuit_last_error: Mapped[str] = mapped_column(Text, default="")
 
+    # ── FR-3 先过滤后唤醒：不满足条件的丢弃计数（轻量记录，0 模型调用） ──
+    filtered_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
     created_by: Mapped[str | None] = mapped_column(
         String(64), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

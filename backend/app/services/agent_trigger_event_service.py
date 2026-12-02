@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from typing import Any
 
 from sqlalchemy import select
@@ -65,6 +66,10 @@ async def publish_platform_event(
 
     fired = 0
     for trigger_id in trigger_ids:
+        # FR-5：站内事件同键同窗口去重（键=trigger+事件负载摘要），重复事件不重复执行
+        dedup_key = hashlib.sha256(
+            f"{trigger_id}:{event_type}:{sorted((payload or {}).items())}".encode("utf-8")
+        ).hexdigest()[:64]
         try:
             result = await fire_trigger(
                 trigger_id,
@@ -72,6 +77,7 @@ async def publish_platform_event(
                 event_type=event_type,
                 event_summary=summary or event_type,
                 event_payload=payload or {},
+                dedup_key=dedup_key,
             )
             if result.get("status") in ("succeeded", "running", "duplicate"):
                 fired += 1

@@ -63,8 +63,9 @@ class _FakeStore(dict):
 
 
 class _FakeResult:
-    def __init__(self, rows):
+    def __init__(self, rows, count=None):
         self._rows = rows
+        self._count = count
 
     def scalar_one_or_none(self):
         return self._rows[0] if self._rows else None
@@ -74,6 +75,11 @@ class _FakeResult:
 
     def all(self):
         return list(self._rows)
+
+    def scalar_one(self):
+        if self._count is not None:
+            return self._count
+        return self._rows[0] if self._rows else None
 
 
 class _FakeSession:
@@ -102,9 +108,14 @@ class _FakeSession:
         return self._store.get((model.__name__, pk))
 
     async def execute(self, stmt):
-        # FR-5 去重查询：按语句中的 dedup_key 字面值过滤已落库运行
+        # FR-5 去重查询：按语句中的 dedup_key 字面值过滤已落库运行；
+        # FR-6 count 查询：按 count_seq 依序出队
         from sqlalchemy.dialects import postgresql
 
+        if "count(" in str(stmt).lower():
+            seq = self._store.get("count_seq", [0])
+            value = seq.pop(0) if seq else 0
+            return _FakeResult([], count=value)
         rows = [v for k, v in self._store.items() if k[0] == AgentTriggerRun.__name__]
         try:
             sql = str(stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
