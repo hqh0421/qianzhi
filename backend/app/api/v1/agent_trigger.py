@@ -292,3 +292,49 @@ async def receive_webhook(trigger_id: str, request: Request):
         "runId": result.get("runId"),
         "result": result.get("result") or result.get("reason"),
     }
+
+
+@router.post(
+    "/{trigger_id}/fire",
+    dependencies=[Depends(require_workspace_capability("automation.write")), Depends(require_csrf_token)],
+)
+async def fire_trigger_now(trigger_id: str):
+    """FR-15：立即运行（面板一键运行；manual 源不走去重，允许重复试跑）。"""
+    async with session_factory.create_session() as session:
+        if await AgentTriggerService(session).get(current_workspace_id(), trigger_id) is None:
+            raise HTTPException(status_code=404, detail="Trigger not found")
+    result = await fire_trigger(
+        trigger_id, source="manual", event_type="manual", event_summary="手动立即运行"
+    )
+    return {
+        "status": result.get("status"),
+        "runId": result.get("runId"),
+        "result": result.get("result") or result.get("reason"),
+    }
+
+
+@router.post(
+    "/{trigger_id}/runs/{run_id}/replay",
+    dependencies=[Depends(require_workspace_capability("automation.write")), Depends(require_csrf_token)],
+)
+async def replay_trigger_run(trigger_id: str, run_id: str):
+    """FR-15：一键回放——以历史运行的输入快照再跑一次（不走去重）。"""
+    async with session_factory.create_session() as session:
+        run = await session.get(AgentTriggerRun, run_id)
+        if run is None or run.trigger_id != trigger_id or run.workspace_id != current_workspace_id():
+            raise HTTPException(status_code=404, detail="Run not found")
+        snapshot = dict(run.input_snapshot or {})
+        event_type = run.event_type or "replay"
+    result = await fire_trigger(
+        trigger_id,
+        source="replay",
+        event_type=event_type,
+        event_summary=f"回放运行 {run_id}",
+        event_payload=snapshot,
+        dedup_key=None,
+    )
+    return {
+        "status": result.get("status"),
+        "runId": result.get("runId"),
+        "result": result.get("result") or result.get("reason"),
+    }

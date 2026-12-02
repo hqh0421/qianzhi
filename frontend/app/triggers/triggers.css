@@ -1,0 +1,252 @@
+/* 常驻任务面板（模块 17 FR-15）——复用全局令牌的最小样式 */
+
+.triggersPage {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.triggersHeader h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.triggersHeader p {
+  margin: 0;
+  color: var(--secondary-text, #666);
+  font-size: 13px;
+}
+
+.triggersBanner {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(59, 130, 246, 0.08);
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.triggersBannerError {
+  background: rgba(239, 68, 68, 0.08);
+  color: #b91c1c;
+}
+
+.triggersCreate,
+.triggersList {
+  border: 1px solid rgba(127, 127, 127, 0.2);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.triggersCreate h2,
+.triggersList h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.triggersFormRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.triggersFormRow label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  min-width: 140px;
+  flex: 1;
+}
+
+.triggersFormRow input,
+.triggersFormRow select,
+.triggersFormRow textarea {
+  padding: 6px 8px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 8px;
+  font-size: 13px;
+  background: transparent;
+}
+
+.triggersFormRow textarea {
+  min-height: 56px;
+  resize: vertical;
+}
+
+.triggersWide {
+  flex-basis: 100%;
+}
+
+.triggersBudget {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  border: 1px dashed rgba(127, 127, 127, 0.35);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+
+.triggersBudget label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  min-width: 120px;
+  flex: 1;
+}
+
+.triggersBudget input {
+  padding: 5px 8px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 8px;
+  font-size: 13px;
+  background: transparent;
+}
+
+.triggersChip {
+  align-self: flex-start;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.triggersChip:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.triggersChipPrimary {
+  background: var(--primary-color, #2563eb);
+  color: #fff;
+  border-color: transparent;
+}
+
+.triggersCard {
+  border: 1px solid rgba(127, 127, 127, 0.2);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.triggersCardMain {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+}
+
+.triggersState {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: rgba(127, 127, 127, 0.15);
+}
+
+.triggersState_circuit_open,
+.triggersState_failed {
+  background: rgba(239, 68, 68, 0.15);
+  color: #b91c1c;
+}
+
+.triggersState_succeeded {
+  background: rgba(34, 197, 94, 0.15);
+}
+
+.triggersState_waiting_approval,
+.triggersState_budget_exhausted {
+  background: rgba(245, 158, 11, 0.18);
+}
+
+.triggersCardError {
+  font-size: 12px;
+  color: #b91c1c;
+  word-break: break-all;
+}
+
+.triggersCardActions {
+  display: flex;
+  gap: 8px;
+}
+
+.triggersCardActions button {
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.triggersHistoryMask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 60;
+}
+
+.triggersHistory {
+  background: var(--background, #fff);
+  color: inherit;
+  border-radius: 12px;
+  padding: 16px;
+  width: min(720px, 92vw);
+  max-height: 80vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.triggersHistory h2 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.triggersStatsLine {
+  margin: 0;
+  font-size: 12px;
+  color: var(--secondary-text, #666);
+}
+
+.triggersRunRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+  border-top: 1px solid rgba(127, 127, 127, 0.15);
+  padding-top: 8px;
+}
+
+.triggersRunRow em {
+  color: #b91c1c;
+  font-style: normal;
+  word-break: break-all;
+}
+
+.triggersRunRow button,
+.triggersRunRow a {
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+  color: inherit;
+  text-decoration: none;
+}
