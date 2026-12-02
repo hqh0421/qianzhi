@@ -35,7 +35,7 @@ def make_trigger(**over) -> AgentTrigger:
         input_mapping=over.get("input_mapping", {"prompt": "出日报"}),
         target_type=over.get("target_type", "workflow"),
         target_id=over.get("target_id", "wf-1"),
-        budget=dict(VALID_BUDGET),
+        budget=over.get("budget", dict(VALID_BUDGET)),
         min_interval_seconds=over.get("min_interval_seconds", 0),
         max_concurrency=over.get("max_concurrency", 1),
         idempotency_window_seconds=3600,
@@ -85,8 +85,17 @@ class _FakeSession:
         self.added.append(obj)
 
     async def commit(self):
+        import uuid as _uuid
+
         for obj in self.added:
-            self._store[(type(obj).__name__, getattr(obj, "id", "?"))] = obj
+            key_id = getattr(obj, "id", None)
+            if key_id is None:  # 依赖 DB 默认 id 的行（如审计）在假库里补配，防同键覆盖
+                key_id = str(_uuid.uuid4())
+                try:
+                    obj.id = key_id
+                except Exception:
+                    pass
+            self._store[(type(obj).__name__, key_id)] = obj
         self.added.clear()
 
     async def refresh(self, obj):
@@ -321,3 +330,121 @@ def test_workspace_quota_limit_skips(env, monkeypatch):
     store["count_seq"] = [1, 20]  # 触发级 1<5 通过；工作区级 20 达上限
     result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
     assert result == {"status": "skipped", "reason": "workspace_quota_limited"}
+
+
+# ── FR-8 审批闸门（常驻不构成免审批） ─────────────────────────────────
+
+
+def test_agent_path_sends_risk_only_and_clamps_steps(env, monkeypatch):
+    store = env
+    store[(AgentTrigger.__name__, "t-1")] = make_trigger(
+        target_type="agent",
+        target_id="agent-1",
+        budget={"max_steps": 99, "max_tokens": 1000, "max_duration_seconds": 0, "max_tool_calls": 5},
+    )
+    captured: dict = {}
+
+    class _FakeRequest:
+        def __init__(self, **kwargs):
+            self.__dict__.update(kwargs)
+            captured.update(kwargs)
+
+    async def fake_chat(session, request, *, model_config=None, trusted_actor_id=None, **kw):
+        return SimpleNamespace(
+            status="succeeded", conversation_id="c-9", tool_calls=[1, 2], errors=[], approval_requests=[]
+        )
+
+    monkeypatch.setattr("app.schemas.agent_chat.AgentChatRequest", _FakeRequest)
+    monkeypatch.setattr("app.services.agent_chat_service.execute_agent_chat", fake_chat)
+    result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+
+    assert result["status"] == "succeeded"
+    assert result["runId"]
+    assert captured["max_steps"] == 20  # 99 钳到平台上限
+    assert captured["approval_mode"] == "risk_only"  # FR-8：缺省即审批闸门
+    run = store[(AgentTriggerRun.__name__, result["runId"])]
+    assert run.cost.get("tool_calls") == 2
+
+
+def test_approval_suspension_does_not_trip_circuit(env, monkeypatch):
+    store = env
+    store[(AgentTrigger.__name__, "t-1")] = make_trigger(target_type="agent", target_id="agent-1")
+
+    class _FakeRequest:
+        def __init__(self, **kwargs):
+            self.__dict__.update(kwargs)
+
+    async def fake_chat(session, request, *, model_config=None, trusted_actor_id=None, **kw):
+        return SimpleNamespace(
+            status="aborted",
+            conversation_id="c-8",
+            tool_calls=[],
+            errors=[],
+            approval_requests=[{"tool": "file_write"}],  # 命中敏感动作挂起
+        )
+
+    monkeypatch.setattr("app.schemas.agent_chat.AgentChatRequest", _FakeRequest)
+    monkeypatch.setattr("app.services.agent_chat_service.execute_agent_chat", fake_chat)
+    result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+
+    trigger = store[(AgentTrigger.__name__, "t-1")]
+    run = store[(AgentTriggerRun.__name__, result["runId"])]
+    assert run.status == "waiting_approval"
+    assert "等待人工审批" in run.terminal_reason
+    assert trigger.consecutive_failures == 0  # 挂起不计熔断
+    assert trigger.status == "active"
+
+
+# ── FR-10 月度预算阈值审计（80% 预警 / 100% 超限） ─────────────────────
+
+
+def test_monthly_budget_threshold_audits(env, monkeypatch):
+    store = env
+    store[(AgentTrigger.__name__, "t-1")] = make_trigger(
+        budget={
+            "max_steps": 5,
+            "max_tokens": 1000,
+            "max_duration_seconds": 0,
+            "max_tool_calls": 5,
+            "monthly_budget_runs": 2,
+        },
+    )
+    # 每次 fire 消耗三个 count 出队：触发级 / 工作区级 / 月度聚合
+    store["count_seq"] = [0, 0, 1, 0, 0, 2]
+
+    async def fake_execute(trigger, event_payload):
+        return {"status": "succeeded", "ref_type": "workflow_run", "ref_id": "wr", "error": ""}
+
+    monkeypatch.setattr(trigger_exec, "_execute_target", fake_execute)
+    asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+
+    audits = [v for k, v in store.items() if k[0] == AuditLog.__name__]
+    levels = sorted(a.metadata_.get("level") for a in audits if a.action == "trigger.budget_threshold")
+    assert levels == [80, 100]
+
+
+# ── FR-11 取消运行 ────────────────────────────────────────────────────
+
+
+def test_cancel_run_marks_cancelled(env):
+    store = env
+    run = AgentTriggerRun(
+        id="r-live", trigger_id="t-1", workspace_id="ws-1", trigger_type="cron",
+        event_summary="", input_snapshot={}, status="running", started_at=NOW,
+    )
+    store[(AgentTriggerRun.__name__, "r-live")] = run
+    result = asyncio_run(trigger_exec.cancel_run("ws-1", "r-live"))
+    assert result.status == "cancelled"
+    assert result.terminal_reason == "user_cancelled"
+
+
+def test_cancel_terminal_run_is_noop(env):
+    store = env
+    run = AgentTriggerRun(
+        id="r-done", trigger_id="t-1", workspace_id="ws-1", trigger_type="cron",
+        event_summary="", input_snapshot={}, status="succeeded", started_at=NOW,
+    )
+    store[(AgentTriggerRun.__name__, "r-done")] = run
+    result = asyncio_run(trigger_exec.cancel_run("ws-1", "r-done"))
+    assert result.status == "succeeded"

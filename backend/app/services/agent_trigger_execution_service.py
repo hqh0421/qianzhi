@@ -218,6 +218,9 @@ async def _execute_target(trigger: AgentTrigger, event_payload: dict | None) -> 
                 workspace_id=trigger.workspace_id,
                 prompt=prompt[:5000],
                 max_steps=max_steps,
+                # FR-8/§7.5：常驻不构成免审批——显式声明审批闸门，
+                # 命中敏感动作挂起等人工批准（不随 schema 缺省漂移）
+                approval_mode="risk_only",
             )
             response = await execute_agent_chat(
                 session,
@@ -225,11 +228,33 @@ async def _execute_target(trigger: AgentTrigger, event_payload: dict | None) -> 
                 model_config=config,
                 trusted_actor_id=trigger.created_by,
             )
+            response_status = (getattr(response, "status", "") or "").lower()
+            approval_requests = list(getattr(response, "approval_requests", []) or [])
+            tool_calls = list(getattr(response, "tool_calls", []) or [])
+            # FR-8：常驻不构成免审批——命中敏感动作挂起等审批（risk_only 缺省语义），
+            # 挂起运行不计熔断失败，人工批准后经同一会话继续。
+            if approval_requests or response_status in ("interrupted", "waiting_approval", "suspended"):
+                return {
+                    "status": "waiting_approval",
+                    "ref_type": "agent_session",
+                    "ref_id": getattr(response, "conversation_id", "") or "",
+                    "error": "等待人工审批",
+                    "cost": {"tool_calls": len(tool_calls)},
+                }
+            if response_status in ("succeeded", "completed", "success"):
+                return {
+                    "status": "succeeded",
+                    "ref_type": "agent_session",
+                    "ref_id": getattr(response, "conversation_id", "") or "",
+                    "error": "",
+                    "cost": {"tool_calls": len(tool_calls)},
+                }
             return {
-                "status": "succeeded",
+                "status": response_status or "failed",
                 "ref_type": "agent_session",
                 "ref_id": getattr(response, "conversation_id", "") or "",
-                "error": "",
+                "error": "; ".join(getattr(response, "errors", []) or [])[:2000],
+                "cost": {"tool_calls": len(tool_calls)},
             }
 
     if duration_cap > 0:
@@ -254,10 +279,11 @@ async def _finalize_run(
     execution: dict[str, Any],
     now: datetime,
 ) -> dict[str, Any]:
-    """运行结果回写 + FR-7 熔断计数 + trigger 最近状态。"""
+    """运行结果回写 + FR-7 熔断计数 + FR-10 预算阈值 + trigger 最近状态。"""
     status = execution.get("status") or "failed"
     ok = status in ("succeeded", "completed", "success")
     budget_exhausted = status == "budget_exhausted"
+    waiting_approval = status == "waiting_approval"
     error = (execution.get("error") or "")[:2000]
     async with session_factory.create_session() as session:
         trigger = await session.get(AgentTrigger, trigger_id)
@@ -269,6 +295,10 @@ async def _finalize_run(
             run.status = "succeeded"
             run.terminal_reason = ""
             trigger.consecutive_failures = 0
+        elif waiting_approval:
+            # FR-8：挂起等审批——不计熔断失败；批准后经同一会话继续（FR-11 接管入口）
+            run.status = "waiting_approval"
+            run.terminal_reason = error
         elif budget_exhausted:
             # FR-4：触顶终止如实注明原因——预算耗尽不是故障，不计入熔断失败
             run.status = "budget_exhausted"
@@ -292,8 +322,46 @@ async def _finalize_run(
         if run.started_at:
             run.cost = {
                 **(run.cost or {}),
+                **(execution.get("cost") or {}),
                 "duration_ms": int((run.finished_at - run.started_at).total_seconds() * 1000),
             }
+        # FR-10：月度预算阈值审计（80% 预警 / 100% 超限，精确越线各记一次）
+        monthly = int((trigger.budget or {}).get("monthly_budget_runs") or 0)
+        if monthly and run.status in ("succeeded", "failed", "budget_exhausted", "cancelled"):
+            month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+            month_runs = (
+                await session.execute(
+                    select(func.count())
+                    .select_from(AgentTriggerRun)
+                    .where(
+                        AgentTriggerRun.trigger_id == trigger.id,
+                        AgentTriggerRun.created_at >= month_start,
+                        AgentTriggerRun.status.in_(
+                            ("succeeded", "failed", "budget_exhausted", "cancelled")
+                        ),
+                    )
+                )
+            ).scalar_one()
+            thresholds = {int(monthly * 0.8): 80, monthly: 100}
+            if month_runs in thresholds:
+                try:
+                    from app.services.identity_service import append_audit_log
+
+                    await append_audit_log(
+                        session,
+                        workspace_id=trigger.workspace_id,
+                        actor_id=trigger.created_by,
+                        action="trigger.budget_threshold",
+                        resource_type="agent_trigger",
+                        resource_id=trigger.id,
+                        metadata={
+                            "level": thresholds[month_runs],
+                            "month_runs": month_runs,
+                            "monthly_budget_runs": monthly,
+                        },
+                    )
+                except Exception:
+                    logger.exception("Failed to append budget threshold audit: trigger=%s", trigger.id)
 
         trigger.last_run_at = now
         trigger.last_run_id = run.run_ref_id or run.id
@@ -391,3 +459,120 @@ async def agent_trigger_scheduler_loop() -> None:
         except Exception:
             logger.exception("Agent trigger tick failed")
         await asyncio.sleep(30)
+
+
+def serialize_run(run: AgentTriggerRun) -> dict[str, Any]:
+    """FR-9：运行记录序列化——可回答谁触发/为什么/花多少/做了什么。
+
+    agent 目标的 run_ref_id 即会话 ID（FR-11 接管=打开该会话继续对话）。
+    """
+
+    def iso(value: datetime | None) -> str | None:
+        return value.isoformat() if value else None
+
+    return {
+        "id": run.id,
+        "triggerId": run.trigger_id,
+        "workspaceId": run.workspace_id,
+        "triggerType": run.trigger_type,
+        "eventType": run.event_type,
+        "eventSummary": run.event_summary or "",
+        "inputSnapshot": run.input_snapshot or {},
+        "runRefType": run.run_ref_type,
+        "runRefId": run.run_ref_id,
+        "conversationId": run.run_ref_id if run.run_ref_type == "agent_session" else None,
+        "status": run.status,
+        "terminalReason": run.terminal_reason or "",
+        "cost": run.cost or {},
+        "startedAt": iso(run.started_at),
+        "finishedAt": iso(run.finished_at),
+        "createdAt": iso(run.created_at),
+    }
+
+
+async def list_runs(
+    trigger_id: str, *, offset: int = 0, limit: int = 30
+) -> tuple[list[AgentTriggerRun], int]:
+    """FR-9：运行历史（新→旧，分页）。"""
+    async with session_factory.create_session() as session:
+        total = (
+            await session.execute(
+                select(func.count())
+                .select_from(AgentTriggerRun)
+                .where(AgentTriggerRun.trigger_id == trigger_id)
+            )
+        ).scalar_one()
+        rows = (
+            (
+                await session.execute(
+                    select(AgentTriggerRun)
+                    .where(AgentTriggerRun.trigger_id == trigger_id)
+                    .order_by(AgentTriggerRun.created_at.desc())
+                    .offset(offset)
+                    .limit(limit)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return list(rows), total
+
+
+async def cancel_run(workspace_id: str, run_id: str) -> AgentTriggerRun | None:
+    """FR-11：取消运行——running 标记取消；已终态原样返回。
+
+    in-flight 进程级取消：workflow 随 03 durable 取消语义（v3.0）、
+    agent 会话可经既有会话取消通道接管；本操作保证台账终态一致。
+    """
+    async with session_factory.create_session() as session:
+        run = await session.get(AgentTriggerRun, run_id)
+        if run is None or run.workspace_id != workspace_id:
+            return None
+        if run.status == "running":
+            run.status = "cancelled"
+            run.terminal_reason = "user_cancelled"
+            run.finished_at = datetime.now(UTC)
+            await session.commit()
+            await session.refresh(run)
+        return run
+
+
+async def trigger_month_stats(trigger_id: str, *, now: datetime | None = None) -> dict[str, Any]:
+    """FR-10：按月聚合（运行数/状态分布/预算消耗与告警旗标）。"""
+    now = now or datetime.now(UTC)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    async with session_factory.create_session() as session:
+        trigger = await session.get(AgentTrigger, trigger_id)
+        if trigger is None:
+            return {}
+        rows = (
+            await session.execute(
+                select(AgentTriggerRun.status, func.count())
+                .where(
+                    AgentTriggerRun.trigger_id == trigger_id,
+                    AgentTriggerRun.created_at >= month_start,
+                )
+                .group_by(AgentTriggerRun.status)
+            )
+        ).all()
+    by_status = {status: int(count) for status, count in rows}
+    monthly = int((trigger.budget or {}).get("monthly_budget_runs") or 0)
+    consumed = sum(
+        count
+        for status, count in by_status.items()
+        if status in ("succeeded", "failed", "budget_exhausted", "cancelled")
+    )
+    return {
+        "month": month_start.strftime("%Y-%m"),
+        "runs": sum(by_status.values()),
+        "byStatus": by_status,
+        "budget": {
+            "monthlyBudgetRuns": monthly,
+            "used": consumed,
+            "usedRatio": round(consumed / monthly, 4) if monthly else None,
+            "alerts": {
+                "at80": bool(monthly and consumed >= int(monthly * 0.8)),
+                "at100": bool(monthly and consumed >= monthly),
+            },
+        },
+    }

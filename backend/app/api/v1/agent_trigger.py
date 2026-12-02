@@ -18,7 +18,15 @@ from app.api.v1.identity import (
 )
 from app.db.session_factory import session_factory
 from app.models.agent_trigger import AgentTrigger
-from app.services.agent_trigger_execution_service import fire_trigger
+from app.services.agent_trigger_execution_service import (
+    cancel_run as trigger_cancel_run
+)
+from app.services.agent_trigger_execution_service import (
+    fire_trigger,
+    list_runs,
+    serialize_run,
+    trigger_month_stats,
+)
 from app.services.agent_trigger_service import (
     AgentTriggerService,
     serialize_trigger,
@@ -189,6 +197,48 @@ async def rotate_webhook_secret(trigger_id: str):
         data = serialize_trigger(trigger)
         data["webhookSecret"] = secret  # 仅此一次
         return data
+
+
+@router.get("/{trigger_id}/runs", dependencies=[Depends(require_workspace_capability("automation.read"))])
+async def list_trigger_runs(
+    trigger_id: str,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(30, ge=1, le=200),
+):
+    """FR-9：运行历史（谁触发/为什么/花多少/做了什么）。"""
+    async with session_factory.create_session() as session:
+        if await AgentTriggerService(session).get(current_workspace_id(), trigger_id) is None:
+            raise HTTPException(status_code=404, detail="Trigger not found")
+    rows, total = await list_runs(trigger_id, offset=offset, limit=limit)
+    return {"items": [serialize_run(r) for r in rows], "total": total, "offset": offset, "limit": limit}
+
+
+@router.get("/{trigger_id}/stats", dependencies=[Depends(require_workspace_capability("automation.read"))])
+async def get_trigger_stats(trigger_id: str):
+    """FR-10：按月聚合与预算消耗（80%/100% 告警旗标）。"""
+    async with session_factory.create_session() as session:
+        if await AgentTriggerService(session).get(current_workspace_id(), trigger_id) is None:
+            raise HTTPException(status_code=404, detail="Trigger not found")
+    stats = await trigger_month_stats(trigger_id)
+    if not stats:
+        raise HTTPException(status_code=404, detail="Trigger not found")
+    return stats
+
+
+@router.post(
+    "/{trigger_id}/runs/{run_id}/cancel",
+    dependencies=[Depends(require_workspace_capability("automation.write")), Depends(require_csrf_token)],
+)
+async def cancel_trigger_run(trigger_id: str, run_id: str):
+    """FR-11：取消运行（running → cancelled；已终态原样返回）。"""
+    async with session_factory.create_session() as session:
+        run = await session.get(AgentTriggerRun, run_id)
+        if run is None or run.trigger_id != trigger_id or run.workspace_id != current_workspace_id():
+            raise HTTPException(status_code=404, detail="Run not found")
+    result = await trigger_cancel_run(current_workspace_id(), run_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return serialize_run(result)
 
 
 # ── 入站 Webhook（FR-2b）：外部调用者，不挂工作区上下文/CSRF/能力位——鉴权即签名 ──
