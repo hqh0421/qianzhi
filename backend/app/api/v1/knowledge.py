@@ -66,6 +66,7 @@ from app.schemas.knowledge import (
 )
 from app.services.graph_extraction_service import GraphExtractionService
 from app.services.graph_service import GraphService, build_hybrid_context
+from app.services.agent_trigger_event_service import PLATFORM_EVENT_TYPES
 from app.services.knowledge_service import KnowledgeService
 from app.services.object_storage_service import ObjectStorageService, build_knowledge_upload_object_name
 from app.utils.datetime import format_datetime
@@ -180,6 +181,22 @@ async def _append_resource_audit(
             await session.commit()
     except Exception:
         logger.exception("Failed to append knowledge audit event: action=%s resource=%s", action, resource_id)
+
+    # 17/FR-2c：站内事件广播（后台派发，不阻塞主操作；无匹配 Trigger 时零成本）
+    if action in PLATFORM_EVENT_TYPES:
+        from app.libs.background_tasks import spawn_background_task
+
+        from app.services.agent_trigger_event_service import publish_platform_event
+
+        spawn_background_task(
+            publish_platform_event(
+                action,
+                context.workspace_id,
+                payload={"action": action, "resourceId": resource_id, **(metadata or {})},
+                summary=action,
+            ),
+            name="trigger-event",
+        )
 
 
 def _format_datetime(dt) -> str:

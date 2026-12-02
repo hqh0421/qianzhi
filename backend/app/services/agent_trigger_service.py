@@ -150,7 +150,10 @@ def validate_trigger_payload(
     else:  # event
         if not event_type:
             raise ValueError("站内事件触发必须声明 event_type")
-        fields["event_type"] = event_type
+        # FR-2c：期一事件类型闭集（与派发侧同一登记处，不给任意事件开口子）
+        from app.services.agent_trigger_event_service import validate_event_type
+
+        fields["event_type"] = validate_event_type(event_type)
         fields["event_filter"] = event_filter or {}
     return fields
 
