@@ -599,7 +599,7 @@ class GraphRuntime:
                     )
                 except BaseException as exc:
                     status = "aborted" if isinstance(exc, asyncio.CancelledError) else "failed"
-                    # 细分错误码出站（18/FR-5 软肋①收口）：SnapshotWriteUnavailable
+                    # 细分错误码出站（18/FR-5 软肋①收口）：SnapshotWriteUnavailableError
                     # 等带 kind 属性的失败在 failed 事件 detail 里标注，运维可
                     # 区分「DB 暂时不可用（重试/接管可续）」与「数据错误」。
                     detail = self._usage_detail()

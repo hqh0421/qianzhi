@@ -4,7 +4,7 @@
 run ``failed`` 无细分错误码、API 层 500。本模块把失败分两类：
 
 * **瞬态**（连接断/超时/主从切换中）——有界重试（默认 2 次，指数退避），
-  重试耗尽抛 :class:`SnapshotWriteUnavailable`（细分错误码，非裸 500）；
+  重试耗尽抛 :class:`SnapshotWriteUnavailableError`（细分错误码，非裸 500）；
 * **数据错误**（schema/约束/fencing 等）——不重试直接抛（重试无意义）。
 
 瞬态判定的边界纪律：引擎层不得 import psycopg（18/FR-1 零上游/内核零依赖
@@ -26,7 +26,7 @@ from app.libs.logging import get_logger
 logger = get_logger("agent.snapshot_failures")
 
 __all__ = [
-    "SnapshotWriteUnavailable",
+    "SnapshotWriteUnavailableError",
     "is_transient_store_failure",
     "save_snapshot_resilient",
 ]
@@ -44,7 +44,7 @@ TRANSIENT_STORE_FAILURE_NAMES = frozenset({
 })
 
 
-class SnapshotWriteUnavailable(RuntimeError):
+class SnapshotWriteUnavailableError(RuntimeError):
     """快照写入瞬态失败且重试耗尽（细分错误码：``snapshot_unavailable``）。
 
     与裸 OperationalError 的区别：graph_runtime 据此在 failed 事件 detail
@@ -92,7 +92,7 @@ async def save_snapshot_resilient(
         except Exception as exc:
             if not is_transient_store_failure(exc) or attempt >= max_retries:
                 if is_transient_store_failure(exc):
-                    raise SnapshotWriteUnavailable(
+                    raise SnapshotWriteUnavailableError(
                         f"snapshot write unavailable after {attempt + 1} attempts: {exc}"
                     ) from exc
                 raise

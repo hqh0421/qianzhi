@@ -1,7 +1,7 @@
 """快照写入故障语义（18/FR-5 软肋①②处置）验收。
 
 对照表登记的三条软肋中①②的可判定收口：
-① 裸 OperationalError 无降级映射 → 瞬态分类 + 有界重试 + ``SnapshotWriteUnavailable``
+① 裸 OperationalError 无降级映射 → 瞬态分类 + 有界重试 + ``SnapshotWriteUnavailableError``
    细分错误码（run.failed 事件 detail 带 ``error_kind``，运维可区分连接类 vs 数据错误）；
 ② 无 statement_timeout → psycopg ``options=-c statement_timeout=...`` 会话级注入
    （runtime store + admission queue 双连接构造点）。
@@ -17,7 +17,7 @@ import pytest
 from app.core.agent.engine import InMemoryCheckpointStore
 from app.core.agent.engine.snapshot_failures import (
     TRANSIENT_STORE_FAILURE_NAMES,
-    SnapshotWriteUnavailable,
+    SnapshotWriteUnavailableError,
     is_transient_store_failure,
     save_snapshot_resilient,
 )
@@ -74,14 +74,14 @@ class TestResilientSave:
         assert await_latest.state == {"m": 1}
 
     def test_transient_exhaustion_raises_typed_error(self):
-        """重试耗尽 → SnapshotWriteUnavailable（细分码），__cause__ 保留原异常。"""
+        """重试耗尽 → SnapshotWriteUnavailableError（细分码），__cause__ 保留原异常。"""
         calls = {"n": 0}
 
         async def always_down(thread_id, state, *, next_step, step):
             calls["n"] += 1
             raise OperationalError("db down")
 
-        with pytest.raises(SnapshotWriteUnavailable) as info:
+        with pytest.raises(SnapshotWriteUnavailableError) as info:
             asyncio.run(save_snapshot_resilient(
                 SimpleNamespace(save_snapshot=always_down), "t1", {}, next_step="agent",
                 step=1, max_retries=2, base_delay=0.01,
@@ -147,7 +147,7 @@ class TestFailedEventErrorKind:
     """软肋①出站面：重试耗尽后 run.failed 事件 detail 带 error_kind 细分码。"""
 
     def test_run_failed_event_carries_snapshot_unavailable_kind(self, monkeypatch):
-        """瞬态耗尽 → SnapshotWriteUnavailable → failed 事件标注细分码。"""
+        """瞬态耗尽 → SnapshotWriteUnavailableError → failed 事件标注细分码。"""
         from pydantic import BaseModel
 
         from app.core.agent.engine import AIMessage
@@ -190,7 +190,7 @@ class TestFailedEventErrorKind:
             revision="snapshot-fail-v1",
         )
         context = AgentExecutionContext(workspace_id="w", conversation_id="c", actor_user_id="u")
-        with pytest.raises(SnapshotWriteUnavailable):
+        with pytest.raises(SnapshotWriteUnavailableError):
             asyncio.run(runtime.run([{"role": "user", "content": "go"}], context=context))
         failed = [entry for entry in captured if entry[:2] == ("run", "failed")]
         assert failed, "必须发出 run.failed 事件"
