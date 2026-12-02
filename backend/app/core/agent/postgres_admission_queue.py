@@ -80,21 +80,36 @@ def _ticket(row) -> AdmissionTicket:
 class PostgresAdmissionQueue:
     """Short-transaction queue primitives; no connection is held while a ticket waits."""
 
-    def __init__(self, conninfo: str, *, schema: str = "qianzhi_agent_runtime"):
+    def __init__(
+        self,
+        conninfo: str,
+        *,
+        schema: str = "qianzhi_agent_runtime",
+        statement_timeout_seconds: float = 30,
+    ):
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", schema):
             raise ValueError("Invalid PostgreSQL runtime schema name")
+        # 单查询会话级超时（18/FR-5 软肋②收口）：排队/claim/租约都是毫秒级
+        # 短查询，statement_timeout 让锁等待等单查询挂死在秒级失败（触发
+        # 瞬态重试/租约移交），而不是等 600s deadline 兜底。0 = 关闭（不注入）。
+        if statement_timeout_seconds < 0:
+            raise ValueError("Statement timeout must be non-negative")
         self._conninfo = conninfo
         self.schema = schema
+        self.statement_timeout_seconds = statement_timeout_seconds
         self._claim_lock = asyncio.Lock()
         self._pool = None
 
     def _connection_kwargs(self):
+        options = f"-c search_path={self.schema},pg_catalog"
+        if self.statement_timeout_seconds > 0:
+            options += f" -c statement_timeout={int(self.statement_timeout_seconds * 1000)}"
         return {
             "autocommit": True,
             "prepare_threshold": 0,
             "row_factory": dict_row,
             "connect_timeout": 5,
-            "options": f"-c search_path={self.schema},pg_catalog",
+            "options": options,
         }
 
     async def _connect(self):

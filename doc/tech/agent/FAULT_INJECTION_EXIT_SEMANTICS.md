@@ -1,6 +1,6 @@
 # 内核故障注入出口语义对照表（18/FR-5）
 
-> 文档版本 v1.0｜对应需求：[模块 18 · FR-5](../../prd/v2/18-agent-runtime-stability.md)｜更新时间：2026-11-18｜上级入口：[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)
+> 文档版本 v1.1｜对应需求：[模块 18 · FR-5](../../prd/v2/18-agent-runtime-stability.md)｜更新时间：2026-12-02｜上级入口：[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)
 
 工具链口径：网络故障用 **toxiproxy**（ghcr.io/shopify/toxiproxy:2.12.0，MPL-2.0，独立容器）；DB 宕机/主从用官方 postgres 镜像 + compose 演练脚本；**禁止自研断网/断库工具**。实验室文件：`docker/docker-compose.fault-lab.yaml`（独立文件 + `--profile fault-lab`，默认栈零侵入）、`docker/fault-lab/toxiproxy_scenarios.sh`、`docker/fault-lab/pg_drill.sh`。
 
@@ -20,11 +20,11 @@
 | 8 | 容量背压 | 既有 admission queue（`capacity_wait_seconds` 超时） | `AgentCapacityExceededError` + retryAfterSeconds，不排队挂死 | 真实 PG 门禁容量用例 + `benchmark_agent_capacity` 质量门（FR-2） | 拒绝 ✅ |
 | 9 | 单查询挂死 | （无独立注入；deadline 兜底） | `set_deadline(600s)` 竞速 → `AbortError` → aborted 响应 | FR-3 S3 断连场景 + deadline 机制实证 | 降级（aborted）✅ |
 
-## 已知软肋（实测确认，进 v2.8 改善面）
+## 已知软肋（实测确认；①②已于 2026-12-02 处置收口）
 
-1. **裸 `OperationalError` 无降级映射**：快照写失败（`engine/loop.py` save_snapshot）裸抛 → run `failed` 事件（不静默但无细分错误码）；API 层 500。改善方向：错误分类映射（可重试连接错误 vs 数据错误）。
-2. **无 `statement_timeout`**：单查询挂死仅靠 deadline（600s）兜底收口，粒度粗。改善方向：会话级 `statement_timeout` 或 psycopg `options=-c statement_timeout=...`。
-3. **latency 场景参数耦合**：toxic 延迟须 < `connect_timeout`×合理倍数，场景脚本需在对照表中声明参数域（已注记）。
+1. **裸 `OperationalError` 无降级映射**：~~快照写失败裸抛 → run `failed` 事件（不静默但无细分错误码）；API 层 500~~。**已处置（2026-12-02）**：`engine/snapshot_failures.py` 瞬态分类（psycopg OperationalError/InterfaceError + 标准库连接/超时类，类名白名单、引擎层零依赖）+ 有界重试（2 次，0.2s/0.4s 退避，覆盖 promote 切换外的单次抖动）+ `SnapshotWriteUnavailable` 细分错误码——`engine/loop.py` 四处 save_snapshot 走 `save_snapshot_resilient`，run.failed 事件 detail 带 `error_kind=snapshot_unavailable`，运维可区分「DB 暂时不可用（重试/接管可续）」与「数据错误」。测试：`test_snapshot_failure_semantics.py` 13 项（分类矩阵/重试后成功/耗尽细分码/数据错误零重试/failed 事件出站面）。
+2. **无 `statement_timeout`**：~~单查询挂死仅靠 deadline（600s）兜底收口，粒度粗~~。**已处置（2026-12-02）**：`PostgresAgentPersistence` 与 `PostgresAdmissionQueue` 两个连接构造点均注入 `options=-c statement_timeout=<ms>`（构造参数 `statement_timeout_seconds=30` 默认；0=关闭，负数拒绝；store → admission queue 构造传导）——锁等待等单查询挂死在秒级失败，进入瞬态重试/细分码路径，不再仅靠 600s deadline 粗粒度兜底。
+3. **latency 场景参数耦合**：toxic 延迟须 < `connect_timeout`×合理倍数，场景脚本需在对照表中声明参数域（已注记，演练脚本口径问题，不涉代码改动）。
 
 ## 验收命令（可重放）
 

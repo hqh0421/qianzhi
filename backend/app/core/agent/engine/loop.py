@@ -41,6 +41,7 @@ from app.core.agent.engine.middleware import (
     collect_finish_gates,
     collect_tools,
 )
+from app.core.agent.engine.snapshot_failures import save_snapshot_resilient
 from app.core.agent.engine.streaming import current_stream_sink
 from app.core.agent.engine.suspend import SuspendApproval, reset_execution_context, set_execution_context
 
@@ -298,10 +299,10 @@ class AgentLoop:
                     if gate_update:
                         state = self._merge_state(state, gate_update)
                         next_step = "agent"
-                        await store.save_snapshot(thread_id, state, next_step=next_step, step=step)
+                        await save_snapshot_resilient(store, thread_id, state, next_step=next_step, step=step)
                         continue
                 next_step = route or ""
-                await store.save_snapshot(thread_id, state, next_step=next_step, step=step)
+                await save_snapshot_resilient(store, thread_id, state, next_step=next_step, step=step)
                 if route is None:
                     return state
                 continue
@@ -316,14 +317,14 @@ class AgentLoop:
                         state["qianzhi_execution_mode"] = self.execution_mode
                     for payload in suspended:
                         await store.save_pending_approval(thread_id, payload)
-                    await store.save_snapshot(thread_id, state, next_step="tools", step=step)
+                    await save_snapshot_resilient(store, thread_id, state, next_step="tools", step=step)
                     # ``__interrupt__`` 的全仓消费契约是 ``SuspendApproval`` 对象面
                     # （``.id`` / ``.value``，见 suspend.py 与 native_response 投影）；
                     # 这里曾误写成裸 payload dict，投影读不到挂起就丢审批请求。
                     state["__interrupt__"] = tuple(SuspendApproval(payload) for payload in suspended)
                     return state
                 next_step = "agent"
-                await store.save_snapshot(thread_id, state, next_step=next_step, step=step)
+                await save_snapshot_resilient(store, thread_id, state, next_step=next_step, step=step)
                 await store.clear_pending_approvals(thread_id)
                 continue
 

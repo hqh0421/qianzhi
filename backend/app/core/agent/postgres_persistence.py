@@ -221,6 +221,7 @@ class PostgresAgentPersistence:
         schema: str = "qianzhi_agent_runtime",
         max_concurrent_runs: int = 32,
         capacity_wait_seconds: float = 1,
+        statement_timeout_seconds: float = 30,
     ):
         if not re.fullmatch(r"[a-z][a-z0-9_]{0,62}", schema):
             raise ValueError("Invalid PostgreSQL runtime schema name")
@@ -228,13 +229,28 @@ class PostgresAgentPersistence:
             raise ValueError("Native Agent concurrency must be between 1 and 1024")
         if not 0 <= capacity_wait_seconds <= 30:
             raise ValueError("Native Agent capacity wait must be between 0 and 30 seconds")
+        # 单查询会话级超时（18/FR-5 软肋②收口）：快照/租约/账本查询毫秒级，
+        # statement_timeout 把锁等待等单查询挂死在秒级失败（进入瞬态重试/
+        # 细分错误码路径），不再仅靠 600s deadline 粗粒度兜底。0 = 关闭。
+        if statement_timeout_seconds < 0:
+            raise ValueError("Statement timeout must be non-negative")
         self._conninfo = conninfo
         self.schema = schema
         self.max_concurrent_runs = max_concurrent_runs
         self.capacity_wait_seconds = capacity_wait_seconds
-        self.admission_queue = PostgresAdmissionQueue(conninfo, schema=schema)
+        self.statement_timeout_seconds = statement_timeout_seconds
+        self.admission_queue = PostgresAdmissionQueue(
+            conninfo, schema=schema, statement_timeout_seconds=statement_timeout_seconds
+        )
         self._admission_handoff_slots = asyncio.Semaphore(max_concurrent_runs)
         self.checkpointer = None
+
+    def _session_options(self) -> str:
+        """连接 options 串（search_path + 可选 statement_timeout，纯函数可测）。"""
+        options = f"-c search_path={self.schema},pg_catalog"
+        if self.statement_timeout_seconds > 0:
+            options += f" -c statement_timeout={int(self.statement_timeout_seconds * 1000)}"
+        return options
 
     async def _connect(self):
         return await AsyncConnection.connect(
@@ -243,7 +259,7 @@ class PostgresAgentPersistence:
             prepare_threshold=0,
             row_factory=dict_row,
             connect_timeout=5,
-            options=f"-c search_path={self.schema},pg_catalog",
+            options=self._session_options(),
         )
 
     @asynccontextmanager
