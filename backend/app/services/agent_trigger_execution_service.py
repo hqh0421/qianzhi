@@ -44,6 +44,7 @@ async def fire_trigger(
     event_type: str | None = None,
     event_summary: str = "",
     event_payload: dict | None = None,
+    dedup_key: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
     """统一触发执行入口（PRD §6 主链）。返回 {status, runId, reason}。"""
@@ -59,6 +60,28 @@ async def fire_trigger(
         ):
             # FR-6：单 Trigger 最小间隔
             return {"status": "skipped", "reason": "rate_limited"}
+        if dedup_key and trigger.idempotency_window_seconds > 0:
+            # FR-5：同键同窗口只执行一次——重复投递返回既有运行结果（验收场景 2）
+            window_start = now - timedelta(seconds=trigger.idempotency_window_seconds)
+            existing = (
+                await session.execute(
+                    select(AgentTriggerRun)
+                    .where(
+                        AgentTriggerRun.trigger_id == trigger.id,
+                        AgentTriggerRun.dedup_key == dedup_key,
+                        AgentTriggerRun.created_at >= window_start,
+                    )
+                    .order_by(AgentTriggerRun.created_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing is not None:
+                return {
+                    "status": "duplicate",
+                    "runId": existing.id,
+                    "reason": "idempotent_replay",
+                    "result": existing.status,
+                }
         run = AgentTriggerRun(
             id=str(uuid.uuid4()),
             trigger_id=trigger.id,
@@ -67,6 +90,7 @@ async def fire_trigger(
             event_type=event_type,
             event_summary=(event_summary or "")[:2000],
             input_snapshot=event_payload or trigger.input_mapping or {},
+            dedup_key=dedup_key,
             status="running",
             started_at=now,
             created_by=trigger.created_by,

@@ -109,6 +109,9 @@ class AgentTriggerRun(TimestampMixin, Base):
     run_ref_type: Mapped[str | None] = mapped_column(String(16), nullable=True)  # agent_session/workflow_run
     run_ref_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
+    # FR-5 幂等去重键（webhook=事件体哈希；cron 不使用）
+    dedup_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+
     # running / succeeded / failed / cancelled / filtered / budget_exhausted
     status: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
     terminal_reason: Mapped[str] = mapped_column(Text, default="")

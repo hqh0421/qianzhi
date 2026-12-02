@@ -1,10 +1,12 @@
-"""常驻任务与事件触发 API（模块 17 FR-1：统一 Trigger 契约层）。
+"""常驻任务与事件触发 API（模块 17 FR-1 契约层 + FR-2b 入站 Webhook）。
 
 能力位：automation.read（读）/ automation.write（建改启停轮换）/ automation.delete（删）。
 webhook_secret 只在创建与轮换响应中出现一次，其余任何响应不回传。
 """
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+import hashlib
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.v1.identity import (
@@ -15,7 +17,13 @@ from app.api.v1.identity import (
     require_workspace_capability,
 )
 from app.db.session_factory import session_factory
-from app.services.agent_trigger_service import AgentTriggerService, serialize_trigger
+from app.models.agent_trigger import AgentTrigger
+from app.services.agent_trigger_execution_service import fire_trigger
+from app.services.agent_trigger_service import (
+    AgentTriggerService,
+    serialize_trigger,
+    verify_webhook_signature,
+)
 
 router = APIRouter(dependencies=[Depends(current_workspace_context)])
 
@@ -181,3 +189,56 @@ async def rotate_webhook_secret(trigger_id: str):
         data = serialize_trigger(trigger)
         data["webhookSecret"] = secret  # 仅此一次
         return data
+
+
+# ── 入站 Webhook（FR-2b）：外部调用者，不挂工作区上下文/CSRF/能力位——鉴权即签名 ──
+
+webhook_router = APIRouter()
+
+
+@webhook_router.post("/webhook/{trigger_id}")
+async def receive_webhook(trigger_id: str, request: Request):
+    """入站 Webhook（FR-2b，PRD §6）。
+
+    鉴权：HMAC-SHA256(secret, "{timestamp}.{body}")，头 ``X-Qianzhi-Timestamp`` /
+    ``X-Qianzhi-Signature``；校验不通过即拒、不落业务数据。重复投递按幂等键
+    返回既有运行结果（FR-5，验收场景 2）。
+    """
+    import json as _json
+
+    body = await request.body()
+    timestamp = request.headers.get("x-qianzhi-timestamp", "")
+    signature = request.headers.get("x-qianzhi-signature", "")
+    async with session_factory.create_session() as session:
+        trigger = await session.get(AgentTrigger, trigger_id)
+        if trigger is None or trigger.trigger_type != "webhook":
+            raise HTTPException(status_code=404, detail="Trigger not found")
+        if not verify_webhook_signature(
+            secret=trigger.webhook_secret or "",
+            body=body,
+            timestamp=timestamp,
+            signature=signature,
+        ):
+            raise HTTPException(status_code=401, detail="Invalid webhook signature")
+
+    try:
+        payload = _json.loads(body.decode("utf-8")) if body else {}
+        if not isinstance(payload, dict):
+            payload = {"raw": str(payload)[:2000]}
+    except Exception:
+        payload = {"raw": body.decode("utf-8", errors="replace")[:2000]}
+
+    dedup_key = hashlib.sha256(f"{trigger_id}:{body}".encode("utf-8")).hexdigest()[:64]
+    result = await fire_trigger(
+        trigger_id,
+        source="webhook",
+        event_type="webhook",
+        event_summary=payload.get("title") or payload.get("event") or "webhook",
+        event_payload=payload,
+        dedup_key=dedup_key,
+    )
+    return {
+        "status": result.get("status"),
+        "runId": result.get("runId"),
+        "result": result.get("result") or result.get("reason"),
+    }

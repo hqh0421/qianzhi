@@ -242,6 +242,7 @@ app.include_router(integrations.router, prefix="/api/v1/integrations", tags=["In
 app.include_router(integrations.oauth_callback_router, prefix="/api/v1/integrations", tags=["Integrations"])
 app.include_router(agent_session.router, prefix="/api/v1/agents/sessions", tags=["Agent Sessions"])
 app.include_router(agent_trigger.router, prefix="/api/v1/agent-triggers", tags=["Agent Triggers"])
+app.include_router(agent_trigger.webhook_router, prefix="/api/v1/agent-triggers", tags=["Agent Triggers"])
 app.include_router(conversation.router, prefix="/api/v1/conversations", tags=["Conversations"])
 # Register this literal path before workflow.router's /{workflow_id} route.
 app.include_router(workflow_checkpoint.router, prefix="/api/v1", tags=["Workflow Checkpoints"])

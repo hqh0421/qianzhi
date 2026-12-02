@@ -78,6 +78,7 @@ def upgrade() -> None:
         sa.Column("input_snapshot", JSONB(), nullable=False),
         sa.Column("run_ref_type", sa.String(length=16), nullable=True),
         sa.Column("run_ref_id", sa.String(length=64), nullable=True),
+        sa.Column("dedup_key", sa.String(length=128), nullable=True),
         sa.Column("status", sa.String(length=20), nullable=False),
         sa.Column("terminal_reason", sa.Text(), nullable=False),
         sa.Column("cost", JSONB(), nullable=False),
@@ -91,11 +92,13 @@ def upgrade() -> None:
     op.create_index("ix_agent_trigger_runs_trigger_id", "agent_trigger_runs", ["trigger_id"])
     op.create_index("ix_agent_trigger_runs_workspace_id", "agent_trigger_runs", ["workspace_id"])
     op.create_index("ix_agent_trigger_runs_status", "agent_trigger_runs", ["status"])
+    op.create_index("ix_agent_trigger_runs_trigger_dedup", "agent_trigger_runs", ["trigger_id", "dedup_key"])
 
 
 def downgrade() -> None:
     op.drop_index("ix_agent_trigger_runs_status", table_name="agent_trigger_runs")
     op.drop_index("ix_agent_trigger_runs_workspace_id", table_name="agent_trigger_runs")
+    op.drop_index("ix_agent_trigger_runs_trigger_dedup", table_name="agent_trigger_runs")
     op.drop_index("ix_agent_trigger_runs_trigger_id", table_name="agent_trigger_runs")
     op.drop_table("agent_trigger_runs")
     op.drop_index("ix_agent_triggers_event_type", table_name="agent_triggers")

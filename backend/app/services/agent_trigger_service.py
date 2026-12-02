@@ -6,6 +6,8 @@ FR-16 表单化不写表达式），下次触发时间计算直接复用 calcula
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import secrets
 import uuid
 from datetime import UTC, datetime
@@ -26,6 +28,39 @@ from app.models.workspace_agent import WorkspaceAgent
 from app.services.workflow_schedule_service import calculate_next_run
 
 VALID_SCHEDULE_TYPES = {"interval", "daily", "weekly"}
+
+# FR-2b：签名绑定时间戳，偏离服务器时间超过该窗口一律按重放拒绝（§6 不落业务数据）
+WEBHOOK_SIGNATURE_TOLERANCE_SECONDS = 300
+
+
+def verify_webhook_signature(
+    *,
+    secret: str,
+    body: bytes,
+    timestamp: str,
+    signature: str,
+    now: datetime | None = None,
+) -> bool:
+    """FR-2b：HMAC-SHA256(secret, ``f"{timestamp}.{body}"``) 十六进制常时比对。
+
+    时间戳防重放：签名覆盖时间戳，偏离服务器时间超过 300 秒一律拒绝。
+    校验不通过由调用方直接拒绝、不落业务数据（PRD §6）。
+    """
+    try:
+        ts = int(timestamp)
+    except (TypeError, ValueError):
+        return False
+    if not secret or not signature:
+        return False
+    now_ts = int((now or datetime.now(UTC)).timestamp())
+    if abs(now_ts - ts) > WEBHOOK_SIGNATURE_TOLERANCE_SECONDS:
+        return False
+    expected = hmac.new(
+        secret.encode("utf-8"),
+        f"{ts}.".encode("utf-8") + body,
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(expected, signature.strip().lower())
 
 
 def validate_budget(budget: Any) -> dict[str, int]:
