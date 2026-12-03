@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     casdoor_client_secret: str = ""
     # 统一账号首登无匹配本地用户时是否自动建档（默认关：走绑定确认流程，防账号接管）
     casdoor_auto_provision: bool = False
+    # 目录源（01/FR-V2-3）：Casdoor Admin API（组织/部门树）——留空则目录功能未启用
+    casdoor_admin_username: str = ""
+    casdoor_admin_password: str = ""
+    casdoor_directory_cache_ttl_seconds: int = 60
     # 自动建档落到的默认工作区 slug（不存在则给该用户建独立工作区，角色 owner）
     casdoor_default_workspace_slug: str = "default"
     casdoor_default_role: str = "member"
