@@ -16,6 +16,7 @@ from app.api.v1 import (
     agent,
     agent_registry,
     agent_session,
+    agent_access_token,
     agent_trigger,
     conversation,
     data_table,
@@ -232,6 +233,16 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# 07/FR-V2-4：千智作为 remote MCP Server（开放接入面能力侧）。
+# 鉴权即个人接入凭据（ASGI 包装层实时校验，撤销即 401）；SDK 缺席时降级登记不崩。
+try:
+    from app.services.agent_mcp_server import build_mcp_server
+
+    app.mount("/api/v1/mcp", build_mcp_server())
+    logger.info("Remote MCP Server mounted at /api/v1/mcp")
+except ImportError as _mcp_err:
+    logger.warning("MCP SDK 未安装，开放接入面（remote MCP Server）未启用: %s", _mcp_err)
+
 # 注册 API 路由
 app.include_router(model.router, prefix="/api/v1/model", tags=["Model Config"])
 app.include_router(identity.router, prefix="/api/v1/auth", tags=["Identity"])
@@ -242,6 +253,7 @@ app.include_router(integrations.router, prefix="/api/v1/integrations", tags=["In
 app.include_router(integrations.oauth_callback_router, prefix="/api/v1/integrations", tags=["Integrations"])
 app.include_router(agent_session.router, prefix="/api/v1/agents/sessions", tags=["Agent Sessions"])
 app.include_router(agent_trigger.router, prefix="/api/v1/agent-triggers", tags=["Agent Triggers"])
+app.include_router(agent_access_token.router, prefix="/api/v1/agent-access-tokens", tags=["Agent Access Tokens"])
 app.include_router(agent_trigger.webhook_router, prefix="/api/v1/agent-triggers", tags=["Agent Triggers"])
 app.include_router(conversation.router, prefix="/api/v1/conversations", tags=["Conversations"])
 # Register this literal path before workflow.router's /{workflow_id} route.

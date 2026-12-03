@@ -36,6 +36,10 @@ dependencies = [
     "python-dotenv>=1.0.0,<2.0.0",
     "pyyaml>=6.0.0,<7.0.0",
     "jinja2>=3.1.0,<4.0.0",
+    # 开放接入面（07/FR-V2-4）：remote MCP Server 协议面（官方 SDK，MIT）；
+    # pywin32 仅 Windows 运行伴随件（stdio 分支），Linux 镜像不受影响
+    "mcp>=1.10.0,<2.0.0",
+    "pywin32>=306; sys_platform == 'win32'",
     # RAG - 文档提取
     "pymupdf>=1.24.0,<2.0.0",
     "pdfplumber>=0.10.0,<1.0.0",

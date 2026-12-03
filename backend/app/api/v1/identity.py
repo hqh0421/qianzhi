@@ -133,6 +133,11 @@ def current_workspace_id() -> str:
     return _workspace_id.get()
 
 
+def set_workspace_context(workspace_id: str) -> None:
+    """后台/外部端点路径显式注入工作区上下文（与 set_actor_context 同用途）。"""
+    _workspace_id.set(workspace_id or "default")
+
+
 class WorkspaceContext:
     """Server-trusted actor and workspace scope for protected resource APIs."""
 
