@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     casdoor_admin_username: str = ""
     casdoor_admin_password: str = ""
     casdoor_directory_cache_ttl_seconds: int = 60
+    # 模型网关（06/FR-2）：ZhiShu（LiteLLM fork）Proxy Admin API——留空则集成未启用
+    model_gateway_origin: str = ""
+    model_gateway_master_key: str = ""
+    model_gateway_default_models: str = ""  # 逗号分隔的默认可用模型白名单
+    model_gateway_default_budget_usd: float = 0.0  # 每凭据默认预算（USD），0=不限
     # 自动建档落到的默认工作区 slug（不存在则给该用户建独立工作区，角色 owner）
     casdoor_default_workspace_slug: str = "default"
     casdoor_default_role: str = "member"
