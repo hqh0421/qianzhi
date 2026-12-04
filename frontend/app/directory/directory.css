@@ -39,6 +39,7 @@
 
 .dirTopBreadcrumb .current {
   color: #171717;
+  font-weight: 600;
 }
 
 .dirResourceHeader {
@@ -70,8 +71,10 @@
 
 .dirResourceTitle h1 {
   margin: 0;
-  font-size: 20px;
+  color: #171717;
+  font-size: 22px;
   font-weight: 700;
+  letter-spacing: 0;
 }
 
 .dirResourceTitle p {
@@ -87,16 +90,18 @@
 
 .dirHeaderActions {
   display: flex;
+  align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
-.dirButton {
+.dirButton,
+.dirIconButton {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   min-height: 36px;
-  padding: 0 14px;
   border: 1px solid #e5e7eb;
   border-radius: 8px;
   background: #fff;
@@ -105,16 +110,28 @@
   font-size: 14px;
   font-weight: 600;
   text-decoration: none;
+  white-space: nowrap;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.dirButton:hover:not(:disabled) {
-  background: #f9fafb;
-  border-color: #d1d5db;
+.dirButton {
+  padding: 0 14px;
 }
 
-.dirButton:disabled {
-  opacity: 0.5;
+.dirIconButton {
+  width: 36px;
+  padding: 0;
+}
+
+.dirButton:hover:not(:disabled),
+.dirIconButton:hover:not(:disabled) {
+  border-color: #a5b4fc;
+  background: #f9fafb;
+}
+
+.dirButton:disabled,
+.dirIconButton:disabled {
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
@@ -162,7 +179,8 @@
 .dirBindingCard h2,
 .dirTreeCard h2 {
   margin: 0;
-  font-size: 15px;
+  color: #172033;
+  font-size: 16px;
   font-weight: 700;
 }
 
@@ -176,56 +194,104 @@
 .dirBindingRow label {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: #6b7280;
+  gap: 6px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 650;
   flex: 1;
   min-width: 220px;
 }
 
-.dirBindingRow input {
-  padding: 7px 9px;
+.dirBindingRow input,
+.dirForm input {
+  width: 100%;
+  box-sizing: border-box;
+  height: 38px;
+  padding: 0 12px;
   border: 1px solid #e5e7eb;
   border-radius: 8px;
-  font-size: 14px;
   background: #fff;
   color: #171717;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  outline: 0;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.dirBindingRow input::placeholder,
+.dirForm input::placeholder {
+  color: #9ca3af;
+}
+
+.dirBindingRow input:focus,
+.dirForm input:focus {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
 }
 
 .dirHint {
   margin: 0;
   font-size: 12px;
-  color: #9ca3af;
+  line-height: 1.6;
+  color: #6b7280;
 }
 
 .dirGroupActions {
   display: flex;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .dirEmpty {
   margin: 0;
-  font-size: 13px;
   color: #6b7280;
+  font-size: 13px;
+}
+
+.dirEmptyBlock {
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  min-height: 180px;
+  text-align: center;
+}
+
+.dirEmptyBlock svg {
+  color: #d1d5db;
+}
+
+.dirEmptyBlock strong {
+  color: #171717;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .dirRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 8px 12px;
   align-items: center;
+  color: #4b5563;
   font-size: 13px;
-  padding: 6px 0;
-  border-bottom: 1px solid #f3f4f6;
+  min-height: 40px;
+  padding: 6px 8px;
+  border-bottom: 1px solid #f1f5f9;
+  border-radius: 8px;
+  transition: background 0.15s;
+}
+
+.dirRow:last-child {
+  border-bottom-color: transparent;
 }
 
 .dirRow:hover {
-  background: #f9fafb;
+  background: #fafbff;
 }
 
 .dirName {
-  font-weight: 600;
+  color: #171717;
+  font-weight: 650;
   min-width: 120px;
 }
 
@@ -234,8 +300,18 @@
   font-size: 12px;
 }
 
+.dirRowActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
 .dirBtn {
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
   border-radius: 6px;
   border: 1px solid #e5e7eb;
   background: #fff;
@@ -243,59 +319,96 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
 }
 
 .dirBtn:hover {
   background: #f9fafb;
-  border-color: #d1d5db;
+  border-color: #a5b4fc;
+}
+
+.dirBtn.danger {
+  color: #dc2626;
+}
+
+.dirBtn.danger:hover {
+  border-color: #fca5a5;
+  background: #fef2f2;
 }
 
 .dirMask {
   position: fixed;
   inset: 0;
-  background: rgba(17, 24, 39, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 60;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.38);
 }
 
 .dirForm {
   background: #fff;
   color: #171717;
-  border-radius: 12px;
-  padding: 20px;
-  width: min(480px, 92vw);
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.22);
+  padding: 22px;
+  width: min(100%, 500px);
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
-.dirForm h3 {
+.dirDialogHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 6px;
+}
+
+.dirDialogHeader h3 {
   margin: 0;
-  font-size: 14px;
+  color: #172033;
+  font-size: 18px;
   font-weight: 700;
 }
 
-.dirForm label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: #6b7280;
+.dirDialogHeader p {
+  margin: 6px 0 0;
+  color: #64748b;
+  font-size: 13px;
+  word-break: break-all;
 }
 
-.dirForm input {
-  padding: 7px 9px;
-  border: 1px solid #e5e7eb;
-  border-radius: 8px;
-  font-size: 14px;
-  background: #fff;
-  color: #171717;
+.dirForm label {
+  display: grid;
+  gap: 7px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 650;
 }
 
 .dirFormActions {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+  margin-top: 8px;
+}
+
+@media (max-width: 980px) {
+  .dirResourcePage {
+    padding: 22px 16px 36px;
+  }
+
+  .dirResourceHeader {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .dirRowActions {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
 }

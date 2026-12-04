@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useAuth } from '@/components/auth/auth-boundary'
-import { ChevronRight, Clock, RefreshCcw, Timer } from 'lucide-react'
+import { ArrowLeft, Plus, RefreshCcw, Timer, X } from 'lucide-react'
 import {
   cancelTriggerRun,
   createTrigger,
@@ -194,10 +194,8 @@ export default function TriggersPage() {
   return (
     <main className="triggersResourcePage">
       <div className="triggersTopBreadcrumb">
-        <Link href="/">
-          工作台
-        </Link>
-        <ChevronRight size={14} />
+        <Link href="/"><ArrowLeft size={14} /> 工作区</Link>
+        <span>/</span>
         <span className="current">常驻任务</span>
       </div>
 
@@ -270,18 +268,31 @@ export default function TriggersPage() {
               </label>
             )}
             {form.scheduleType === 'weekly' ? (
-              <label>
-                星期（0=周日）
-                <select
-                  multiple
-                  value={(form.weekdays as number[]).map(String)}
-                  onChange={(e) => setForm({ ...form, weekdays: Array.from(e.target.selectedOptions, (o) => Number(o.value)) })}
-                >
-                  {[0, 1, 2, 3, 4, 5, 6].map((d) => (
-                    <option key={d} value={d}>{['日', '一', '二', '三', '四', '五', '六'][d]}</option>
-                  ))}
-                </select>
-              </label>
+              <fieldset className="triggersWeekdays">
+                <legend>星期</legend>
+                <div className="triggersWeekdayChips">
+                  {[0, 1, 2, 3, 4, 5, 6].map((d) => {
+                    const checked = (form.weekdays as number[]).includes(d)
+                    return (
+                      <label key={d} className={checked ? 'checked' : ''}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setForm((current) => {
+                              const next = (current.weekdays as number[]).includes(d)
+                                ? (current.weekdays as number[]).filter((x) => x !== d)
+                                : [...(current.weekdays as number[]), d].sort((a, b) => a - b)
+                              return { ...current, weekdays: next }
+                            })
+                          }
+                        />
+                        {['日', '一', '二', '三', '四', '五', '六'][d]}
+                      </label>
+                    )
+                  })}
+                </div>
+              </fieldset>
             ) : null}
             <label>
               时区
@@ -315,20 +326,28 @@ export default function TriggersPage() {
           <label>最大工具调用<input type="number" value={Number(form.maxToolCalls ?? 10)} onChange={(e) => setForm({ ...form, maxToolCalls: Number(e.target.value) })} /></label>
           <label>月度运行预算<input type="number" value={Number(form.monthlyBudgetRuns ?? 50)} onChange={(e) => setForm({ ...form, monthlyBudgetRuns: Number(e.target.value) })} /></label>
         </fieldset>
-        <button
-          className="triggersButton triggersButtonPrimary"
-          disabled={creating || !String(form.name ?? '').trim() || !String(form.target_id ?? '').trim()}
-          onClick={handleCreate}
-          type="button"
-        >
-          {creating ? '创建中...' : '创建常驻任务'}
-        </button>
+        <div className="triggersFormActions">
+          <button
+            className="triggersButton triggersButtonPrimary"
+            disabled={creating || !String(form.name ?? '').trim() || !String(form.target_id ?? '').trim()}
+            onClick={handleCreate}
+            type="button"
+          >
+            <Plus size={15} /> {creating ? '创建中...' : '创建常驻任务'}
+          </button>
+        </div>
       </section>
 
       <section className="triggersListCard">
         <h2>任务列表</h2>
-        {loading ? <p className="triggersEmpty">加载中...</p> : null}
-        {!loading && items.length === 0 ? <p className="triggersEmpty">还没有常驻任务。</p> : null}
+        {loading ? <p className="triggersEmpty">正在加载常驻任务...</p> : null}
+        {!loading && items.length === 0 ? (
+          <div className="triggersEmpty">
+            <Timer size={30} />
+            <strong>还没有常驻任务</strong>
+            <span>在上方填写名称与目标 ID，创建第一条到点自动执行的任务。</span>
+          </div>
+        ) : null}
         {items.map((item) => (
           <div className="triggersCard" key={item.id}>
             <div className="triggersCardMain">
@@ -352,8 +371,14 @@ export default function TriggersPage() {
 
       {history ? (
         <div className="triggersHistoryMask" role="presentation" onClick={() => setHistory(null)}>
-          <section className="triggersHistory" role="dialog" onClick={(e) => e.stopPropagation()}>
-            <h2>运行历史 — {history.trigger.name}</h2>
+          <section className="triggersHistory" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="triggersDialogHeader">
+              <div>
+                <h2>运行历史 — {history.trigger.name}</h2>
+                <p>每次运行均受预算约束并留审计；失败或已取消的运行可回放重试。</p>
+              </div>
+              <button className="triggersIconButton" aria-label="关闭" onClick={() => setHistory(null)} type="button"><X size={16} /></button>
+            </div>
             {history.stats ? (
               <p className="triggersStatsLine">
                 本月运行 {history.stats.runs} 次
@@ -382,7 +407,6 @@ export default function TriggersPage() {
                 ) : null}
               </div>
             ))}
-            <button className="triggersButton" type="button" onClick={() => setHistory(null)}>关闭</button>
           </section>
         </div>
       ) : null}
