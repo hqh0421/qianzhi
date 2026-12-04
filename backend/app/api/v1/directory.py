@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from app.api.v1.identity import (
     WorkspaceContext,
     current_workspace_context,
+    current_workspace_id,
     require_csrf_token,
     require_workspace_capability,
 )
@@ -134,3 +135,119 @@ async def set_binding(
         except Exception:
             pass
     return {"bound": True, "casdoorOrgName": binding.casdoor_org_name}
+
+
+# ── 写路径代理（v2.11.0 薄管理页：千智转发 Casdoor Admin API，事实源不变） ──
+
+from pydantic import ConfigDict as _ConfigDict
+
+
+class GroupCreateBody(BaseModel):
+    model_config = _ConfigDict(populate_by_name=True)
+
+    name: str = Field(min_length=1, max_length=120)
+    displayName: str = Field(min_length=1, max_length=120, alias="displayName")
+    parentId: str = Field(default="", max_length=200, alias="parentId")
+
+
+class GroupUpdateBody(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    displayName: str = Field(min_length=1, max_length=120, alias="displayName")
+
+
+class GroupDeleteBody(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+class MemberGroupBody(BaseModel):
+    userName: str = Field(min_length=1, max_length=120, alias="userName")
+    group: str = Field(min_length=1, max_length=200)
+
+
+async def _require_binding() -> str:
+    from fastapi import HTTPException as _HTTPException
+
+    binding = await _get_binding(current_workspace_id())
+    if not binding or not binding.enabled:
+        raise _HTTPException(
+            status_code=409,
+            detail={"code": "workspace_not_bound", "message": "工作区未绑定组织目录"},
+        )
+    return binding.casdoor_org_name
+
+
+@router.post(
+    "/groups",
+    dependencies=[Depends(require_workspace_capability("automation.write")), Depends(require_csrf_token)],
+)
+async def create_group(body: GroupCreateBody, context: WorkspaceContext = Depends(current_workspace_context)):
+    org = await _require_binding()
+    from app.services.casdoor_directory_service import create_group as _create
+
+    try:
+        result = await _create(
+            org,
+            name=body.name,
+            display_name=body.displayName,
+            parent_id=body.parentId,
+            actor_id=context.user.id if context.user else None,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Casdoor 写入失败: {str(exc)[:300]}") from exc
+    return {"ok": True, "group": result if isinstance(result, dict) else None}
+
+
+@router.patch(
+    "/groups",
+    dependencies=[Depends(require_workspace_capability("automation.write")), Depends(require_csrf_token)],
+)
+async def update_group(body: GroupUpdateBody, context: WorkspaceContext = Depends(current_workspace_context)):
+    org = await _require_binding()
+    from app.services.casdoor_directory_service import update_group as _update
+
+    try:
+        result = await _update(
+            org, name=body.name, display_name=body.displayName,
+            actor_id=context.user.id if context.user else None,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Casdoor 写入失败: {str(exc)[:300]}") from exc
+    return {"ok": True, "group": result if isinstance(result, dict) else None}
+
+
+@router.delete(
+    "/groups",
+    dependencies=[Depends(require_workspace_capability("automation.write")), Depends(require_csrf_token)],
+)
+async def delete_group(
+    name: str = Query(..., min_length=1, max_length=120),
+    context: WorkspaceContext = Depends(current_workspace_context),
+):
+    org = await _require_binding()
+    from app.services.casdoor_directory_service import delete_group as _delete
+
+    try:
+        result = await _delete(org, name=name, actor_id=context.user.id if context.user else None)
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Casdoor 删除失败: {str(exc)[:300]}") from exc
+    return {"ok": True}
+
+
+@router.post(
+    "/groups/member",
+    dependencies=[Depends(require_workspace_capability("automation.write")), Depends(require_csrf_token)],
+)
+async def set_member_group(body: MemberGroupBody, context: WorkspaceContext = Depends(current_workspace_context)):
+    org = await _require_binding()
+    from app.services.casdoor_directory_service import set_user_group as _set
+
+    try:
+        result = await _set(
+            org,
+            user_name=body.userName,
+            group=body.group,
+            actor_id=context.user.id if context.user else None,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Casdoor 成员归属失败: {str(exc)[:300]}") from exc
+    return {"ok": True}

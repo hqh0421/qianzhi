@@ -1,0 +1,137 @@
+/* 组织目录薄管理页（模块 01 §9 · 01/FR-V2-3）——复用全局令牌的最小样式 */
+
+.dirPage {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.dirHeader h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+.dirHeader p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--secondary-text, #666);
+}
+
+.dirStale {
+  color: #b45309;
+  margin-left: 6px;
+}
+
+.dirBanner {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(59, 130, 246, 0.08);
+  font-size: 13px;
+  word-break: break-all;
+}
+
+.dirBannerError {
+  background: rgba(239, 68, 68, 0.08);
+  color: #b91c1c;
+}
+
+.dirBinding {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+  border: 1px solid rgba(127, 127, 127, 0.2);
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+
+.dirBinding label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  flex: 1;
+  min-width: 200px;
+}
+
+.dirBinding input {
+  padding: 6px 8px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 8px;
+  font-size: 13px;
+  background: transparent;
+}
+
+.dirTreeSection {
+  border: 1px solid rgba(127, 127, 127, 0.2);
+  border-radius: 12px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dirTreeSection h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+.dirRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: 13px;
+  padding: 4px 0;
+  border-bottom: 0.5px solid rgba(127, 127, 127, 0.15);
+}
+
+.dirName {
+  font-weight: 600;
+}
+
+.dirMeta {
+  color: var(--secondary-text, #888);
+  font-size: 12px;
+}
+
+.dirBtn {
+  padding: 3px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  background: transparent;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.dirForm {
+  border: 1px dashed rgba(127, 127, 127, 0.35);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dirForm h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.dirForm label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.dirForm input {
+  padding: 6px 8px;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 8px;
+  font-size: 13px;
+  background: transparent;
+}

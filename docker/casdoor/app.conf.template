@@ -1,0 +1,12 @@
+appname = casdoor
+httpport = 8000
+runmode = dev
+driverName = sqlite3
+dataSourceName = "file:./data/casdoor.db"
+dbName = 
+tableNamePrefix = 
+showLog = true
+redisEndpoint = 
+defaultStorageProvider = 
+isCloudIntranet = 
+initDataFile = ./init_data.json

@@ -421,11 +421,25 @@ services:
       - "8080"
     restart: unless-stopped
 
+  # Casdoor 组织目录源（01/FR-V2-3 · 交付标准件）：目录事实源，千智经 Admin API 只读消费。
+  # 镜像默认上游 tag（可用 CASDOOR_IMAGE 覆盖）；sqlite conf 卷挂载；仅内网，不经 nginx 暴露公网。
+  # 注意：conf 模板含 sqlite3 驱动——目标镜像若未编译 sqlite 支持则需改配外部 PG（部署时核对）。
+  casdoor:
+    image: ${CASDOOR_IMAGE:-casdoor/casdoor:latest}
+    container_name: qianzhi-casdoor
+    volumes:
+      - ./casdoor/app.conf.template:/conf/app.conf:ro
+      - casdoor_data:/data
+    environment:
+      - TZ=Asia/Shanghai
+    restart: unless-stopped
+
 volumes:
   pgdata:
   redisdata:
   minio_data:
   searxng_data:
+  casdoor_data:
 
 networks:
   skill_runner_internal:

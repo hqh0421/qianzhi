@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+import app.services.casdoor_directory_service as m
 from app.services.casdoor_directory_service import CasdoorDirectoryService
 
 
@@ -27,7 +28,7 @@ def _service(monkeypatch, *, calls: list | None = None, org_payload=None, groups
             ]
         return []
 
-    monkeypatch.setattr(svc, "_admin_call", fake_admin_call)
+    monkeypatch.setattr(m, "admin_call", fake_admin_call)
     return svc
 
 
