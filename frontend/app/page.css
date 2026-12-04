@@ -353,6 +353,8 @@
 
 .sidebarConversationsGroup.collapsed {
   max-height: none;
+  /* 收起态不参与弹性伸缩——回收空白（用户验收反馈 2026-12-04） */
+  flex: 0 0 auto;
 }
 
 .groupHeader .sidebarConversationToggle,
