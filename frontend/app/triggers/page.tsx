@@ -1,7 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useAuth } from '@/components/auth/auth-boundary'
+import { ChevronRight, Clock, RefreshCcw, Timer } from 'lucide-react'
 import {
   cancelTriggerRun,
   createTrigger,
@@ -28,6 +30,25 @@ const EVENT_TYPES = [
   { value: 'knowledge_document.created', label: '知识文档新增' },
   { value: 'workflow_run.completed', label: '工作流运行完成' },
 ]
+
+const SCHEDULE_LABELS: Record<string, string> = {
+  daily: '每日',
+  weekly: '每周',
+  interval: '固定间隔',
+}
+
+const STATUS_LABELS: Record<string, string> = {
+  active: '运行中',
+  paused: '已暂停',
+  circuit_open: '熔断暂停',
+  running: '执行中',
+  succeeded: '成功',
+  failed: '失败',
+  cancelled: '已取消',
+  filtered: '已过滤',
+  budget_exhausted: '预算耗尽',
+  waiting_approval: '等待审批',
+}
 
 type HistoryTarget = { trigger: AgentTrigger; runs: TriggerRun[]; stats?: TriggerStats }
 
@@ -169,50 +190,68 @@ export default function TriggersPage() {
   }
 
   const typeLabel: Record<TriggerType, string> = { cron: '定时', webhook: 'Webhook', event: '站内事件' }
-  const statusLabel: Record<string, string> = {
-    active: '运行中',
-    paused: '已暂停',
-    circuit_open: '熔断暂停',
-    running: '执行中',
-    succeeded: '成功',
-    failed: '失败',
-    cancelled: '已取消',
-    filtered: '已过滤',
-    budget_exhausted: '预算耗尽',
-    waiting_approval: '等待审批',
-  }
 
   return (
-    <div className="triggersPage">
-      <header className="triggersHeader">
-        <h1>常驻任务</h1>
-        <p>到点/有事件就干的受控自动化：每次运行有预算、可审计、可暂停接管。</p>
-      </header>
+    <main className="triggersResourcePage">
+      <div className="triggersTopBreadcrumb">
+        <Link href="/">
+          工作台
+        </Link>
+        <ChevronRight size={14} />
+        <span className="current">常驻任务</span>
+      </div>
+
+      <section className="triggersResourceHeader">
+        <div className="triggersResourceTitle">
+          <span className="triggersResourceIcon">
+            <Timer size={20} />
+          </span>
+          <div className="triggersResourceTitleText">
+            <h1>常驻任务</h1>
+            <p>到点/有事件自动执行——预算内运行、全程审计、可暂停接管</p>
+          </div>
+        </div>
+        <div className="triggersHeaderActions">
+          <button className="triggersButton" disabled={loading} onClick={() => void reload()} type="button">
+            <RefreshCcw size={14} /> 刷新
+          </button>
+        </div>
+      </section>
+
       {error ? <div className="triggersBanner triggersBannerError">{error}</div> : null}
       {notice ? <div className="triggersBanner">{notice}</div> : null}
 
-      <section className="triggersCreate">
+      <section className="triggersCreateCard">
         <h2>新建常驻任务</h2>
         <div className="triggersFormRow">
-          <label>名称<input value={String(form.name ?? '')} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="例如：每日经营日报" /></label>
-          <label>触发类型
+          <label>
+            名称
+            <input value={String(form.name ?? '')} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="例如：每日经营日报" />
+          </label>
+          <label>
+            触发类型
             <select value={String(form.triggerType)} onChange={(e) => setForm({ ...form, triggerType: e.target.value })}>
               <option value="cron">定时</option>
               <option value="webhook">Webhook</option>
               <option value="event">站内事件</option>
             </select>
           </label>
-          <label>执行目标
+          <label>
+            执行目标
             <select value={String(form.target_type)} onChange={(e) => setForm({ ...form, target_type: e.target.value })}>
               <option value="workflow">工作流</option>
               <option value="agent">智能体</option>
             </select>
           </label>
-          <label>目标 ID<input value={String(form.target_id ?? '')} onChange={(e) => setForm({ ...form, target_id: e.target.value })} placeholder="工作流 / 智能体 ID" /></label>
+          <label>
+            目标 ID
+            <input value={String(form.target_id ?? '')} onChange={(e) => setForm({ ...form, target_id: e.target.value })} placeholder="工作流 / 智能体 ID" />
+          </label>
         </div>
         {form.triggerType === 'cron' ? (
           <div className="triggersFormRow">
-            <label>调度
+            <label>
+              调度
               <select value={String(form.scheduleType)} onChange={(e) => setForm({ ...form, scheduleType: e.target.value })}>
                 <option value="daily">每日</option>
                 <option value="weekly">每周</option>
@@ -220,31 +259,53 @@ export default function TriggersPage() {
               </select>
             </label>
             {form.scheduleType === 'daily' || form.scheduleType === 'weekly' ? (
-              <label>执行时间<input value={String(form.timeOfDay ?? '')} onChange={(e) => setForm({ ...form, timeOfDay: e.target.value })} placeholder="09:00" /></label>
+              <label>
+                执行时间
+                <input value={String(form.timeOfDay ?? '')} onChange={(e) => setForm({ ...form, timeOfDay: e.target.value })} placeholder="09:00" />
+              </label>
             ) : (
-              <label>间隔（分钟）<input type="number" value={Number(form.intervalMinutes ?? 60)} onChange={(e) => setForm({ ...form, intervalMinutes: Number(e.target.value) })} /></label>
+              <label>
+                间隔（分钟）
+                <input type="number" value={Number(form.intervalMinutes ?? 60)} onChange={(e) => setForm({ ...form, intervalMinutes: Number(e.target.value) })} />
+              </label>
             )}
             {form.scheduleType === 'weekly' ? (
-              <label>星期（0=周日）
-                <select multiple value={(form.weekdays as number[]).map(String)} onChange={(e) => setForm({ ...form, weekdays: Array.from(e.target.selectedOptions, (o) => Number(o.value)) })}>
-                  {[0, 1, 2, 3, 4, 5, 6].map((d) => <option key={d} value={d}>{['日', '一', '二', '三', '四', '五', '六'][d]}</option>)}
+              <label>
+                星期（0=周日）
+                <select
+                  multiple
+                  value={(form.weekdays as number[]).map(String)}
+                  onChange={(e) => setForm({ ...form, weekdays: Array.from(e.target.selectedOptions, (o) => Number(o.value)) })}
+                >
+                  {[0, 1, 2, 3, 4, 5, 6].map((d) => (
+                    <option key={d} value={d}>{['日', '一', '二', '三', '四', '五', '六'][d]}</option>
+                  ))}
                 </select>
               </label>
             ) : null}
-            <label>时区<input value={String(form.timezone ?? 'Asia/Shanghai')} onChange={(e) => setForm({ ...form, timezone: e.target.value })} /></label>
+            <label>
+              时区
+              <input value={String(form.timezone ?? 'Asia/Shanghai')} onChange={(e) => setForm({ ...form, timezone: e.target.value })} />
+            </label>
           </div>
         ) : null}
         {form.triggerType === 'event' ? (
           <div className="triggersFormRow">
-            <label>站内事件
+            <label>
+              站内事件
               <select value={String(form.eventType)} onChange={(e) => setForm({ ...form, eventType: e.target.value })}>
-                {EVENT_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                {EVENT_TYPES.map((t) => (
+                  <option key={t.value} value={t.value}>{t.label}</option>
+                ))}
               </select>
             </label>
           </div>
         ) : null}
         <div className="triggersFormRow">
-          <label className="triggersWide">任务指令（智能体目标生效）<textarea value={String(form.prompt ?? '')} onChange={(e) => setForm({ ...form, prompt: e.target.value })} placeholder="例如：汇总昨日工单并生成日报" /></label>
+          <label className="triggersWide">
+            任务指令（智能体目标生效）
+            <textarea value={String(form.prompt ?? '')} onChange={(e) => setForm({ ...form, prompt: e.target.value })} placeholder="例如：汇总昨日工单并生成日报" />
+          </label>
         </div>
         <fieldset className="triggersBudget">
           <legend>预算（必填：任一触顶确定性终止）</legend>
@@ -254,24 +315,29 @@ export default function TriggersPage() {
           <label>最大工具调用<input type="number" value={Number(form.maxToolCalls ?? 10)} onChange={(e) => setForm({ ...form, maxToolCalls: Number(e.target.value) })} /></label>
           <label>月度运行预算<input type="number" value={Number(form.monthlyBudgetRuns ?? 50)} onChange={(e) => setForm({ ...form, monthlyBudgetRuns: Number(e.target.value) })} /></label>
         </fieldset>
-        <button className="triggersChip triggersChipPrimary" disabled={creating || !String(form.name ?? '').trim() || !String(form.target_id ?? '').trim()} onClick={handleCreate} type="button">
+        <button
+          className="triggersButton triggersButtonPrimary"
+          disabled={creating || !String(form.name ?? '').trim() || !String(form.target_id ?? '').trim()}
+          onClick={handleCreate}
+          type="button"
+        >
           {creating ? '创建中...' : '创建常驻任务'}
         </button>
       </section>
 
-      <section className="triggersList">
+      <section className="triggersListCard">
         <h2>任务列表</h2>
-        {loading ? <p>加载中...</p> : null}
-        {!loading && items.length === 0 ? <p>还没有常驻任务。</p> : null}
+        {loading ? <p className="triggersEmpty">加载中...</p> : null}
+        {!loading && items.length === 0 ? <p className="triggersEmpty">还没有常驻任务。</p> : null}
         {items.map((item) => (
           <div className="triggersCard" key={item.id}>
             <div className="triggersCardMain">
               <strong>{item.name}</strong>
-              <span className={`triggersState triggersState_${item.status}`}>{statusLabel[item.status] ?? item.status}</span>
+              <span className={`triggersState triggersState_${item.status}`}>{STATUS_LABELS[item.status] ?? item.status}</span>
               <span>{typeLabel[item.triggerType]}</span>
               <span>目标：{item.targetType === 'workflow' ? '工作流' : '智能体'}</span>
               {item.triggerType === 'cron' && item.nextRunAt ? <span>下次触发：{new Date(item.nextRunAt).toLocaleString()}</span> : null}
-              {item.lastRunAt ? <span>最近结果：{statusLabel[item.lastStatus ?? ''] ?? item.lastStatus}</span> : null}
+              {item.lastRunAt ? <span>最近结果：{STATUS_LABELS[item.lastStatus ?? ''] ?? item.lastStatus}</span> : null}
               {item.filteredCount ? <span>已过滤 {item.filteredCount} 条事件</span> : null}
             </div>
             {item.lastError ? <div className="triggersCardError">{item.lastError}</div> : null}
@@ -291,13 +357,17 @@ export default function TriggersPage() {
             {history.stats ? (
               <p className="triggersStatsLine">
                 本月运行 {history.stats.runs} 次
-                {history.stats.budget.monthlyBudgetRuns ? `（预算已用 ${history.stats.budget.used}/${history.stats.budget.monthlyBudgetRuns}${history.stats.budget.alerts.at100 ? '，已超限' : history.stats.budget.alerts.at80 ? '，已达 80% 预警' : ''}）` : ''}
+                {history.stats.budget.monthlyBudgetRuns
+                  ? `（预算已用 ${history.stats.budget.used}/${history.stats.budget.monthlyBudgetRuns}${
+                      history.stats.budget.alerts.at100 ? '，已超限' : history.stats.budget.alerts.at80 ? '，已达 80% 预警' : ''
+                    }）`
+                  : ''}
               </p>
             ) : null}
             {history.runs.length === 0 ? <p>暂无运行记录。</p> : null}
             {history.runs.map((run) => (
               <div className="triggersRunRow" key={run.id}>
-                <span className={`triggersState triggersState_${run.status}`}>{statusLabel[run.status] ?? run.status}</span>
+                <span className={`triggersState triggersState_${run.status}`}>{STATUS_LABELS[run.status] ?? run.status}</span>
                 <span>{run.eventSummary || run.eventType || run.triggerType}</span>
                 {run.cost?.duration_ms ? <span>{Math.round(Number(run.cost.duration_ms) / 100) / 10}s</span> : null}
                 <span>{run.startedAt ? new Date(run.startedAt).toLocaleString() : ''}</span>
@@ -308,14 +378,14 @@ export default function TriggersPage() {
                   <button type="button" onClick={() => void handleReplay(history.trigger, run)}>回放</button>
                 )}
                 {run.conversationId ? (
-                  <a href={`/chat?conversationId=${encodeURIComponent(run.conversationId)}`}>接管会话</a>
+                  <Link href={`/chat?conversationId=${encodeURIComponent(run.conversationId)}`}>接管会话</Link>
                 ) : null}
               </div>
             ))}
-            <button className="triggersChip" type="button" onClick={() => setHistory(null)}>关闭</button>
+            <button className="triggersButton" type="button" onClick={() => setHistory(null)}>关闭</button>
           </section>
         </div>
       ) : null}
-    </div>
+    </main>
   )
 }
