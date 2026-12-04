@@ -31,7 +31,9 @@ def check(name: str, ok: bool, detail: str = "") -> None:
 
 
 def main(base: str, email: str, password: str) -> int:
-    client = httpx.Client(base_url=base, timeout=60.0)
+    # trust_env=False：本地确定性冒烟不得被环境代理变量（ALL_PROXY 等）劫持——
+    # 实测该机环境存在对 http://127.0.0.1 也生效的代理 transport，导致全量 502
+    client = httpx.Client(base_url=base, timeout=60.0, trust_env=False)
     # 登录拿会话 Cookie + CSRF
     login = client.post("/api/v1/auth/login", json={"email": email, "password": password})
     check("login", login.status_code == 200, login.text[:200])
@@ -42,13 +44,17 @@ def main(base: str, email: str, password: str) -> int:
         return client.request(method, path, headers={**headers, **(kw.pop("headers", {}) or {})}, **kw)
 
     ws_resp = client.get("/api/v1/auth/me")
-    workspace_id = (ws_resp.json().get("workspace") or {}).get("id", "") if ws_resp.status_code == 200 else ""
-    check("workspace_context", bool(workspace_id), ws_resp.text[:200])
+    me = ws_resp.json() if ws_resp.status_code == 200 else {}
+    check(
+        "workspace_context",
+        ws_resp.status_code == 200 and bool(me.get("id")) and me.get("is_active") is True,
+        ws_resp.text[:200],
+    )
 
     marker = uuid.uuid4().hex[:6]
 
     # 1) Casdoor 目录写路径代理：未配置 Casdoor Admin 时预期 409/502 显式失败（不静默假成功）
-    bind = hx.put("/api/v1/directory/binding", json={"casdoorOrgName": f"smoke-{marker}"})
+    bind = hx("PUT", "/api/v1/directory/binding", json={"casdoorOrgName": f"smoke-{marker}"})
     check(
         "directory_bind_explicit",
         bind.status_code in (200, 409, 502),
@@ -67,17 +73,18 @@ def main(base: str, email: str, password: str) -> int:
         "scheduleType": "daily",
         "timeOfDay": "09:00",
     }
-    created = hx.post("/api/v1/agent-triggers", json=trig_body)
+    created = hx("POST", "/api/v1/agent-triggers", json=trig_body)
     # 目标工作流不存在 → 400 目标不存在（契约：目标校验）；预算缺失 → 400（§7.2 fail-closed）
     no_budget = dict(trig_body)
     no_budget.pop("budget")
-    nb = hx.post("/api/v1/agent-triggers", json=no_budget)
+    nb = hx("POST", "/api/v1/agent-triggers", json=no_budget)
+    # 契约：缺预算必被拒（FastAPI 体层 422 或服务层 400 均为 fail-closed），不允许静默保存
     check(
         "trigger_budget_fail_closed",
-        nb.status_code == 400 and "预算" in nb.text,
+        nb.status_code in (400, 422) and ("budget" in nb.text or "预算" in nb.text),
         f"status={nb.status_code} {nb.text[:160]}",
     )
-    created2 = hx.post("/api/v1/agent-triggers", json=trig_body)
+    created2 = hx("POST", "/api/v1/agent-triggers", json=trig_body)
     check(
         "trigger_create_target_check",
         created.status_code in (200, 400) and created2.status_code in (200, 400),
@@ -85,16 +92,17 @@ def main(base: str, email: str, password: str) -> int:
     )
 
     # 3) 接入凭据：签发→撤销
-    tok = hx.post("/api/v1/agent-access-tokens", json={"name": f"smoke-{marker}"}, headers=headers)
+    tok = hx("POST", "/api/v1/agent-access-tokens", json={"name": f"smoke-{marker}"}, headers=headers)
     token_ok = tok.status_code == 200 and "token" in tok.text
     check("access_token_issue_once", token_ok, tok.text[:200])
     if token_ok:
         token_id = tok.json().get("id", "")
-        rvk = hx.post(f"/api/v1/agent-access-tokens/{token_id}/revoke", headers=headers)
+        rvk = hx("POST", f"/api/v1/agent-access-tokens/{token_id}/revoke", headers=headers)
         check("access_token_revoke", rvk.status_code == 200 and rvk.json().get("status") == "revoked", rvk.text[:200])
 
     # 4) 模型网关未配置 → 409 显式拒绝
-    gw = hx.post(
+    gw = hx(
+        "POST",
         "/api/v1/model-gateway/keys",
         json={"name": f"smoke-{marker}", "budget": {"maxSteps": 5}},
         headers=headers,

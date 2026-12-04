@@ -7,7 +7,7 @@
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.v1.identity import (
     WorkspaceContext,
@@ -27,7 +27,9 @@ _directory_service = CasdoorDirectoryService()
 
 
 class BindingBody(BaseModel):
-    casdoor_org_name: str = Field(min_length=1, max_length=120)
+    model_config = ConfigDict(populate_by_name=True)
+
+    casdoor_org_name: str = Field(min_length=1, max_length=120, alias="casdoorOrgName")
 
 
 async def _get_binding(workspace_id: str) -> WorkspaceDirectoryBinding | None:
