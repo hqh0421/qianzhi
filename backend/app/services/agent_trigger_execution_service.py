@@ -1,8 +1,22 @@
-"""常驻任务触发执行（模块 17）：三类触发源共用的统一执行入口。
+"""常驻任务触发执行（模块 17）+ 持久队列执行底座（03，v3.0）。
 
 顺序遵循 PRD §6：守卫（启用/状态/频率，FR-6）→ 运行记录（FR-9）→
 执行（workflow 走 run_workflow、agent 走 execute_agent_chat——触发只是新入口，
 执行复用统一 Core 的权限/审批/Trace）→ 结果与熔断回写（FR-7）。
+
+**v3.0 03 三件套（"被钉住的计划"执行底座）**：
+* **持久队列**：run 表即队列——投递建 ``queued`` 行（持久化），执行器
+  ``claim_queued_runs_once`` 以 CAS 认领（queued→running+执行租约）。
+  API/worker 重启后 queued 仍在库、任何实例继续认领——**重启不丢在途任务**；
+  cron 的「推进 next_run_at」与「投递 run」合并同事务——claim 与投递之间
+  无丢失窗口。执行租约（TTL+心跳）解决认领后的实例失联：租约过期由收割器
+  如实标 ``interrupted``（agent 目标可经会话接管续跑，不静默卡死）。
+* **跨实例 lifecycle**：取消/暂停写 DB 终态标记，执行侧 watcher 轮询读到
+  即协作中止（CancelledError 传播穿 workflow/agent 会话）——任实例取消，
+  其余实例的执行同步停机。
+* **durable approval**：审批等待不占进程——agent 会话挂起表持久化（既有），
+  触发 run 以 ``waiting_approval`` 终态落库并携带 conversationId（FR-11
+  接管=打开该会话继续对话），批准后经同一会话继续。
 
 预算语义（FR-4）：cron 到期与事件入站在本入口汇聚；agent 路径将预算中的
 max_steps 注入 AgentChatRequest（平台硬上限 20 步）；token/时长/工具调用
@@ -17,7 +31,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
@@ -39,6 +53,23 @@ AGENT_MAX_STEPS_CEILING = 20  # AgentChatRequest 合法上限
 WORKSPACE_RUNNING_LIMIT = 20
 RUNNING_FRESHNESS_SECONDS = 3600
 
+# 03 持久队列执行底座参数：执行租约 TTL 与心跳、取消轮询、认领批量、并发上限。
+EXECUTION_LEASE_TTL_SECONDS = 90
+EXECUTION_LEASE_HEARTBEAT_SECONDS = 30
+CANCEL_WATCH_SECONDS = 3
+EXECUTOR_CLAIM_BATCH = 5
+EXECUTOR_CONCURRENCY = 8
+
+#: 本实例标识（进程级）：执行租约 owner，收割器据此判定失联。
+_INSTANCE_ID = uuid.uuid4().hex[:16]
+
+#: 执行器唤醒事件（fire 投递后立即 tick，降低本机执行延迟；多实例各持己份）。
+_executor_wake = asyncio.Event()
+
+
+def executor_instance_id() -> str:
+    return _INSTANCE_ID
+
 
 def _filter_mismatch(event_filter: dict, payload: dict) -> str | None:
     """FR-3 过滤语义：顶层键等值匹配，期望值为列表时按成员匹配（任一命中即通过）。
@@ -55,6 +86,109 @@ def _filter_mismatch(event_filter: dict, payload: dict) -> str | None:
     return None
 
 
+async def _preflight(
+    session,
+    trigger: AgentTrigger,
+    *,
+    now: datetime,
+    event_payload: dict | None,
+    dedup_key: str | None,
+) -> str | None:
+    """投递前置守卫（FR-6 并发/频率 + FR-3 过滤 + FR-5 幂等）。None=通过，否则 skip 原因。"""
+    if (
+        trigger.min_interval_seconds
+        and trigger.last_run_at
+        and now - trigger.last_run_at < timedelta(seconds=trigger.min_interval_seconds)
+    ):
+        # FR-6：单 Trigger 最小间隔
+        return "rate_limited"
+    # FR-3：先过滤后唤醒——不满足条件直接丢弃计数，不产生任何模型调用（验收场景 6）
+    if trigger.event_filter:
+        mismatch = _filter_mismatch(trigger.event_filter, event_payload or {})
+        if mismatch:
+            trigger.filtered_count = (trigger.filtered_count or 0) + 1
+            logger.info(
+                "Trigger event filtered: trigger=%s field=%s filtered_count=%d",
+                trigger.id,
+                mismatch,
+                trigger.filtered_count,
+            )
+            return f"filter_mismatch:{mismatch}"
+    # FR-6：并发上限——单 Trigger max_concurrency + 工作区常驻运行配额
+    now_fresh = now - timedelta(seconds=RUNNING_FRESHNESS_SECONDS)
+    trigger_running = (
+        await session.execute(
+            select(func.count())
+            .select_from(AgentTriggerRun)
+            .where(
+                AgentTriggerRun.trigger_id == trigger.id,
+                AgentTriggerRun.status == "running",
+                AgentTriggerRun.started_at >= now_fresh,
+            )
+        )
+    ).scalar_one()
+    if trigger_running >= max(1, trigger.max_concurrency):
+        return "concurrency_limited"
+    workspace_running = (
+        await session.execute(
+            select(func.count())
+            .select_from(AgentTriggerRun)
+            .where(
+                AgentTriggerRun.workspace_id == trigger.workspace_id,
+                AgentTriggerRun.status == "running",
+                AgentTriggerRun.started_at >= now_fresh,
+            )
+        )
+    ).scalar_one()
+    if workspace_running >= WORKSPACE_RUNNING_LIMIT:
+        return "workspace_quota_limited"
+    if dedup_key and trigger.idempotency_window_seconds > 0:
+        # FR-5：同键同窗口只执行一次——重复投递返回既有运行结果（验收场景 2）
+        window_start = now - timedelta(seconds=trigger.idempotency_window_seconds)
+        existing = (
+            await session.execute(
+                select(AgentTriggerRun)
+                .where(
+                    AgentTriggerRun.trigger_id == trigger.id,
+                    AgentTriggerRun.dedup_key == dedup_key,
+                    AgentTriggerRun.created_at >= window_start,
+                )
+                .order_by(AgentTriggerRun.created_at.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if existing is not None:
+            return f"idempotent_replay:{existing.id}:{existing.status}"
+    return None
+
+
+async def _enqueue_run(
+    session,
+    trigger: AgentTrigger,
+    *,
+    event_type: str | None,
+    event_summary: str,
+    event_payload: dict | None,
+    dedup_key: str | None,
+    now: datetime,
+) -> AgentTriggerRun:
+    """投递：建 queued 行（持久队列项）。认领时才置 running——重启后仍在库。"""
+    run = AgentTriggerRun(
+        id=str(uuid.uuid4()),
+        trigger_id=trigger.id,
+        workspace_id=trigger.workspace_id,
+        trigger_type=trigger.trigger_type,
+        event_type=event_type,
+        event_summary=(event_summary or "")[:2000],
+        input_snapshot=event_payload or trigger.input_mapping or {},
+        dedup_key=dedup_key,
+        status="queued",
+        created_by=trigger.created_by,
+    )
+    session.add(run)
+    return run
+
+
 async def fire_trigger(
     trigger_id: str,
     *,
@@ -65,113 +199,47 @@ async def fire_trigger(
     dedup_key: str | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """统一触发执行入口（PRD §6 主链）。返回 {status, runId, reason}。"""
+    """统一触发执行入口（PRD §6 主链）——v3.0 起投递进持久队列。
+
+    前置守卫同步判定（skipped/duplicate/filtered 原样快速返回）；通过则投递
+    queued run 并唤醒本机执行器。返回 {status, runId, reason}——queued 语义
+    供调用方轮询 run 终态（list_runs / serialize_run）。
+    """
     now = now or datetime.now(UTC)
     async with session_factory.create_session() as session:
         trigger = await session.get(AgentTrigger, trigger_id)
         if trigger is None or not trigger.enabled or trigger.status != TRIGGER_STATUS_ACTIVE:
             return {"status": "skipped", "reason": "trigger_inactive"}
-        if (
-            trigger.min_interval_seconds
-            and trigger.last_run_at
-            and now - trigger.last_run_at < timedelta(seconds=trigger.min_interval_seconds)
-        ):
-            # FR-6：单 Trigger 最小间隔
-            return {"status": "skipped", "reason": "rate_limited"}
-        # FR-3：先过滤后唤醒——不满足条件直接丢弃计数，不产生任何模型调用（验收场景 6）
-        if trigger.event_filter:
-            mismatch = _filter_mismatch(trigger.event_filter, event_payload or {})
-            if mismatch:
-                trigger.filtered_count = (trigger.filtered_count or 0) + 1
+        skip_reason = await _preflight(
+            session, trigger, now=now, event_payload=event_payload, dedup_key=dedup_key
+        )
+        if skip_reason is not None:
+            if skip_reason.startswith("filter_mismatch:"):
                 await session.commit()
-                logger.info(
-                    "Trigger event filtered: trigger=%s field=%s filtered_count=%d",
-                    trigger_id,
-                    mismatch,
-                    trigger.filtered_count,
-                )
-                return {"status": "filtered", "reason": f"filter_mismatch:{mismatch}"}
-        # FR-6：并发上限——单 Trigger max_concurrency + 工作区常驻运行配额
-        now_fresh = now - timedelta(seconds=RUNNING_FRESHNESS_SECONDS)
-        trigger_running = (
-            await session.execute(
-                select(func.count())
-                .select_from(AgentTriggerRun)
-                .where(
-                    AgentTriggerRun.trigger_id == trigger.id,
-                    AgentTriggerRun.status == "running",
-                    AgentTriggerRun.started_at >= now_fresh,
-                )
-            )
-        ).scalar_one()
-        if trigger_running >= max(1, trigger.max_concurrency):
-            return {"status": "skipped", "reason": "concurrency_limited"}
-        workspace_running = (
-            await session.execute(
-                select(func.count())
-                .select_from(AgentTriggerRun)
-                .where(
-                    AgentTriggerRun.workspace_id == trigger.workspace_id,
-                    AgentTriggerRun.status == "running",
-                    AgentTriggerRun.started_at >= now_fresh,
-                )
-            )
-        ).scalar_one()
-        if workspace_running >= WORKSPACE_RUNNING_LIMIT:
-            return {"status": "skipped", "reason": "workspace_quota_limited"}
-        if dedup_key and trigger.idempotency_window_seconds > 0:
-            # FR-5：同键同窗口只执行一次——重复投递返回既有运行结果（验收场景 2）
-            window_start = now - timedelta(seconds=trigger.idempotency_window_seconds)
-            existing = (
-                await session.execute(
-                    select(AgentTriggerRun)
-                    .where(
-                        AgentTriggerRun.trigger_id == trigger.id,
-                        AgentTriggerRun.dedup_key == dedup_key,
-                        AgentTriggerRun.created_at >= window_start,
-                    )
-                    .order_by(AgentTriggerRun.created_at.desc())
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
-            if existing is not None:
+                return {"status": "filtered", "reason": skip_reason}
+            if skip_reason.startswith("idempotent_replay:"):
+                _, run_id, run_status = skip_reason.split(":", 2)
                 return {
                     "status": "duplicate",
-                    "runId": existing.id,
+                    "runId": run_id,
                     "reason": "idempotent_replay",
-                    "result": existing.status,
+                    "result": run_status,
                 }
-        run = AgentTriggerRun(
-            id=str(uuid.uuid4()),
-            trigger_id=trigger.id,
-            workspace_id=trigger.workspace_id,
-            trigger_type=trigger.trigger_type,
+            await session.commit()
+            return {"status": "skipped", "reason": skip_reason}
+        run = await _enqueue_run(
+            session,
+            trigger,
             event_type=event_type,
-            event_summary=(event_summary or "")[:2000],
-            input_snapshot=event_payload or trigger.input_mapping or {},
+            event_summary=event_summary,
+            event_payload=event_payload,
             dedup_key=dedup_key,
-            status="running",
-            started_at=now,
-            created_by=trigger.created_by,
+            now=now,
         )
-        session.add(run)
         await session.commit()
         run_id = run.id
-        workspace_id = trigger.workspace_id
-
-    try:
-        execution = await _execute_target(trigger, event_payload)
-    except Exception as exc:
-        # FR-7：异常也是失败——必须进入熔断计数，不允许静默吞掉
-        logger.exception("Trigger execution raised: trigger=%s", trigger_id)
-        execution = {"status": "failed", "ref_type": None, "ref_id": None, "error": str(exc)[:2000]}
-    return await _finalize_run(
-        trigger_id,
-        run_id=run_id,
-        workspace_id=workspace_id,
-        execution=execution,
-        now=now,
-    )
+    _executor_wake.set()
+    return {"status": "queued", "runId": run_id, "reason": "queued_for_execution"}
 
 
 async def _execute_target(trigger: AgentTrigger, event_payload: dict | None) -> dict[str, Any]:
@@ -279,7 +347,11 @@ async def _finalize_run(
     execution: dict[str, Any],
     now: datetime,
 ) -> dict[str, Any]:
-    """运行结果回写 + FR-7 熔断计数 + FR-10 预算阈值 + trigger 最近状态。"""
+    """运行结果回写 + FR-7 熔断计数 + FR-10 预算阈值 + trigger 最近状态。
+
+    终态 CAS 守卫（03 跨实例 lifecycle）：只允许 running → 终态——取消
+    watcher 可能已先落 cancelled 终态，执行完成回写不得覆盖用户取消。
+    """
     status = execution.get("status") or "failed"
     ok = status in ("succeeded", "completed", "success")
     budget_exhausted = status == "budget_exhausted"
@@ -290,6 +362,14 @@ async def _finalize_run(
         run = await session.get(AgentTriggerRun, run_id)
         if trigger is None or run is None:
             return {"status": "failed", "runId": run_id, "reason": "record_missing"}
+        if run.status != "running":
+            # 已被取消/收割（interrupted）——保留既有终态，不再覆盖
+            logger.info(
+                "Trigger run already terminal (%s), finalize skipped: run=%s",
+                run.status,
+                run_id,
+            )
+            return {"status": run.status, "runId": run_id, "reason": "already_terminal"}
 
         if ok:
             run.status = "succeeded"
@@ -327,7 +407,7 @@ async def _finalize_run(
             }
         # FR-10：月度预算阈值审计（80% 预警 / 100% 超限，精确越线各记一次）
         monthly = int((trigger.budget or {}).get("monthly_budget_runs") or 0)
-        if monthly and run.status in ("succeeded", "failed", "budget_exhausted", "cancelled"):
+        if monthly and run.status in ("succeeded", "failed", "budget_exhausted", "cancelled", "interrupted"):
             month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
             month_runs = (
                 await session.execute(
@@ -337,7 +417,7 @@ async def _finalize_run(
                         AgentTriggerRun.trigger_id == trigger.id,
                         AgentTriggerRun.created_at >= month_start,
                         AgentTriggerRun.status.in_(
-                            ("succeeded", "failed", "budget_exhausted", "cancelled")
+                            ("succeeded", "failed", "budget_exhausted", "cancelled", "interrupted")
                         ),
                     )
                 )
@@ -411,9 +491,249 @@ async def _audit_circuit_opened(session, *, trigger: AgentTrigger, actor_id: str
         logger.exception("Failed to append trigger circuit audit: trigger=%s", trigger.id)
 
 
+# ---------------------------------------------------------------------------
+# 03 持久队列执行底座：认领 / 心跳 / 取消 watcher / 孤儿收割 / 执行循环
+# ---------------------------------------------------------------------------
+
+
+async def claim_queued_runs_once(limit: int = EXECUTOR_CLAIM_BATCH) -> list[AgentTriggerRun]:
+    """认领 queued run（queued→running+执行租约，原子 CAS）。
+
+    ``FOR UPDATE SKIP LOCKED``：多实例并发认领互斥——同一 run 只被一个实例
+    成功置为 running（其余实例看不到该行）。认领失败（他人先认领）静默跳过。
+    """
+    now = datetime.now(UTC)
+    lease_expiry = now + timedelta(seconds=EXECUTION_LEASE_TTL_SECONDS)
+    claimed: list[AgentTriggerRun] = []
+    async with session_factory.create_session() as session:
+        candidate_ids = (
+            select(AgentTriggerRun.id)
+            .where(AgentTriggerRun.status == "queued")
+            .order_by(AgentTriggerRun.created_at.asc())
+            .limit(max(1, limit))
+            .with_for_update(skip_locked=True)
+        )
+        rows = (
+            (await session.execute(select(AgentTriggerRun).where(AgentTriggerRun.id.in_(candidate_ids))))
+            .scalars()
+            .all()
+        )
+        for run in rows:
+            # CAS：仍为 queued 才认领（双保险——SKIP LOCKED 已隔离，防御竞态窗口）
+            refreshed = (
+                await session.execute(
+                    select(AgentTriggerRun).where(
+                        AgentTriggerRun.id == run.id, AgentTriggerRun.status == "queued"
+                    )
+                )
+            ).scalar_one_or_none()
+            if refreshed is None:
+                continue
+            refreshed.status = "running"
+            refreshed.started_at = now
+            refreshed.execution_lease_owner = _INSTANCE_ID
+            refreshed.execution_lease_expires_at = lease_expiry
+            claimed.append(refreshed)
+        await session.commit()
+    if claimed:
+        logger.info("Executor claimed queued runs: count=%d instance=%s", len(claimed), _INSTANCE_ID)
+    return claimed
+
+
+async def _heartbeat_lease(run_id: str, stop: asyncio.Event) -> None:
+    """执行租约心跳：每 30s 续期（TTL 90s）。任务结束即停。"""
+    while not stop.is_set():
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=EXECUTION_LEASE_HEARTBEAT_SECONDS)
+            break
+        except TimeoutError:
+            pass
+        try:
+            async with session_factory.create_session() as session:
+                await session.execute(
+                    update(AgentTriggerRun)
+                    .where(
+                        AgentTriggerRun.id == run_id,
+                        AgentTriggerRun.execution_lease_owner == _INSTANCE_ID,
+                    )
+                    .values(
+                        execution_lease_expires_at=(
+                            datetime.now(UTC) + timedelta(seconds=EXECUTION_LEASE_TTL_SECONDS)
+                        )
+                    )
+                )
+                await session.commit()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Lease heartbeat failed: run=%s", run_id)
+
+
+async def _watch_cancel(run_id: str, task: asyncio.Task, stop: asyncio.Event) -> None:
+    """取消 watcher：轮询 DB 终态标记（03 跨实例 lifecycle）——任实例取消，
+    本实例的执行协作中止（CancelledError 传播穿 workflow/agent 会话）。"""
+    try:
+        while not stop.is_set() and not task.done():
+            await asyncio.sleep(CANCEL_WATCH_SECONDS)
+            async with session_factory.create_session() as session:
+                status = await session.scalar(
+                    select(AgentTriggerRun.status).where(AgentTriggerRun.id == run_id)
+                )
+            if status == "cancelled":
+                logger.info("Cancel observed, aborting execution: run=%s", run_id)
+                task.cancel("user_cancelled")
+                return
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Cancel watcher failed: run=%s", run_id)
+
+
+async def execute_claimed_run(run: AgentTriggerRun) -> None:
+    """执行单个已认领 run：取消 watcher + 租约心跳包裹目标执行，finalize 收口。"""
+    trigger_id = run.trigger_id
+    run_id = run.id
+    workspace_id = run.workspace_id
+    started_at = run.started_at or datetime.now(UTC)
+    event_payload = dict(run.input_snapshot or {})
+    async with session_factory.create_session() as session:
+        trigger = await session.get(AgentTrigger, trigger_id)
+    if trigger is None:
+        await _finalize_run(
+            trigger_id,
+            run_id=run_id,
+            workspace_id=workspace_id,
+            execution={"status": "failed", "ref_type": None, "ref_id": None, "error": "trigger_missing"},
+            now=started_at,
+        )
+        return
+
+    execution_task = asyncio.create_task(_execute_target(trigger, event_payload))
+    stop = asyncio.Event()
+    watcher = asyncio.create_task(_watch_cancel(run_id, execution_task, stop))
+    heartbeat = asyncio.create_task(_heartbeat_lease(run_id, stop))
+    try:
+        execution = await execution_task
+    except asyncio.CancelledError:
+        # 用户取消（watcher 触发）或实例关停：终态已由 cancel_run 落 cancelled，
+        # 这里不覆盖（finalize CAS 守卫兜底）。等待中的目标执行已被取消。
+        logger.info("Trigger run execution cancelled: run=%s", run_id)
+        execution = {"status": "cancelled", "ref_type": None, "ref_id": None, "error": "user_cancelled"}
+    except Exception as exc:
+        # FR-7：异常也是失败——必须进入熔断计数，不允许静默吞掉
+        logger.exception("Trigger execution raised: trigger=%s", trigger_id)
+        execution = {"status": "failed", "ref_type": None, "ref_id": None, "error": str(exc)[:2000]}
+    finally:
+        stop.set()
+        watcher.cancel()
+        heartbeat.cancel()
+        for side_task in (watcher, heartbeat):
+            try:
+                await side_task
+            except (asyncio.CancelledError, Exception):
+                pass
+    if execution.get("status") != "cancelled":
+        await _finalize_run(
+            trigger_id,
+            run_id=run_id,
+            workspace_id=workspace_id,
+            execution=execution,
+            now=started_at,
+        )
+
+
+async def reap_lost_runs_once() -> int:
+    """孤儿收割：running 且执行租约过期的 run → interrupted（如实标注可接管）。
+
+    实例失联（进程死/断电）后 asyncio 任务不复存在——诚实语义是「执行中断，
+    agent 目标可经会话接管续跑（FR-11 conversationId）」，不是静默卡死。
+    """
+    now = datetime.now(UTC)
+    async with session_factory.create_session() as session:
+        rows = (
+            (
+                await session.execute(
+                    select(AgentTriggerRun).where(
+                        AgentTriggerRun.status == "running",
+                        AgentTriggerRun.execution_lease_expires_at.is_not(None),
+                        AgentTriggerRun.execution_lease_expires_at < now,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        reaped = 0
+        for run in rows:
+            run.status = "interrupted"
+            run.terminal_reason = (
+                "execution_lease_lost: 执行实例（owner="
+                f"{run.execution_lease_owner or 'unknown'}）失联，任务中断；"
+                "agent 目标可经会话接管续跑，workflow 目标请回放运行"
+            )
+            run.finished_at = now
+            reaped += 1
+        if reaped:
+            await session.commit()
+            logger.warning("Reaped lost trigger runs: count=%d", reaped)
+        return reaped
+
+
+async def run_executor_tick(limit: int = EXECUTOR_CLAIM_BATCH) -> int:
+    """单轮执行 tick：收割失联孤儿 → 认领 queued → 逐个执行（有界并发）。"""
+    try:
+        await reap_lost_runs_once()
+    except Exception:
+        logger.exception("Run reaper tick failed")
+    try:
+        claimed = await claim_queued_runs_once(limit)
+    except Exception:
+        logger.exception("Executor claim tick failed")
+        return 0
+    if not claimed:
+        return 0
+    semaphore = asyncio.Semaphore(EXECUTOR_CONCURRENCY)
+
+    async def _bounded(run: AgentTriggerRun) -> None:
+        async with semaphore:
+            try:
+                await execute_claimed_run(run)
+            except Exception:
+                logger.exception("Executor run failed: run=%s", run.id)
+
+    await asyncio.gather(*(_bounded(run) for run in claimed))
+    return len(claimed)
+
+
+async def agent_trigger_executor_loop() -> None:
+    """持久队列执行器循环：等唤醒（fire/cron 投递）或 5s 周期兜底扫描。
+
+    多实例各自跑本循环——queued 行被任一实例认领（SKIP LOCKED 互斥），
+    实例重启后其余实例（或重启后的自己）继续认领积压 queued。
+    """
+    while True:
+        try:
+            await asyncio.wait_for(_executor_wake.wait(), timeout=5)
+        except TimeoutError:
+            pass
+        _executor_wake.clear()
+        try:
+            await run_executor_tick()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Agent trigger executor tick failed")
+
+
 async def run_due_agent_triggers_once(now: datetime | None = None) -> int:
-    """到期扫描（FR-2a）：claim（推进 next_run_at）后逐个 fire——同一 tick 防双发。"""
+    """到期扫描（FR-2a）——v3.0 起 claim 与投递同事务（持久队列无丢失窗口）。
+
+    推进 next_run_at（防双发）与投递 queued run 原子提交：进程在 claim 后
+    重启不再丢触发——queued 行已在库，执行器重启后继续认领。FR-6 守卫不满足
+    时（并发满/限频）投递跳过且 next_run_at 已推进——下个周期正常补跑。
+    """
     now = (now or datetime.now(UTC)).astimezone(UTC)
+    enqueued = 0
     async with session_factory.create_session() as claim_session:
         rows = (
             (
@@ -438,15 +758,26 @@ async def run_due_agent_triggers_once(now: datetime | None = None) -> int:
                 time_of_day=row.time_of_day,
                 weekdays=row.weekdays,
             )
-        trigger_ids = [row.id for row in rows]
+            # 同事务投递（FR-6 守卫不满足则跳过——enqueue 前置检查；
+            # filter_mismatch 的丢弃计数已在 _preflight 内累加，此处不重复）
+            skip_reason = await _preflight(
+                claim_session, row, now=now, event_payload=None, dedup_key=None
+            )
+            if skip_reason is None:
+                await _enqueue_run(
+                    claim_session,
+                    row,
+                    event_type="cron",
+                    event_summary="定时到期",
+                    event_payload=None,
+                    dedup_key=None,
+                    now=now,
+                )
+                enqueued += 1
         await claim_session.commit()
-
-    for trigger_id in trigger_ids:
-        try:
-            await fire_trigger(trigger_id, source="cron", event_type="cron", event_summary="定时到期")
-        except Exception:
-            logger.exception("Agent trigger fire failed: trigger=%s", trigger_id)
-    return len(trigger_ids)
+    if enqueued:
+        _executor_wake.set()
+    return enqueued
 
 
 async def agent_trigger_scheduler_loop() -> None:
@@ -519,22 +850,34 @@ async def list_runs(
 
 
 async def cancel_run(workspace_id: str, run_id: str) -> AgentTriggerRun | None:
-    """FR-11：取消运行——running 标记取消；已终态原样返回。
+    """FR-11：取消运行——queued/running 标记取消；已终态原样返回。
 
-    in-flight 进程级取消：workflow 随 03 durable 取消语义（v3.0）、
-    agent 会话可经既有会话取消通道接管；本操作保证台账终态一致。
+    v3.0 03 跨实例 lifecycle：取消落 DB 终态标记——
+    * ``queued``：直接终态，执行器认领时跳过（认领 CAS 只认 queued）；
+    * ``running``：执行侧 watcher（3s 轮询）读到 cancelled 即协作中止
+      （CancelledError 传播穿 workflow/agent 会话）——取消请求与执行可能
+      在不同实例，DB 标记是共享面，**任实例取消、其余实例同步停机**；
+    * workflow 目标若在本进程（_ACTIVE_RUN_TASKS），追加进程内直接取消，
+      停机延迟从 3s 轮询降到即时。
     """
     async with session_factory.create_session() as session:
         run = await session.get(AgentTriggerRun, run_id)
         if run is None or run.workspace_id != workspace_id:
             return None
-        if run.status == "running":
+        if run.status in ("queued", "running"):
             run.status = "cancelled"
             run.terminal_reason = "user_cancelled"
             run.finished_at = datetime.now(UTC)
             await session.commit()
             await session.refresh(run)
-        return run
+    if run.run_ref_type == "workflow_run" and run.run_ref_id:
+        try:
+            from app.services.workflow_service import cancel_active_workflow_run
+
+            cancel_active_workflow_run(run.run_ref_id, workspace_id)
+        except Exception:
+            logger.exception("In-process workflow cancel bridge failed: run=%s", run_id)
+    return run
 
 
 async def trigger_month_stats(trigger_id: str, *, now: datetime | None = None) -> dict[str, Any]:
@@ -560,7 +903,7 @@ async def trigger_month_stats(trigger_id: str, *, now: datetime | None = None) -
     consumed = sum(
         count
         for status, count in by_status.items()
-        if status in ("succeeded", "failed", "budget_exhausted", "cancelled")
+        if status in ("succeeded", "failed", "budget_exhausted", "cancelled", "interrupted")
     )
     return {
         "month": month_start.strftime("%Y-%m"),

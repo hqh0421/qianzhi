@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac as hmac_mod
 import time
@@ -18,6 +19,10 @@ from app.api.v1 import agent_trigger as trigger_api
 from app.models.agent_trigger import AgentTrigger, AgentTriggerRun
 from app.services import agent_trigger_execution_service as trigger_exec
 from app.services.agent_trigger_service import verify_webhook_signature
+
+
+def asyncio_run(coro):
+    return asyncio.run(coro)
 
 SECRET = "whsec-test-123"
 NOW = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
@@ -121,7 +126,22 @@ class _FakeSession:
             sql = str(stmt.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
         except Exception:
             sql = str(stmt)
-        if "dedup_key" in sql:
+        if "execution_lease_expires_at <" in sql:
+            # 失联收割查询（WHERE 租约列过期比较）：本测试无失联运行，返回空。
+            # 注意不可用「列名出现」判定——认领查询的全列 SELECT 也含该列名。
+            return _FakeResult([])
+        # status 参数感知路由（03 认领的 refreshed 查询：WHERE id=? AND status='queued'——
+        # 须按条件过滤，否则已终态行会被误认为可认领）
+        try:
+            params = stmt.compile(dialect=postgresql.dialect()).params or {}
+        except Exception:
+            params = {}
+        status_param = next((v for k, v in params.items() if "status" in str(k)), None)
+        if status_param == "queued":
+            rows = [r for r in rows if r.status == "queued"]
+        if "dedup_key = " in sql:
+            # 值匹配路由（WHERE dedup_key = '...'）；全列 SELECT 的列名含 "dedup_key,"
+            # 但无等号——不会误触发（03 认领查询走全列 select）
             rows = [r for r in rows if getattr(r, "dedup_key", None) and r.dedup_key in sql]
         return _FakeResult(rows)
 
@@ -153,7 +173,9 @@ def test_verify_webhook_signature_matrix():
     good = _sign(SECRET, body, int(ts))
     assert verify_webhook_signature(secret=SECRET, body=body, timestamp=ts, signature=good) is True
     # 篡改 body
-    assert verify_webhook_signature(secret=SECRET, body='{"title": "改"}'.encode("utf-8"), timestamp=ts, signature=good) is False
+    assert verify_webhook_signature(
+        secret=SECRET, body='{"title": "改"}'.encode("utf-8"), timestamp=ts, signature=good
+    ) is False
     # 错误密钥
     assert verify_webhook_signature(secret="other", body=body, timestamp=ts, signature=good) is False
     # 非法时间戳 / 空签名
@@ -174,12 +196,14 @@ def test_webhook_accept_dedup_replay_and_reject(monkeypatch):
     ts = str(int(datetime.now(UTC).timestamp()))
     headers = {"X-Qianzhi-Timestamp": ts, "X-Qianzhi-Signature": _sign(SECRET, body, int(ts))}
 
-    # 第一次：执行
+    # 第一次：投递（03 持久队列）+ 执行器 tick 闭环（认领+执行）
     first = client.post("/webhook/wh-1", content=body, headers=headers)
     assert first.status_code == 200
-    assert first.json()["status"] == "succeeded"
+    assert first.json()["status"] == "queued"
+    asyncio_run(trigger_exec.run_executor_tick())
     runs = [v for k, v in store.items() if k[0] == AgentTriggerRun.__name__]
     assert len(runs) == 1
+    assert runs[0].status == "succeeded"
     dedup = runs[0].dedup_key
     assert dedup == hashlib.sha256(f"wh-1:{body}".encode()).hexdigest()[:64]
 
@@ -196,8 +220,10 @@ def test_webhook_accept_dedup_replay_and_reject(monkeypatch):
     body2 = '{"title": "另一单"}'.encode("utf-8")
     headers2 = {"X-Qianzhi-Timestamp": ts, "X-Qianzhi-Signature": _sign(SECRET, body2, int(ts))}
     second = client.post("/webhook/wh-1", content=body2, headers=headers2)
-    assert second.json()["status"] == "succeeded"
-    assert len([v for k, v in store.items() if k[0] == AgentTriggerRun.__name__]) == 2
+    assert second.json()["status"] == "queued"
+    asyncio_run(trigger_exec.run_executor_tick())
+    statuses = sorted(v.status for k, v in store.items() if k[0] == AgentTriggerRun.__name__)
+    assert statuses == ["succeeded", "succeeded"]
 
 
 def test_webhook_rejects_bad_signature_without_persisting(monkeypatch):

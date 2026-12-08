@@ -157,6 +157,21 @@ def asyncio_run(coro):
     return asyncio.run(coro)
 
 
+async def _drain_queue(store):
+    """03 持久队列适配：投递后手动执行闭环（等同 executor 认领+执行 tick）。
+
+    v3.0 起 fire_trigger 只投递 queued——终态/熔断/审计在认领执行后产生。
+    """
+    runs = [
+        v for k, v in store.items()
+        if k[0] == AgentTriggerRun.__name__ and v.status == "queued"
+    ]
+    for run in runs:
+        run.status = "running"
+        run.started_at = NOW
+        await trigger_exec.execute_claimed_run(run)
+
+
 def test_fire_workflow_success_resets_failure_counter(env, monkeypatch):
     store = env
     trigger = make_trigger(consecutive_failures=2)
@@ -167,8 +182,9 @@ def test_fire_workflow_success_resets_failure_counter(env, monkeypatch):
 
     monkeypatch.setattr(workflow_service, "run_workflow", fake_run_workflow)
     result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    asyncio_run(_drain_queue(store))
 
-    assert result["status"] == "succeeded"
+    assert result["status"] == "queued", "v3.0 队列语义：fire 投递即返回"
     run = store[(AgentTriggerRun.__name__, result["runId"])]
     assert run.status == "succeeded"
     assert run.run_ref_type == "workflow_run"
@@ -186,15 +202,15 @@ def test_fire_exceptions_count_toward_circuit(env, monkeypatch):
 
     monkeypatch.setattr(workflow_service, "run_workflow", fake_run_workflow)
     result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    asyncio_run(_drain_queue(store))
 
-    assert result["status"] == "failed"
+    run = store[(AgentTriggerRun.__name__, result["runId"])]
+    assert run.status == "failed"
     trigger = store[(AgentTrigger.__name__, "t-1")]
     assert trigger.status == "circuit_open"  # 2+1=3 达阈值
     assert trigger.enabled is False
     assert trigger.circuit_paused_at is not None
     assert "模型通道超时" in trigger.circuit_last_error
-    run = store[(AgentTriggerRun.__name__, result["runId"])]
-    assert run.status == "failed"
     assert "模型通道超时" in run.terminal_reason
     # FR-7：熔断开闸留审计（owner 通知的期一落点）
     audit_rows = [v for k, v in store.items() if k[0] == AuditLog.__name__]
@@ -210,29 +226,34 @@ def test_consecutive_failures_below_threshold_keeps_active(env, monkeypatch):
 
     monkeypatch.setattr(workflow_service, "run_workflow", fake_run_workflow)
     result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    asyncio_run(_drain_queue(store))
+    run = store[(AgentTriggerRun.__name__, result["runId"])]
     trigger = store[(AgentTrigger.__name__, "t-1")]
-    assert result["status"] == "failed"
+    assert run.status == "failed"
     assert trigger.status == "active"
     assert trigger.enabled is True
     assert trigger.consecutive_failures == 1
 
 
 def test_run_due_claims_advances_next_run_and_fires_once(env, monkeypatch):
+    """cron claim 与投递同事务（03 持久队列）：到期即 queued 落库，不丢触发。"""
     store = env
     trigger = make_trigger(next_run_at=NOW - timedelta(minutes=1))
     store[(AgentTrigger.__name__, "t-1")] = trigger
     store["due_rows"] = [trigger]
-    fired: list[str] = []
+    executed: list[str] = []
 
-    async def fake_fire(trigger_id, *, source, event_type=None, event_summary="", event_payload=None, now=None):
-        fired.append(trigger_id)
-        return {"status": "succeeded", "runId": "r1"}
+    async def fake_target(_trigger, _payload):
+        executed.append(_trigger.id)
+        return {"status": "succeeded", "ref_type": "workflow_run", "ref_id": "wr-1", "error": ""}
 
-    monkeypatch.setattr(trigger_exec, "fire_trigger", fake_fire)
+    monkeypatch.setattr(trigger_exec, "_execute_target", fake_target)
     count = asyncio_run(trigger_exec.run_due_agent_triggers_once(now=NOW))
 
-    assert count == 1
-    assert fired == ["t-1"]
+    assert count == 1, "到期触发已投递 queued（同事务）"
+    runs = [v for k, v in store.items() if k[0] == AgentTriggerRun.__name__]
+    assert len(runs) == 1 and runs[0].status == "queued"
+    assert executed == [], "投递与执行解耦（执行器认领后才跑）"
     # claim 已推进 next_run_at——同一 tick 内不会重复到期
     assert trigger.next_run_at > NOW
 
@@ -285,7 +306,10 @@ def test_filter_list_membership_passes(env, monkeypatch):
             now=NOW,
         )
     )
-    assert result["status"] == "succeeded"
+    assert result["status"] == "queued"
+    asyncio_run(_drain_queue(store))
+    run = [v for k, v in store.items() if k[0] == AgentTriggerRun.__name__][0]
+    assert run.status == "succeeded" and run.run_ref_id == "wr-9"
 
 
 # ── FR-4 预算触顶（budget_exhausted 不计熔断） ────────────────────────
@@ -305,6 +329,7 @@ def test_budget_exhausted_records_reason_without_circuit(env, monkeypatch):
 
     monkeypatch.setattr(trigger_exec, "_execute_target", fake_execute)
     result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    asyncio_run(_drain_queue(store))
     trigger = store[(AgentTrigger.__name__, "t-1")]
     run = store[(AgentTriggerRun.__name__, result["runId"])]
     assert run.status == "budget_exhausted"
@@ -357,12 +382,14 @@ def test_agent_path_sends_risk_only_and_clamps_steps(env, monkeypatch):
     monkeypatch.setattr("app.schemas.agent_chat.AgentChatRequest", _FakeRequest)
     monkeypatch.setattr("app.services.agent_chat_service.execute_agent_chat", fake_chat)
     result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    asyncio_run(_drain_queue(store))
 
-    assert result["status"] == "succeeded"
+    assert result["status"] == "queued"
     assert result["runId"]
     assert captured["max_steps"] == 20  # 99 钳到平台上限
     assert captured["approval_mode"] == "risk_only"  # FR-8：缺省即审批闸门
     run = store[(AgentTriggerRun.__name__, result["runId"])]
+    assert run.status == "succeeded"
     assert run.cost.get("tool_calls") == 2
 
 
@@ -386,10 +413,12 @@ def test_approval_suspension_does_not_trip_circuit(env, monkeypatch):
     monkeypatch.setattr("app.schemas.agent_chat.AgentChatRequest", _FakeRequest)
     monkeypatch.setattr("app.services.agent_chat_service.execute_agent_chat", fake_chat)
     result = asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    asyncio_run(_drain_queue(store))
 
     trigger = store[(AgentTrigger.__name__, "t-1")]
     run = store[(AgentTriggerRun.__name__, result["runId"])]
     assert run.status == "waiting_approval"
+    assert run.run_ref_id == "c-8", "审批等待释放 worker，接管入口=会话 ID（durable approval）"
     assert "等待人工审批" in run.terminal_reason
     assert trigger.consecutive_failures == 0  # 挂起不计熔断
     assert trigger.status == "active"
@@ -417,7 +446,9 @@ def test_monthly_budget_threshold_audits(env, monkeypatch):
 
     monkeypatch.setattr(trigger_exec, "_execute_target", fake_execute)
     asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    asyncio_run(_drain_queue(store))
     asyncio_run(trigger_exec.fire_trigger("t-1", source="cron", now=NOW))
+    asyncio_run(_drain_queue(store))
 
     audits = [v for k, v in store.items() if k[0] == AuditLog.__name__]
     levels = sorted(a.metadata_.get("level") for a in audits if a.action == "trigger.budget_threshold")

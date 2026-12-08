@@ -116,7 +116,14 @@ class AgentTriggerRun(TimestampMixin, Base):
     dedup_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
     # running / succeeded / failed / cancelled / filtered / budget_exhausted
+    # v3.0 03 持久队列扩展：queued（投递待认领）/ interrupted（执行租约失联收割）
     status: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    # 执行租约（03 持久队列/跨实例 lifecycle）：认领互斥 + 失联收割（interrupted）。
+    # agent 会话本体 durable（快照+挂起表），run 层租约只管「谁在执行这段编排」。
+    execution_lease_owner: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    execution_lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     terminal_reason: Mapped[str] = mapped_column(Text, default="")
     cost: Mapped[dict] = mapped_column(JSONB, default=dict)  # tokens / duration_ms / tool_calls
 

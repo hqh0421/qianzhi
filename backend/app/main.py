@@ -14,10 +14,9 @@ from fastapi.responses import JSONResponse
 
 from app.api.v1 import (
     agent,
+    agent_access_token,
     agent_registry,
     agent_session,
-    agent_access_token,
-    model_gateway,
     agent_trigger,
     conversation,
     data_table,
@@ -28,6 +27,7 @@ from app.api.v1 import (
     integrations,
     knowledge,
     model,
+    model_gateway,
     workflow,
     workflow_app,
     workflow_checkpoint,
@@ -41,12 +41,15 @@ from app.config import settings
 from app.libs.logging import configure_stdio_utf8, get_logger, setup_logging
 from app.services.agent_event_store import agent_event_retention_loop
 from app.services.agent_native_runtime_resources import agent_native_runtime_resources
+from app.services.agent_trigger_execution_service import (
+    agent_trigger_executor_loop,
+    agent_trigger_scheduler_loop,
+)
 from app.services.harness_reaper_service import harness_reaper_loop
 from app.services.model_marketplace_sync_service import catalog_sync_loop
 from app.services.object_storage_service import ObjectStorageService
 from app.services.outbox_reconcile_service import run_outbox_reconcile_loop
 from app.services.workflow_schedule_service import scheduler_loop
-from app.services.agent_trigger_execution_service import agent_trigger_scheduler_loop
 
 logger = get_logger("main")
 
@@ -125,8 +128,11 @@ async def lifespan(app: FastAPI):
 
     # V1 single-instance scheduler. Distributed coordination remains a V2 concern.
     schedule_task = asyncio.create_task(scheduler_loop())
-    # 17/FR-2a：常驻任务定时源到期扫描（与工作流调度同模式，单实例语义）。
+    # 17/FR-2a：常驻任务定时源到期扫描（cron claim+投递同事务，03 持久队列）。
     agent_trigger_scheduler_task = asyncio.create_task(agent_trigger_scheduler_loop())
+    # 03 持久队列执行器（v3.0）：queued 认领（SKIP LOCKED 互斥）+ 失联收割，
+    # 多实例各自运行本循环，重启后 queued 积压由任意实例继续认领。
+    agent_trigger_executor_task = asyncio.create_task(agent_trigger_executor_loop())
     event_retention_task = asyncio.create_task(agent_event_retention_loop())
     harness_reaper_task = asyncio.create_task(harness_reaper_loop())
     # 18/FR-7：提交窗口 outbox 收敛器（自动对账闭环）。
@@ -141,11 +147,13 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         schedule_task.cancel()
+        agent_trigger_scheduler_task.cancel()
+        agent_trigger_executor_task.cancel()
         event_retention_task.cancel()
         harness_reaper_task.cancel()
         await asyncio.gather(
             schedule_task, event_retention_task, harness_reaper_task, outbox_reconcile_task,
-            catalog_sync_task,
+            catalog_sync_task, agent_trigger_scheduler_task, agent_trigger_executor_task,
             return_exceptions=True,
         )
         await stop_agent_runtime_resources(native_runtime_started)
