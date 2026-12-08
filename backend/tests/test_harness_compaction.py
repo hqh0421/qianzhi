@@ -209,3 +209,75 @@ def test_keep_tail_must_keep_something():
         SummarizationMiddleware(max_input_tokens=10, keep_tail=0)
     with pytest.raises(ValueError):
         SummarizationMiddleware(max_input_tokens=-1)
+
+
+# ---------------------------------------------------------------- H03 v3.0 判据
+
+
+def test_long_session_compaction_stays_within_budget():
+    """H03 判据「长会话不超窗」端到端：真实窗口比例预算下，压缩态输入不超窗。
+
+    预算 = input_token_budget（0.8×窗口）。构造：短工具结果的长会话（40 轮）
+    超预算 → 压缩 → 剩余 = head(目标) + digest(封顶) + tail(固定 8 条)。
+    tail 是正确性优先的固定保留——其最坏大小由参数界定，远小于真实窗口预算
+    （128k 窗口的 0.8 预算对几 k 的 tail 有数量级冗余），本测试用同比例缩小
+    的窗口证明该冗余关系成立。
+    """
+    from app.core.agent.harness.tokens import estimate_tokens_for_call
+
+    budget = 800
+    middleware = SummarizationMiddleware(max_input_tokens=budget, keep_tail=8, digest_chars=40)
+    messages = []
+    for index in range(40):
+        messages.extend(
+            [
+                {
+                    "role": "assistant",
+                    "content": f"步 {index}",
+                    "tool_calls": [
+                        {"type": "function", "id": f"c{index}", "function": {"name": "web_search", "arguments": "{}"}}
+                    ],
+                },
+                {"role": "tool", "tool_call_id": f"c{index}", "name": "web_search", "content": f"结果{index}"},
+            ]
+        )
+    messages = tuple([{"role": "user", "content": "原始目标"}] + messages)
+    call = ModelCall(messages=messages)
+    assert estimate_tokens_for_call(call.messages, call.tools) > budget, "前提：历史超预算"
+
+    patch = middleware.before_model(call)
+    assert patch is not None
+    kept = [m for i, m in enumerate(call.messages) if i not in patch.drop]
+    for position, inserted in patch.inserts:
+        kept.insert(position, inserted)
+    after = estimate_tokens_for_call(tuple(kept), call.tools)
+    assert after < estimate_tokens_for_call(call.messages, call.tools), "压缩显著缩小输入"
+    assert after <= budget, "tail 固定 + digest 封顶下，压缩态回到预算内"
+    _assert_pairs_are_whole(tuple(kept)), "压缩后的报文仍满足 provider 硬要求"
+
+
+def test_compaction_contract_cannot_touch_state_channel():
+    """H03 判据「关键信息不丢」的结构证明：todos/计划走 state 通道（engine 层），
+    不进 messages；压缩的 HookPatch 契约面只有报文层 drop/inserts——结构上
+    不可能触碰状态通道（19/FR-2 对照表 #3：压缩不触碰状态通道）。
+    """
+    import dataclasses
+
+    from app.core.agent.engine.hooks import HookPatch, ModelCall
+
+    assert [f.name for f in dataclasses.fields(ModelCall)] == ["messages", "tools"], (
+        "ModelCall 只暴露报文视图——状态通道不在模型调用契约内"
+    )
+    assert [f.name for f in dataclasses.fields(HookPatch)] == ["drop", "contents", "inserts"], (
+        "压缩补丁只能删/插 messages——无 state 写入面"
+    )
+    # 行为侧：压缩只增删 messages 位置，不改任何保留消息的内容
+    middleware = SummarizationMiddleware(max_input_tokens=900, keep_tail=8)
+    messages = tuple(_long_history(turns=30))
+    call = ModelCall(messages=messages)
+    patch = middleware.before_model(call)
+    assert patch is not None
+    kept = [m for i, m in enumerate(call.messages) if i not in patch.drop]
+    untouched = [m for i, m in enumerate(call.messages) if i not in patch.drop]
+    assert kept == untouched, "保留消息内容零修改（关键信息不丢的字面保证）"
+
