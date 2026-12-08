@@ -17,6 +17,7 @@ from app.api.v1 import (
     agent_access_token,
     agent_registry,
     agent_session,
+    agent_plans,
     agent_trigger,
     conversation,
     data_table,
@@ -263,6 +264,7 @@ app.include_router(integrations.router, prefix="/api/v1/integrations", tags=["In
 app.include_router(integrations.oauth_callback_router, prefix="/api/v1/integrations", tags=["Integrations"])
 app.include_router(agent_session.router, prefix="/api/v1/agents/sessions", tags=["Agent Sessions"])
 app.include_router(agent_trigger.router, prefix="/api/v1/agent-triggers", tags=["Agent Triggers"])
+app.include_router(agent_plans.router, prefix="/api/v1/agent-plans", tags=["Agent Plans"])
 app.include_router(agent_access_token.router, prefix="/api/v1/agent-access-tokens", tags=["Agent Access Tokens"])
 app.include_router(model_gateway.router, prefix="/api/v1/model-gateway", tags=["Model Gateway"])
 app.include_router(directory.router, prefix="/api/v1/directory", tags=["Directory"])

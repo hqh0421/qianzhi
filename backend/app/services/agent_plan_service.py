@@ -1,0 +1,291 @@
+"""计划一等数据结构服务（AgentOS 阶段一，v3.0）：生成/批准/钉住/审计投影。
+
+状态机即规范（AgentPlan.PLAN_STATUS_TRANSITIONS）：draft→approved（计划
+最小面的批准动作）→pinned（钉住保存，供定时/触发确定性复跑）→retired；
+draft 亦可直接 retired。draft 版本化全保留（审计视图需要历史，不覆盖）。
+
+审计视图 = 计划版本 × agent_events 事件流投影（18/FR-10 v2.0 结论：事件流
+为审计视图数据源）——只读，回答「谁在何时按哪个计划版本执行了什么」。
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import func, select
+
+from app.db.session_factory import session_factory
+from app.libs.logging import get_logger
+from app.models.agent_plan import (
+    PLAN_STATUS_APPROVED,
+    PLAN_STATUS_DRAFT,
+    PLAN_STATUS_PINNED,
+    PLAN_STATUS_RETIRED,
+    PLAN_STATUS_TRANSITIONS,
+    AgentPlan,
+)
+from app.services.agent_event_store import replay_agent_events
+
+logger = get_logger("service.agent_plan")
+
+_MAX_STEPS = 8  # write_todos 契约：1-8 步
+
+
+class PlanStatusError(ValueError):
+    """非法状态迁移（状态机即规范）。"""
+
+
+def _normalize_steps(raw: Any) -> list[dict[str, Any]]:
+    """write_todos 契约形态归一：[{step, activeForm, status}]，1-8 步。"""
+    if not isinstance(raw, list) or not (1 <= len(raw) <= _MAX_STEPS):
+        raise ValueError(f"计划步骤必须是 1-{_MAX_STEPS} 步的列表")
+    steps: list[dict[str, Any]] = []
+    for index, item in enumerate(raw, start=1):
+        if isinstance(item, str):
+            steps.append({"step": index, "content": item.strip()[:500], "status": "pending"})
+            continue
+        if not isinstance(item, dict):
+            raise ValueError("计划步骤必须是字符串或对象")
+        content = str(item.get("content") or item.get("step") or "").strip()
+        if not content:
+            raise ValueError(f"第 {index} 步内容为空")
+        steps.append(
+            {
+                "step": index,
+                "content": content[:500],
+                "activeForm": str(item.get("activeForm") or "")[:200],
+                "status": str(item.get("status") or "pending"),
+            }
+        )
+    return steps
+
+
+def _plan_title(steps: list[dict[str, Any]]) -> str:
+    first = str((steps[0] or {}).get("content") or "") if steps else ""
+    return first[:200]
+
+
+async def record_plan(
+    *,
+    workspace_id: str,
+    conversation_id: str | None,
+    thread_id: str | None,
+    source_run_id: str | None,
+    steps: Any,
+    actor_user_id: str | None = None,
+    now: datetime | None = None,
+) -> AgentPlan:
+    """生成态落行：模型计划持久化为一等行（draft，revision 单调递增，全保留）。"""
+    normalized = _normalize_steps(steps)
+    now = now or datetime.now(UTC)
+    async with session_factory.create_session() as session:
+        if conversation_id:
+            current_max = (
+                await session.execute(
+                    select(func.max(AgentPlan.plan_revision)).where(
+                        AgentPlan.workspace_id == workspace_id,
+                        AgentPlan.conversation_id == conversation_id,
+                    )
+                )
+            ).scalar_one()
+        else:
+            current_max = (
+                await session.execute(
+                    select(func.max(AgentPlan.plan_revision)).where(
+                        AgentPlan.workspace_id == workspace_id,
+                        AgentPlan.conversation_id.is_(None),
+                    )
+                )
+            ).scalar_one()
+        plan = AgentPlan(
+            id=str(uuid.uuid4()),
+            workspace_id=workspace_id,
+            conversation_id=conversation_id,
+            thread_id=thread_id,
+            source_run_id=source_run_id,
+            plan_revision=int(current_max or 0) + 1,
+            status=PLAN_STATUS_DRAFT,
+            title=_plan_title(normalized),
+            steps=normalized,
+            created_by=actor_user_id,
+        )
+        session.add(plan)
+        await session.commit()
+        logger.info(
+            "Plan recorded: plan=%s revision=%s steps=%d conversation=%s",
+            plan.id,
+            plan.plan_revision,
+            len(normalized),
+            conversation_id,
+        )
+        return plan
+
+
+async def _transition(
+    workspace_id: str,
+    plan_id: str,
+    target: str,
+    *,
+    actor_user_id: str | None,
+    pinned_schedule: dict[str, Any] | None = None,
+) -> AgentPlan | None:
+    async with session_factory.create_session() as session:
+        plan = await session.get(AgentPlan, plan_id)
+        if plan is None or plan.workspace_id != workspace_id:
+            return None
+        if not plan.can_transition_to(target):
+            raise PlanStatusError(
+                f"计划状态迁移非法：{plan.status} → {target}（允许：{PLAN_STATUS_TRANSITIONS[plan.status]}）"
+            )
+        plan.status = target
+        if target == PLAN_STATUS_PINNED:
+            plan.pinned_schedule = pinned_schedule or {}
+        plan.updated_at = datetime.now(UTC)
+        await session.commit()
+        await session.refresh(plan)
+        logger.info("Plan %s -> %s: plan=%s actor=%s", plan.status, target, plan_id, actor_user_id)
+        return plan
+
+
+async def approve_plan(
+    workspace_id: str, plan_id: str, *, actor_user_id: str | None = None
+) -> AgentPlan | None:
+    """批准（计划最小面）：draft → approved。"""
+    return await _transition(
+        workspace_id, plan_id, PLAN_STATUS_APPROVED, actor_user_id=actor_user_id
+    )
+
+
+async def pin_plan(
+    workspace_id: str,
+    plan_id: str,
+    *,
+    actor_user_id: str | None = None,
+    schedule: dict[str, Any] | None = None,
+) -> AgentPlan | None:
+    """钉住（工作流新语义 = 被钉住的计划）：approved → pinned + 调度规格。"""
+    return await _transition(
+        workspace_id,
+        plan_id,
+        PLAN_STATUS_PINNED,
+        actor_user_id=actor_user_id,
+        pinned_schedule=schedule,
+    )
+
+
+async def retire_plan(
+    workspace_id: str, plan_id: str, *, actor_user_id: str | None = None
+) -> AgentPlan | None:
+    return await _transition(
+        workspace_id, plan_id, PLAN_STATUS_RETIRED, actor_user_id=actor_user_id
+    )
+
+
+async def get_plan(workspace_id: str, plan_id: str) -> AgentPlan | None:
+    async with session_factory.create_session() as session:
+        plan = await session.get(AgentPlan, plan_id)
+        if plan is None or plan.workspace_id != workspace_id:
+            return None
+        session.expunge(plan)
+        return plan
+
+
+async def list_plans(
+    workspace_id: str,
+    *,
+    conversation_id: str | None = None,
+    status: str | None = None,
+    offset: int = 0,
+    limit: int = 50,
+) -> tuple[list[AgentPlan], int]:
+    """计划列表（新→旧，版本化全保留）。"""
+    async with session_factory.create_session() as session:
+        conditions = [AgentPlan.workspace_id == workspace_id]
+        if conversation_id:
+            conditions.append(AgentPlan.conversation_id == conversation_id)
+        if status:
+            conditions.append(AgentPlan.status == status)
+        total = (
+            await session.execute(
+                select(func.count()).select_from(AgentPlan).where(*conditions)
+            )
+        ).scalar_one()
+        rows = (
+            (
+                await session.execute(
+                    select(AgentPlan)
+                    .where(*conditions)
+                    .order_by(AgentPlan.plan_revision.desc(), AgentPlan.created_at.desc())
+                    .offset(max(0, offset))
+                    .limit(max(1, min(limit, 200)))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return list(rows), int(total)
+
+
+async def plan_audit_view(workspace_id: str, plan_id: str, *, limit: int = 200) -> dict | None:
+    """审计视图投影：计划版本 × 事件流（只读）。
+
+    回答「谁在何时按哪个计划版本执行了什么」——事件流按会话游标拉取，
+    plan 行提供版本锚（18/FR-10 v2.0：读路径投影，不改写路径）。
+    """
+    plan = await get_plan(workspace_id, plan_id)
+    if plan is None:
+        return None
+    events: list[dict[str, Any]] = []
+    if plan.conversation_id:
+        async with session_factory.create_session() as session:
+            replay = await replay_agent_events(
+                session,
+                workspace_id=workspace_id,
+                conversation_id=plan.conversation_id,
+                after_id=0,
+                limit=max(1, min(limit, 500)),
+            )
+        if replay is not None:
+            page, _cursor, _more = replay
+            events = [
+                {
+                    "eventType": row.event_type,
+                    "phase": row.phase,
+                    "status": row.status,
+                    "name": row.name,
+                    "createdAt": row.created_at.isoformat() if row.created_at else None,
+                }
+                for row in page
+            ]
+    return {
+        "planId": plan.id,
+        "planRevision": plan.plan_revision,
+        "status": plan.status,
+        "title": plan.title,
+        "steps": plan.steps,
+        "conversationId": plan.conversation_id,
+        "threadId": plan.thread_id,
+        "sourceRunId": plan.source_run_id,
+        "createdAt": plan.created_at.isoformat() if plan.created_at else None,
+        "events": events,
+    }
+
+
+def serialize_plan(plan: AgentPlan) -> dict[str, Any]:
+    return {
+        "id": plan.id,
+        "workspaceId": plan.workspace_id,
+        "conversationId": plan.conversation_id,
+        "threadId": plan.thread_id,
+        "sourceRunId": plan.source_run_id,
+        "planRevision": plan.plan_revision,
+        "status": plan.status,
+        "title": plan.title,
+        "steps": plan.steps or [],
+        "pinnedSchedule": plan.pinned_schedule,
+        "createdBy": plan.created_by,
+        "createdAt": plan.created_at.isoformat() if plan.created_at else None,
+        "updatedAt": plan.updated_at.isoformat() if plan.updated_at else None,
+    }
