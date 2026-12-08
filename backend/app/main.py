@@ -15,9 +15,9 @@ from fastapi.responses import JSONResponse
 from app.api.v1 import (
     agent,
     agent_access_token,
+    agent_plans,
     agent_registry,
     agent_session,
-    agent_plans,
     agent_trigger,
     conversation,
     data_table,
@@ -44,8 +44,8 @@ from app.services.agent_event_store import agent_event_retention_loop
 from app.services.agent_native_runtime_resources import agent_native_runtime_resources
 from app.services.agent_trigger_execution_service import (
     agent_trigger_executor_loop,
-    pinned_plan_scheduler_loop,
     agent_trigger_scheduler_loop,
+    pinned_plan_scheduler_loop,
 )
 from app.services.harness_reaper_service import harness_reaper_loop
 from app.services.model_marketplace_sync_service import catalog_sync_loop
