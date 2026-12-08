@@ -360,7 +360,34 @@ async def _finalize_run(
     async with session_factory.create_session() as session:
         trigger = await session.get(AgentTrigger, trigger_id)
         run = await session.get(AgentTriggerRun, run_id)
-        if trigger is None or run is None:
+        if run is None:
+            return {"status": "failed", "runId": run_id, "reason": "record_missing"}
+        if trigger is None:
+            # 钉住计划形态（03 底座复用，v3.0）：trigger_id=`plan:<id>` 无 trigger
+            # 行——只写 run 终态（熔断计数载体随计划治理后续登记）。
+            if run.trigger_type == "pinned_plan":
+                if run.status != "running":
+                    return {"status": run.status, "runId": run_id, "reason": "already_terminal"}
+                if ok:
+                    run.status = "succeeded"
+                elif budget_exhausted:
+                    run.status = "budget_exhausted"
+                elif waiting_approval:
+                    run.status = "waiting_approval"
+                else:
+                    run.status = "failed"
+                run.terminal_reason = error
+                run.finished_at = datetime.now(UTC)
+                run.run_ref_type = execution.get("ref_type")
+                run.run_ref_id = execution.get("ref_id")
+                if run.started_at:
+                    run.cost = {
+                        **(run.cost or {}),
+                        **(execution.get("cost") or {}),
+                        "duration_ms": int((run.finished_at - run.started_at).total_seconds() * 1000),
+                    }
+                await session.commit()
+                return {"status": run.status, "runId": run_id, "reason": error}
             return {"status": "failed", "runId": run_id, "reason": "record_missing"}
         if run.status != "running":
             # 已被取消/收割（interrupted）——保留既有终态，不再覆盖
@@ -589,8 +616,76 @@ async def _watch_cancel(run_id: str, task: asyncio.Task, stop: asyncio.Event) ->
         logger.exception("Cancel watcher failed: run=%s", run_id)
 
 
+async def _execute_pinned_plan_target(run: AgentTriggerRun) -> dict[str, Any]:
+    """钉住计划目标（工作流新语义 = 被钉住的计划，v3.0）。
+
+    钉住运行 = 以已批准计划的步骤编排驱动一次新的 agent 会话（approval_mode
+    沿 17/FR-8 常驻口径 risk_only——钉住不构成免审批）。预算取调度规格的
+    max_steps（缺省 5、平台钳 20）。
+    """
+    from app.schemas.agent_chat import AgentChatRequest
+    from app.services.agent_chat_service import execute_agent_chat
+    from app.services.model_service import ModelConfigService
+
+    snapshot = dict(run.input_snapshot or {})
+    steps = snapshot.get("steps") or []
+    plan_lines = [
+        f"{i}. {step.get('content') if isinstance(step, dict) else step}"
+        for i, step in enumerate(steps, start=1)
+    ]
+    prompt = (
+        "请严格按以下已批准的计划执行（被钉住的计划，确定性复跑）：\n"
+        + "\n".join(plan_lines)
+    )
+    budget = snapshot.get("schedule") or {}
+    max_steps = min(int(budget.get("max_steps") or 5), AGENT_MAX_STEPS_CEILING)
+    async with session_factory.create_session() as session:
+        config = await ModelConfigService(session).get_config(run.workspace_id)
+        request = AgentChatRequest(
+            surface="workspace_agent",
+            workspace_id=run.workspace_id,
+            prompt=prompt[:5000],
+            max_steps=max_steps,
+            approval_mode="risk_only",
+        )
+        response = await execute_agent_chat(
+            session,
+            request,
+            model_config=config,
+            trusted_actor_id=run.created_by,
+        )
+    response_status = (getattr(response, "status", "") or "").lower()
+    approval_requests = list(getattr(response, "approval_requests", []) or [])
+    if approval_requests or response_status in ("interrupted", "waiting_approval", "suspended"):
+        return {
+            "status": "waiting_approval",
+            "ref_type": "agent_session",
+            "ref_id": getattr(response, "conversation_id", "") or "",
+            "error": "等待人工审批",
+            "cost": {"tool_calls": len(list(getattr(response, "tool_calls", []) or []))},
+        }
+    if response_status in ("succeeded", "completed", "success"):
+        return {
+            "status": "succeeded",
+            "ref_type": "agent_session",
+            "ref_id": getattr(response, "conversation_id", "") or "",
+            "error": "",
+            "cost": {"tool_calls": len(list(getattr(response, "tool_calls", []) or []))},
+        }
+    return {
+        "status": response_status or "failed",
+        "ref_type": "agent_session",
+        "ref_id": getattr(response, "conversation_id", "") or "",
+        "error": "; ".join(getattr(response, "errors", []) or [])[:2000],
+    }
+
+
 async def execute_claimed_run(run: AgentTriggerRun) -> None:
-    """执行单个已认领 run：取消 watcher + 租约心跳包裹目标执行，finalize 收口。"""
+    """执行单个已认领 run：取消 watcher + 租约心跳包裹目标执行，finalize 收口。
+
+    钉住计划形态（trigger_type=pinned_plan，trigger_id=`plan:<id>`）无
+    AgentTrigger 行——目标切换为钉住计划执行器，finalize 走纯 run 终态。
+    """
     trigger_id = run.trigger_id
     run_id = run.id
     workspace_id = run.workspace_id
@@ -598,7 +693,9 @@ async def execute_claimed_run(run: AgentTriggerRun) -> None:
     event_payload = dict(run.input_snapshot or {})
     async with session_factory.create_session() as session:
         trigger = await session.get(AgentTrigger, trigger_id)
-    if trigger is None:
+    if trigger is None and run.trigger_type == "pinned_plan":
+        target = _execute_pinned_plan_target(run)
+    elif trigger is None:
         await _finalize_run(
             trigger_id,
             run_id=run_id,
@@ -607,8 +704,10 @@ async def execute_claimed_run(run: AgentTriggerRun) -> None:
             now=started_at,
         )
         return
+    else:
+        target = _execute_target(trigger, event_payload)
 
-    execution_task = asyncio.create_task(_execute_target(trigger, event_payload))
+    execution_task = asyncio.create_task(target)
     stop = asyncio.Event()
     watcher = asyncio.create_task(_watch_cancel(run_id, execution_task, stop))
     heartbeat = asyncio.create_task(_heartbeat_lease(run_id, stop))
@@ -723,6 +822,103 @@ async def agent_trigger_executor_loop() -> None:
             raise
         except Exception:
             logger.exception("Agent trigger executor tick failed")
+
+
+# ---------------------------------------------------------------------------
+# 被钉住的计划（fixed plan）调度（v3.0）：pinned → 定时确定性复跑
+# ---------------------------------------------------------------------------
+
+PINNED_PLAN_TRIGGER_PREFIX = "plan:"
+
+
+async def run_due_pinned_plans_once(now: datetime | None = None) -> int:
+    """到期钉住计划扫描：CAS 推进 next_run_at 与投递 queued 同事务（03 口径）。
+
+    pinned_schedule 形态复用 17 模块触发语义：
+    ``{"scheduleType": "interval"|"daily", "intervalMinutes": N,
+    "timeOfDay": "HH:MM", "weekdays": [1-5], "timezone": "...",
+    "nextRunAt": <iso>, "maxSteps": N}``——CAS 更新 ``pinned_schedule`` 内的
+    ``nextRunAt``（JSONB 原子改写），双实例不重复投递；重启后 queued 仍在库。
+    """
+    from datetime import timezone as _tz
+
+    now = (now or datetime.now(UTC)).astimezone(_tz.utc)
+    from app.models.agent_plan import PLAN_STATUS_PINNED, AgentPlan
+    from app.services.workflow_schedule_service import calculate_next_run
+
+    enqueued = 0
+    async with session_factory.create_session() as session:
+        rows = (
+            (
+                await session.execute(
+                    select(AgentPlan).where(AgentPlan.status == PLAN_STATUS_PINNED)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for plan in rows:
+            schedule = dict(plan.pinned_schedule or {})
+            if not schedule.get("scheduleType"):
+                continue  # 无调度规格的钉住计划只保存不复跑（手动回放走计划面）
+            next_run_raw = schedule.get("nextRunAt")
+            try:
+                next_run_at = (
+                    datetime.fromisoformat(str(next_run_raw)) if next_run_raw else None
+                )
+            except ValueError:
+                next_run_at = None
+            if next_run_at is None:
+                # 首次调度：now 起算下一周期（不等首个到期点，立即投递首轮）
+                next_run_at = now
+            if next_run_at > now:
+                continue
+            following = calculate_next_run(
+                schedule_type=str(schedule.get("scheduleType") or "interval"),
+                now=now,
+                timezone=str(schedule.get("timezone") or "Asia/Shanghai"),
+                interval_minutes=schedule.get("intervalMinutes"),
+                time_of_day=schedule.get("timeOfDay"),
+                weekdays=schedule.get("weekdays") or [],
+            )
+            schedule["nextRunAt"] = following.isoformat()
+            plan.pinned_schedule = schedule
+            run = AgentTriggerRun(
+                id=str(uuid.uuid4()),
+                trigger_id=f"{PINNED_PLAN_TRIGGER_PREFIX}{plan.id}",
+                workspace_id=plan.workspace_id,
+                trigger_type="pinned_plan",
+                event_type="pinned_plan",
+                event_summary=f"钉住计划第 {plan.plan_revision} 版定时复跑",
+                input_snapshot={
+                    "planId": plan.id,
+                    "planRevision": plan.plan_revision,
+                    "steps": plan.steps or [],
+                    "schedule": schedule,
+                },
+                dedup_key=None,
+                status="queued",
+                created_by=plan.created_by,
+            )
+            session.add(run)
+            enqueued += 1
+        await session.commit()
+    if enqueued:
+        _executor_wake.set()
+        logger.info("Pinned plans enqueued: count=%d", enqueued)
+    return enqueued
+
+
+async def pinned_plan_scheduler_loop() -> None:
+    """钉住计划调度循环（多实例安全：CAS nextRunAt 原子改写防重复投递）。"""
+    while True:
+        try:
+            await run_due_pinned_plans_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Pinned plan scheduler tick failed")
+        await asyncio.sleep(60)
 
 
 async def run_due_agent_triggers_once(now: datetime | None = None) -> int:

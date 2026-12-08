@@ -44,6 +44,7 @@ from app.services.agent_event_store import agent_event_retention_loop
 from app.services.agent_native_runtime_resources import agent_native_runtime_resources
 from app.services.agent_trigger_execution_service import (
     agent_trigger_executor_loop,
+    pinned_plan_scheduler_loop,
     agent_trigger_scheduler_loop,
 )
 from app.services.harness_reaper_service import harness_reaper_loop
@@ -133,6 +134,8 @@ async def lifespan(app: FastAPI):
     agent_trigger_scheduler_task = asyncio.create_task(agent_trigger_scheduler_loop())
     # 03 持久队列执行器（v3.0）：queued 认领（SKIP LOCKED 互斥）+ 失联收割，
     # 多实例各自运行本循环，重启后 queued 积压由任意实例继续认领。
+    # 被钉住的计划调度（v3.0）：pinned + schedule → 定时确定性复跑（03 队列）。
+    pinned_plan_scheduler_task = asyncio.create_task(pinned_plan_scheduler_loop())
     agent_trigger_executor_task = asyncio.create_task(agent_trigger_executor_loop())
     event_retention_task = asyncio.create_task(agent_event_retention_loop())
     harness_reaper_task = asyncio.create_task(harness_reaper_loop())
@@ -150,11 +153,13 @@ async def lifespan(app: FastAPI):
         schedule_task.cancel()
         agent_trigger_scheduler_task.cancel()
         agent_trigger_executor_task.cancel()
+        pinned_plan_scheduler_task.cancel()
         event_retention_task.cancel()
         harness_reaper_task.cancel()
         await asyncio.gather(
             schedule_task, event_retention_task, harness_reaper_task, outbox_reconcile_task,
             catalog_sync_task, agent_trigger_scheduler_task, agent_trigger_executor_task,
+            pinned_plan_scheduler_task,
             return_exceptions=True,
         )
         await stop_agent_runtime_resources(native_runtime_started)

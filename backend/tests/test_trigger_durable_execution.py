@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -367,3 +368,121 @@ class TestDurableApproval:
         )
         assert result["reason"] == "already_terminal"
         assert run.status == "interrupted"
+
+
+class TestPinnedPlanScheduling:
+    """被钉住的计划（fixed plan）调度（v3.0）：pinned → 定时确定性复跑。"""
+
+    def _pinned_plan(self, plan_id="p-1", schedule=None):
+        from app.models.agent_plan import AgentPlan
+
+        return AgentPlan(
+            id=plan_id, workspace_id="ws-1", conversation_id="c-1", thread_id=None,
+            source_run_id=None, plan_revision=1, status="pinned",
+            title="t", steps=[{"step": 1, "content": "出日报"}],
+            pinned_schedule=schedule or {
+                "scheduleType": "interval", "intervalMinutes": 60,
+                "timezone": "Asia/Shanghai",
+                "nextRunAt": (NOW - timedelta(minutes=1)).isoformat(),
+                "maxSteps": 5,
+            },
+            created_by="user-a",
+        )
+
+    async def test_due_pinned_plan_enqueued_with_cas_next_run(self, env):
+        """到期钉住计划投递 queued + nextRunAt CAS 推进（同事务，双实例不重复投递）。"""
+        plan = self._pinned_plan()
+        _put(env, plan)
+        env["routes"] = [("agent_plans", lambda stmt: _FakeResult([plan]))]
+        enqueued = await trigger_exec.run_due_pinned_plans_once(now=NOW)
+        assert enqueued == 1
+        runs = [v for k, v in env.items() if k[0] == "AgentTriggerRun"]
+        assert len(runs) == 1
+        run = runs[0]
+        assert run.status == "queued"
+        assert run.trigger_type == "pinned_plan"
+        assert run.trigger_id == "plan:p-1"
+        assert run.input_snapshot["steps"][0]["content"] == "出日报", "钉住的是批准的计划编排"
+        schedule = plan.pinned_schedule
+        assert datetime.fromisoformat(schedule["nextRunAt"]) > NOW, "nextRunAt 已推进（防重复投递）"
+        # 再扫一次：未到期不重复投递
+        again = await trigger_exec.run_due_pinned_plans_once(now=NOW)
+        assert again == 0
+
+    async def test_pinned_plan_without_schedule_never_scheduled(self, env):
+        """无调度规格的钉住计划只保存不复跑（手动回放走计划面）。"""
+        plan = self._pinned_plan(schedule={"scheduleType": None})
+        _put(env, plan)
+        assert await trigger_exec.run_due_pinned_plans_once(now=NOW) == 0
+        runs = [v for k, v in env.items() if k[0] == "AgentTriggerRun"]
+        assert runs == []
+
+    async def test_future_schedule_not_enqueued(self, env):
+        plan = self._pinned_plan(
+            schedule={
+                "scheduleType": "interval", "intervalMinutes": 60,
+                "timezone": "Asia/Shanghai",
+                "nextRunAt": (NOW + timedelta(hours=2)).isoformat(),
+            }
+        )
+        _put(env, plan)
+        assert await trigger_exec.run_due_pinned_plans_once(now=NOW) == 0
+
+    async def test_finalize_pinned_plan_run_without_trigger_row(self, env):
+        """钉住 run 的 finalize：无 trigger 行走纯 run 终态（熔断载体随计划治理登记）。"""
+        run = AgentTriggerRun(
+            id="rp-1", trigger_id="plan:p-1", workspace_id="ws-1", trigger_type="pinned_plan",
+            event_summary="", input_snapshot={}, status="running",
+            execution_lease_owner="inst-A",
+            execution_lease_expires_at=NOW + timedelta(seconds=90),
+            started_at=NOW, created_by="user-a",
+        )
+        _put(env, run)
+        result = await trigger_exec._finalize_run(
+            "plan:p-1", run_id="rp-1", workspace_id="ws-1",
+            execution={"status": "succeeded", "ref_type": "agent_session", "ref_id": "c-5", "error": ""},
+            now=NOW,
+        )
+        assert result["status"] == "succeeded"
+        assert run.status == "succeeded" and run.run_ref_id == "c-5"
+
+    async def test_claimed_pinned_plan_runs_plan_target(self, env, monkeypatch):
+        """钉住 run 的执行目标 = 计划驱动的 agent 会话（risk_only，钉住不构成免审批）。"""
+        run = AgentTriggerRun(
+            id="rp-2", trigger_id="plan:p-1", workspace_id="ws-1", trigger_type="pinned_plan",
+            event_summary="", input_snapshot={
+                "planId": "p-1", "planRevision": 1,
+                "steps": [{"step": 1, "content": "出日报"}],
+                "schedule": {"maxSteps": 5},
+            },
+            status="running", execution_lease_owner="inst-A",
+            execution_lease_expires_at=NOW + timedelta(seconds=90),
+            started_at=NOW, created_by="user-a",
+        )
+        _put(env, run)
+        captured: dict = {}
+
+        class _FakeRequest:
+            def __init__(self, **kwargs):
+                self.__dict__.update(kwargs)
+                captured.update(kwargs)
+
+        async def _fake_chat(session, request, *, model_config=None, trusted_actor_id=None, **kw):
+            return SimpleNamespace(
+                status="succeeded", conversation_id="c-pin", tool_calls=[1], errors=[],
+                approval_requests=[],
+            )
+
+        async def _fake_config(self, workspace_id):
+            return None
+
+        monkeypatch.setattr("app.schemas.agent_chat.AgentChatRequest", _FakeRequest)
+        monkeypatch.setattr("app.services.agent_chat_service.execute_agent_chat", _fake_chat)
+        monkeypatch.setattr(
+            "app.services.model_service.ModelConfigService.get_config", _fake_config
+        )
+        await trigger_exec.execute_claimed_run(run)
+        assert run.status == "succeeded" and run.run_ref_id == "c-pin"
+        assert captured["approval_mode"] == "risk_only"
+        assert captured["max_steps"] == 5
+        assert "已批准的计划" in captured["prompt"] and "出日报" in captured["prompt"]
