@@ -216,3 +216,74 @@ def test_serialize_plan_shape():
     payload = plan_service.serialize_plan(plan)
     assert payload["id"] == "p-1" and payload["planRevision"] == 3
     assert payload["steps"][0]["content"] == "a"
+
+
+class TestRuntimeWiring:
+    """生成态接线（3b）：native run 收尾把 state.todos 持久化为一等计划行。"""
+
+    async def test_runtime_outcome_records_plan_from_todos(self, monkeypatch):
+        from types import SimpleNamespace
+
+        from app.services.workspace_agent import native_runtime_service as nrs
+
+        recorded: list[dict] = []
+
+        async def _fake_record(**kwargs):
+            recorded.append(kwargs)
+            return SimpleNamespace(id="p-new", plan_revision=1, status="draft")
+
+        monkeypatch.setattr("app.services.agent_plan_service.record_plan", _fake_record)
+        result = SimpleNamespace(
+            values={
+                "todos": [
+                    {"content": "调研", "status": "completed"},
+                    {"content": "写作", "status": "pending"},
+                ]
+            },
+            thread_id="th-77",
+            run_id="run-77",
+        )
+        await nrs._record_plan_from_state(
+            result,
+            workspace_id="ws-1",
+            conversation_id="c-77",
+            actor_user_id="u-1",
+        )
+        assert len(recorded) == 1
+        call = recorded[0]
+        assert call["workspace_id"] == "ws-1"
+        assert call["conversation_id"] == "c-77"
+        assert call["thread_id"] == "th-77" and call["source_run_id"] == "run-77"
+        assert call["steps"][0]["content"] == "调研"
+
+    async def test_wiring_failure_never_blocks_main_chain(self, monkeypatch):
+        """旁路增强：计划持久化失败只记日志，不抛（会话正确性不依赖它）。"""
+        from types import SimpleNamespace
+
+        from app.services.workspace_agent import native_runtime_service as nrs
+
+        async def _boom(**_kwargs):
+            raise RuntimeError("db down")
+
+        monkeypatch.setattr("app.services.agent_plan_service.record_plan", _boom)
+        result = SimpleNamespace(values={"todos": [{"content": "x", "status": "pending"}]}, thread_id=None, run_id=None)
+        await nrs._record_plan_from_state(
+            result, workspace_id="ws-1", conversation_id="c-1", actor_user_id=None
+        )  # 不抛即通过
+
+    async def test_no_todos_no_plan_row(self, monkeypatch):
+        from types import SimpleNamespace
+
+        from app.services.workspace_agent import native_runtime_service as nrs
+
+        recorded: list[dict] = []
+
+        async def _fake_record(**kwargs):
+            recorded.append(kwargs)
+
+        monkeypatch.setattr("app.services.agent_plan_service.record_plan", _fake_record)
+        await nrs._record_plan_from_state(
+            SimpleNamespace(values={"todos": []}, thread_id=None, run_id=None),
+            workspace_id="ws-1", conversation_id="c-1", actor_user_id=None,
+        )
+        assert recorded == [], "无计划不落空行"

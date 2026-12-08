@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.agent.abort import AbortSignal
 from app.core.agent.agents import create_default_subagent_registry
-from app.core.agent.model_policy import resolve_role_model
 from app.core.agent.constraints import (
     resolve_constraint_profile,
     resolve_execution_strategy,
@@ -28,6 +27,7 @@ from app.core.agent.harness.middleware import (
 )
 from app.core.agent.harness.stack import build_harness_stack, describe_stack
 from app.core.agent.harness.tokens import input_token_budget
+from app.core.agent.model_policy import resolve_role_model
 from app.core.agent.native_response import map_native_run_response
 from app.core.agent.runtime import (
     _attach_bound_workspace_agents,
@@ -339,4 +339,44 @@ async def run_native_workspace_agent(
                 raise
             logger.warning("Native workspace agent budget exhausted: conversation=%s", conversation_id)
             return _budget_exhausted_response(model=model_config.model)
+    await _record_plan_from_state(
+        result,
+        workspace_id=workspace_id,
+        conversation_id=conversation_id,
+        actor_user_id=actor_user_id,
+    )
     return map_native_run_response(result, model=model_config.model)
+
+
+async def _record_plan_from_state(
+    result,
+    *,
+    workspace_id: str | None,
+    conversation_id: str | None,
+    actor_user_id: str | None,
+) -> None:
+    """计划一等数据结构接线（AgentOS 阶段一，v3.0）：生成态落行。
+
+    run/resume 收尾把 state.todos（write_todos 契约）持久化为一等计划行
+    （draft 版本化全保留）——审计视图与计划最小面因此由真实运行驱动。
+    失败只记日志不阻断主链（计划持久化是旁路增强，不是会话正确性依赖）。
+    """
+    try:
+        if not workspace_id:
+            return
+        values = getattr(result, "values", None) or {}
+        todos = values.get("todos") or []
+        if not isinstance(todos, list) or not todos:
+            return
+        from app.services.agent_plan_service import record_plan
+
+        await record_plan(
+            workspace_id=workspace_id,
+            conversation_id=conversation_id,
+            thread_id=getattr(result, "thread_id", None),
+            source_run_id=getattr(result, "run_id", None),
+            steps=todos,
+            actor_user_id=actor_user_id,
+        )
+    except Exception:
+        logger.exception("Plan recording failed (non-blocking): conversation=%s", conversation_id)
