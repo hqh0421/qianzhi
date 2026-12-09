@@ -10,6 +10,7 @@ import { ChevronDown, Database, FileText, History, Loader2, Logs, Table2, Workfl
 import { useConversationViewStoreAdapter } from '@/features/conversations/store/use-conversation-view-store-adapter'
 import { useCurrentConversationId } from '@/features/conversations/store/use-conversation-context-store-adapter'
 import { AgentApprovalCards } from '@/features/conversations/components/agent-approval-cards'
+import { ConversationPlanStrip } from '@/components/plans/conversation-plan-strip'
 import { useConversationApprovalResolutionController } from '@/features/conversations/hooks/use-conversation-approval-resolution-controller'
 import { getAgentApprovalRequests, type AgentApprovalResolution } from '@/features/conversations/model/agent-approval'
 import { AttachedFilesList, BasicMessageBubble, CitationDrawer, LiveGenerationMessage, type Citation } from '@/components/workspace/chat-shared'
@@ -375,6 +376,9 @@ export function ChatView({
           <p>一键搭建自动化业务流程，打造智能高效业务门户</p>
         </div>
       )}
+
+      {/* ── 会话内计划条（AgentOS 阶段一：生成态计划卡片，只读 + 批准）── */}
+      <ConversationPlanStrip conversationId={currentConversationId ?? undefined} messagesLength={orderedMessages.length} />
 
       {/* ── 输入区 ── */}
       <div className="chatInputArea">
