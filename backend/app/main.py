@@ -4,8 +4,17 @@ import asyncio
 import json
 import logging
 import os
+import sys
 import time
 from contextlib import asynccontextmanager
+
+# Windows 本地源码运行：ProactorEventLoop 与 psycopg async 不兼容
+# （psycopg.InterfaceError: cannot use the 'ProactorEventLoop'）——进程级
+# 切 Selector 策略（v3.0.1 冒烟实锤；生产 Linux 分支不进，零影响）。
+if sys.platform == "win32" and not isinstance(
+    asyncio.get_event_loop_policy(), asyncio.WindowsSelectorEventLoopPolicy
+):
+    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError

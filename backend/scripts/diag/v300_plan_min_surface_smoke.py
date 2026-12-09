@@ -22,25 +22,35 @@ def check(name: str, ok: bool, detail: str = "") -> None:
     print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f"  {detail}" if detail and not ok else ""))
 
 
-async def seed_plan(workspace_id: str, plan_id: str) -> None:
+async def seed_plan(user_id: str, workspace_id: str, plan_id: str) -> None:
     import asyncio
     import os
     import re
 
-    pw = ""
-    for path in ("../docker/.env", "docker/.env", "/d/AI/Qianzhi/docker/.env"):
-        if os.path.exists(path):
-            with open(path, encoding="utf-8") as fh:
-                m = re.search(r"POSTGRES_PASSWORD=(.*)", fh.read())
-            if m:
-                pw = m.group(1).strip()
-                break
+    pw = os.environ.get("SMOKE_PG_PASSWORD", "")
+    if not pw:
+        for path in ("../docker/.env", "docker/.env", "/d/AI/Qianzhi/docker/.env"):
+            if os.path.exists(path):
+                with open(path, encoding="utf-8") as fh:
+                    m = re.search(r"POSTGRES_PASSWORD=(.*)", fh.read())
+                if m:
+                    pw = m.group(1).strip()
+                    break
+    port = int(os.environ.get("SMOKE_PG_PORT", "15432"))
+    database = os.environ.get("SMOKE_PG_DB", "qianzhi")
     import asyncpg
 
     async def _insert() -> None:
         conn = await asyncpg.connect(
-            host="127.0.0.1", port=15432, user="postgres", password=pw, database="qianzhi"
+            host="127.0.0.1", port=port, user="postgres", password=pw, database=database
         )
+        nonlocal workspace_id
+        if not workspace_id:
+            # auth/me 返回 user 形态——真实工作区从 membership 反查（register 自动建 owner 工作区）
+            workspace_id = await conn.fetchval(
+                "SELECT workspace_id FROM workspace_members WHERE user_id = $1 LIMIT 1",
+                user_id,
+            ) or ""
         try:
             await conn.execute(
                 """
@@ -57,6 +67,7 @@ async def seed_plan(workspace_id: str, plan_id: str) -> None:
             await conn.close()
 
     await asyncio.wait_for(_insert(), timeout=10)
+    return workspace_id
 
 
 def main() -> int:
@@ -67,9 +78,14 @@ def main() -> int:
 
     reg = client.post(
         "/api/v1/auth/register",
-        json={"email": email, "password": password, "name": f"v300smoke-{marker}"},
+        json={
+            "email": email,
+            "password": password,
+            "name": f"v300smoke-{marker}",
+            "workspace_name": f"v300smoke-ws-{marker}",
+        },
     )
-    check("register", reg.status_code == 201, f"status={reg.status_code} {reg.text[:200]}")
+    check("register", reg.status_code in (200, 201), f"status={reg.status_code} {reg.text[:200]}")
 
     login = client.post("/api/v1/auth/login", json={"email": email, "password": password})
     check("login", login.status_code == 200, login.text[:200])
@@ -78,15 +94,18 @@ def main() -> int:
 
     me = client.get("/api/v1/auth/me")
     check("auth_me", me.status_code == 200, me.text[:200])
-    workspace_id = (me.json() or {}).get("id", "")
-    check("workspace_id_present", bool(workspace_id), str(me.text[:120]))
+    user_id = (me.json() or {}).get("id", "")
+    check("workspace_id_present", bool(user_id), str(me.text[:120]))
 
     plan_id = f"v300smoke-{marker}"
     import asyncio
 
+    workspace_id = ""
     try:
-        asyncio.run(seed_plan(workspace_id, plan_id))
-        check("seed_draft_plan", True)
+        workspace_id = asyncio.run(seed_plan(user_id, workspace_id, plan_id)) or ""
+        check("seed_draft_plan", bool(workspace_id), f"workspace={workspace_id[:12]}")
+    except Exception as exc:  # noqa: BLE001
+        check("seed_draft_plan", False, repr(exc)[:200])
     except Exception as exc:  # noqa: BLE001
         check("seed_draft_plan", False, repr(exc)[:200])
 

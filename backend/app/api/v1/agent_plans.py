@@ -23,7 +23,7 @@ from app.db.session_factory import session_factory
 from app.services import agent_plan_service
 from app.services.agent_plan_service import PlanStatusError
 
-router = APIRouter(prefix="/api/v1/agent-plans", tags=["agent-plans"])
+router = APIRouter(tags=["agent-plans"])  # 前缀在 main.py 挂载处给（避免双前缀——v3.0.1 冒烟实测修正）
 
 
 class PinPlanRequest(BaseModel):
