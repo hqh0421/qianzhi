@@ -64,7 +64,9 @@ def _install(monkeypatch, *, can_manage: bool, plans):
 
     monkeypatch.setattr(creator_api.agent_plan_service, "list_plans", fake_list_plans)
     monkeypatch.setattr(
-        creator_api.identity_service, "has_capability", lambda role, cap: can_manage if cap == "integration.manage" else True
+        creator_api.identity_service,
+        "has_capability",
+        lambda role, cap: can_manage if cap == "integration.manage" else True,
     )
 
 

@@ -87,7 +87,15 @@ def main(base: str) -> int:
     pin = client.post(
         f"/api/v1/agent-plans/{plan_id}/pin",
         headers=headers,
-        json={"schedule": {"scheduleType": "interval", "intervalMinutes": 60, "nextRunAt": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() + 5)), "timezone": "Asia/Shanghai", "maxSteps": 4}},
+        json={
+            "schedule": {
+                "scheduleType": "interval",
+                "intervalMinutes": 60,
+                "nextRunAt": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() + 5)),
+                "timezone": "Asia/Shanghai",
+                "maxSteps": 4,
+            }
+        },
     )
     ok = pin.status_code == 200 and pin.json().get("status") == "pinned" and bool(pin.json().get("pinnedSchedule"))
     check("pin_bind_schedule", ok, pin.text[:200])
@@ -111,10 +119,18 @@ def main(base: str) -> int:
             first.get("planRevision") == 1 and str(first.get("contentHash", "")).startswith("sha256:"),
             json.dumps({k: first.get(k) for k in ("planRevision", "contentHash")}, ensure_ascii=False),
         )
-        check("run_terminal_succeeded", first.get("status") == "succeeded", f"status={first.get('status')}（真实模型通道缺失时 failed 亦为链路通）")
+        check(
+            "run_terminal_succeeded",
+            first.get("status") == "succeeded",
+            f"status={first.get('status')}（真实模型通道缺失时 failed 亦为链路通）",
+        )
 
     versions = client.get(f"/api/v1/agent-plans/{plan_id}/versions", headers=headers).json()
-    check("versions_lineage", versions.get("total", 0) >= 1 and len(versions.get("versions", [])) >= 1, str(versions)[:150])
+    check(
+        "versions_lineage",
+        versions.get("total", 0) >= 1 and len(versions.get("versions", [])) >= 1,
+        str(versions)[:150],
+    )
 
     audit = client.get(f"/api/v1/agent-plans/{plan_id}/audit", headers=headers)
     check("audit_view_readable", audit.status_code == 200, f"status={audit.status_code}")

@@ -11,8 +11,6 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-import pytest
-
 from app.models.agent_plan import PLAN_STATUS_PINNED, AgentPlan
 from app.services import agent_plan_service as plan_service
 

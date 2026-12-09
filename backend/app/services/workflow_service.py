@@ -15,11 +15,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.agent.tool_safety import approval_key
 from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_default_node_registry
+from app.core.nodes.catalog import FROZEN_NODE_TYPES
 from app.core.nodes.utils import build_node_inputs, canonicalize_start_variables, start_variable_key
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.core.workflow.edges import deduplicate_workflow_edges
 from app.core.workflow.guardrails import WorkflowGateError, validate_workflow_for_persistence
-from app.core.nodes.catalog import FROZEN_NODE_TYPES
 from app.libs.logging import get_logger, safe_log_preview
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.workflow_repository import WorkflowRepository
@@ -1444,7 +1444,8 @@ async def _run_workflow_with_slot(
             continue
 
         logger.info(
-            "Workflow node start: workflow=%s order=%d/%d node=%s title=%s type=%s upstream=%s downstream=%s timeout=%s retries=%s",
+            "Workflow node start: workflow=%s order=%d/%d node=%s title=%s type=%s"
+            " upstream=%s downstream=%s timeout=%s retries=%s",
             workflow_id,
             i + 1,
             len(plan.nodes),
@@ -1612,7 +1613,9 @@ async def _run_workflow_with_slot(
                 )
                 if retry_delay_ms > 0:
                     await asyncio.sleep(retry_delay_ms / 1000)
-        agent_approval_requests = node_result.outputs.get("approvalRequests") if isinstance(node_result.outputs, dict) else None
+        agent_approval_requests = (
+            node_result.outputs.get("approvalRequests") if isinstance(node_result.outputs, dict) else None
+        )
         if agent_approval_requests:
             request = agent_approval_requests[0]
             approval = {

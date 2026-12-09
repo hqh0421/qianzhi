@@ -153,7 +153,11 @@ async def retire_plan(plan_id: str, context: WorkspaceContext = Depends(current_
     "/{plan_id}/runs",
     dependencies=[Depends(require_workspace_capability("automation.read"))],
 )
-async def list_plan_runs(plan_id: str, offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=1, le=200)):
+async def list_plan_runs(
+    plan_id: str,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+):
     """钉住计划运行列表（PLAN-4 AC4）：运行记录带 plan_version + content_hash。"""
     result = await agent_plan_service.list_plan_runs(
         current_workspace_id(), plan_id, offset=offset, limit=limit
@@ -168,7 +172,11 @@ async def list_plan_runs(plan_id: str, offset: int = Query(default=0, ge=0), lim
     "/{plan_id}/versions",
     dependencies=[Depends(require_workspace_capability("automation.read"))],
 )
-async def list_plan_versions(plan_id: str, offset: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=500)):
+async def list_plan_versions(
+    plan_id: str,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
+):
     """计划版本线（PLAN-5 AC1）：版本化全保留的 draft 历史 + 当前形态，revision 升序。"""
     result = await agent_plan_service.list_plan_versions(
         current_workspace_id(), plan_id, offset=offset, limit=limit
