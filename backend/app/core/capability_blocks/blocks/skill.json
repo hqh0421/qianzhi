@@ -1,0 +1,17 @@
+{
+  "id": "skill",
+  "version": "capability-block/v1",
+  "title": "Skill 包执行（Agent Skills 标准对齐）",
+  "input_schema": { "type": "object", "required": ["skill_id"], "properties": { "skill_id": { "type": "string" }, "input": { "type": "object" } } },
+  "output_schema": { "type": "object", "properties": { "artifacts": { "type": "array" } } },
+  "side_effects": "external",
+  "idempotent": true,
+  "retry_safe": "manual",
+  "timeout_seconds": 3600,
+  "permissions": ["skill.run"],
+  "credentials": [],
+  "cancellable": true,
+  "recoverable": false,
+  "sandbox": { "mode": "container" },
+  "constraints": { "approval": "policy", "budget": { "maxDurationSeconds": 3600 } }
+}

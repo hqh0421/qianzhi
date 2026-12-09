@@ -1,0 +1,17 @@
+{
+  "id": "agent-loop",
+  "version": "capability-block/v1",
+  "title": "Agent 会话步骤编排执行（native runtime）",
+  "input_schema": { "type": "object", "required": ["objective"], "properties": { "objective": { "type": "string" } } },
+  "output_schema": { "type": "object", "properties": { "summary": { "type": "string" }, "conversation_id": { "type": "string" } } },
+  "side_effects": "internal",
+  "idempotent": false,
+  "retry_safe": "manual",
+  "timeout_seconds": 1800,
+  "permissions": ["automation.write"],
+  "credentials": [],
+  "cancellable": true,
+  "recoverable": true,
+  "sandbox": { "mode": "managed-runtime" },
+  "constraints": { "approval": "risk_only", "budget": { "maxSteps": 20 } }
+}

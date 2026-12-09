@@ -1,0 +1,17 @@
+{
+  "id": "knowledge-recall",
+  "version": "capability-block/v1",
+  "title": "知识检索召回（可见性门禁内）",
+  "input_schema": { "type": "object", "required": ["query"], "properties": { "query": { "type": "string" }, "knowledge_base_id": { "type": "string" } } },
+  "output_schema": { "type": "object", "properties": { "items": { "type": "array" } } },
+  "side_effects": "none",
+  "idempotent": true,
+  "retry_safe": "auto",
+  "timeout_seconds": 60,
+  "permissions": ["knowledge.read"],
+  "credentials": [],
+  "cancellable": true,
+  "recoverable": true,
+  "sandbox": { "mode": "in-process" },
+  "constraints": { "approval": "policy", "budget": {} }
+}

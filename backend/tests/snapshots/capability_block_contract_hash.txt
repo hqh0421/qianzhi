@@ -1,0 +1,5 @@
+5d86ee3ab1e34045e5ea844eab65248dfba3d82f154b78586e4e83b78fa4223f
+# capability-block/v1 冻结契约指纹快照（schema 全文 + 6 块 canonical JSON 的 sha256）
+# 变更规则（契约 §4）：冻结字段变更必须升契约版本（capability-block/v2）并在映射表登记后，
+# 显式更新本快照并在提交说明附理由。未经该流程的指纹不一致 = 守卫失败。
+# 基线 2026-12-09：V30-WP-CAP-2 初始六块（agent-loop/tool-call/knowledge-recall/skill/human-approval/wait-trigger）

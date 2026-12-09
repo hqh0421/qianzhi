@@ -1,0 +1,17 @@
+{
+  "id": "tool-call",
+  "version": "capability-block/v1",
+  "title": "工具与外部系统调用（MCP/HTTP）",
+  "input_schema": { "type": "object", "required": ["tool"], "properties": { "tool": { "type": "string" }, "arguments": { "type": "object" } } },
+  "output_schema": { "type": "object", "properties": { "result": {} } },
+  "side_effects": "external",
+  "idempotent": true,
+  "retry_safe": "auto",
+  "timeout_seconds": 300,
+  "permissions": ["automation.write", "integration.invoke"],
+  "credentials": ["integration:access-token"],
+  "cancellable": true,
+  "recoverable": true,
+  "sandbox": { "mode": "managed-runtime" },
+  "constraints": { "approval": "policy", "budget": { "maxToolCalls": 10 } }
+}

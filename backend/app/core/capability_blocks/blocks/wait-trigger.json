@@ -1,0 +1,17 @@
+{
+  "id": "wait-trigger",
+  "version": "capability-block/v1",
+  "title": "等待/定时/事件触发（复用 17 模块触发语义与 03 持久队列）",
+  "input_schema": { "type": "object", "required": ["schedule"], "properties": { "schedule": { "type": "object" } } },
+  "output_schema": { "type": "object", "properties": { "fired": { "type": "boolean" } } },
+  "side_effects": "none",
+  "idempotent": true,
+  "retry_safe": "auto",
+  "timeout_seconds": 86400,
+  "permissions": ["automation.write"],
+  "credentials": [],
+  "cancellable": true,
+  "recoverable": true,
+  "sandbox": { "mode": "in-process" },
+  "constraints": { "approval": "policy", "budget": {} }
+}

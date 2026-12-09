@@ -1,0 +1,17 @@
+{
+  "id": "human-approval",
+  "version": "capability-block/v1",
+  "title": "人工审批挂起（durable approval：等待不占 worker）",
+  "input_schema": { "type": "object", "required": ["question"], "properties": { "question": { "type": "string" } } },
+  "output_schema": { "type": "object", "required": ["decision"], "properties": { "decision": { "enum": ["approved", "rejected"] } } },
+  "side_effects": "internal",
+  "idempotent": true,
+  "retry_safe": "manual",
+  "timeout_seconds": 86400,
+  "permissions": ["automation.write"],
+  "credentials": [],
+  "cancellable": true,
+  "recoverable": true,
+  "sandbox": { "mode": "in-process" },
+  "constraints": { "approval": "manual", "budget": {} }
+}

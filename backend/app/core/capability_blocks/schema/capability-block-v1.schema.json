@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "capability-block/v1",
+  "title": "Capability Block Manifest v1",
+  "description": "能力块 manifest 契约（冻结字段，见 doc/tech/workflow/CAPABILITY_BLOCK_CONTRACT.md §3/§4；冻结字段变更必须升版本 capability-block/v2）",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "version",
+    "title",
+    "input_schema",
+    "output_schema",
+    "side_effects",
+    "idempotent",
+    "retry_safe",
+    "timeout_seconds",
+    "permissions",
+    "credentials",
+    "cancellable",
+    "recoverable",
+    "sandbox",
+    "constraints"
+  ],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
+    "version": { "const": "capability-block/v1" },
+    "title": { "type": "string", "minLength": 1 },
+    "input_schema": { "type": "object" },
+    "output_schema": { "type": "object" },
+    "side_effects": { "enum": ["none", "internal", "external"] },
+    "idempotent": { "type": "boolean" },
+    "retry_safe": { "enum": ["auto", "manual"] },
+    "timeout_seconds": { "type": "integer", "minimum": 1, "maximum": 86400 },
+    "permissions": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+    "credentials": { "type": "array", "items": { "type": "string" } },
+    "cancellable": { "type": "boolean" },
+    "recoverable": { "type": "boolean" },
+    "sandbox": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": { "mode": { "type": "string", "minLength": 1 } }
+    },
+    "constraints": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approval"],
+      "properties": {
+        "budget": { "type": "object" },
+        "approval": { "enum": ["risk_only", "manual", "policy"] }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "side_effects": { "const": "external" } }, "required": ["side_effects"] },
+      "then": { "properties": { "idempotent": { "const": true } }, "required": ["idempotent"] }
+    }
+  ]
+}
