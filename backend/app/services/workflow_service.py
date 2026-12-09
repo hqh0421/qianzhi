@@ -18,7 +18,8 @@ from app.core.nodes import NodeExecutionContext, NodeExecutionResult, create_def
 from app.core.nodes.utils import build_node_inputs, canonicalize_start_variables, start_variable_key
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.core.workflow.edges import deduplicate_workflow_edges
-from app.core.workflow.guardrails import validate_workflow_for_persistence
+from app.core.workflow.guardrails import WorkflowGateError, validate_workflow_for_persistence
+from app.core.nodes.catalog import FROZEN_NODE_TYPES
 from app.libs.logging import get_logger, safe_log_preview
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.workflow_repository import WorkflowRepository
@@ -597,6 +598,38 @@ async def update_workflow_pinned_db(
     )
 
 
+async def _reject_new_frozen_nodes(
+    repo: WorkflowRepository, workflow_id: str, workflow: dict, tenant_id: str | None
+) -> None:
+    """FRZ-2 存量只读兼容闸门（V30-WP-FRZ-2）：禁止新增冻结节点实例。
+
+    口径（NODE_CONTRACT_FREEZE_V3 冻结清单定稿 §C6 缺省）：存量冻结节点实例
+    可打开、可按原样运行、参数可编辑；**新增实例一律拒绝**（legacy_node_frozen）。
+    save_workflow_db 是全部图写路径（保存/copilot 确认/生成/agent 编辑/预览）的
+    唯一闸口，在本层拦截即可全覆盖。
+    """
+    incoming_nodes = workflow.get("nodes") or []
+    if not incoming_nodes:
+        return
+    existing_row = await repo.get(workflow_id, tenant_id=tenant_id)
+    existing_ids: set[str] = set()
+    if existing_row is not None:
+        existing_ids = {node.id for node in await repo.get_nodes(workflow_id)}
+    new_frozen = [
+        f"{node.get('id')}({node.get('type')})"
+        for node in incoming_nodes
+        if isinstance(node, dict)
+        and node.get("type") in FROZEN_NODE_TYPES
+        and str(node.get("id")) not in existing_ids
+    ]
+    if new_frozen:
+        raise WorkflowGateError(
+            "legacy_node_frozen: 新增冻结节点 " + ", ".join(new_frozen[:10])
+            + "——细粒度节点库已冻结（存量只读兼容：参数可编辑、不可新增），"
+            "请改用计划/能力块编排（见 doc/tech/agent/NODE_CONTRACT_FREEZE_V3.md）"
+        )
+
+
 async def save_workflow_db(
     session: AsyncSession,
     workflow: dict,
@@ -618,6 +651,7 @@ async def save_workflow_db(
     enrich_workflow_metadata(workflow)
     validate_workflow_for_persistence(workflow, reject_lint=reject_lint)
     repo = WorkflowRepository(session)
+    await _reject_new_frozen_nodes(repo, str(workflow.get("id") or ""), workflow, tenant_id)
     row = await repo.upsert_definition(workflow, tenant_id=tenant_id)
     if tenant_id:
         from app.services.workflow_schedule_service import WorkflowScheduleService

@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { getBlock } from '@/blocks/registry'
+import { getBlock, isFrozenBlockType } from '@/blocks/registry'
 import { useWorkflowStore } from '@/stores/workflow'
 import { BlockIcon } from './block-icon'
 import { getNodeControlOutputPorts } from './dynamic-outputs'
@@ -156,6 +156,11 @@ function WorkflowBlockComponent({ id, data, selected }: NodeProps) {
         </div>
 
         {!enabled ? <span className="workflowNodeOff">已禁用</span> : null}
+        {isFrozenBlockType(blockType) ? (
+          <span className="workflowNodeLegacy" title="细粒度节点已冻结：可按原样运行与编辑参数，不可新增同类节点；建议迁移到计划/能力块编排">
+            legacy
+          </span>
+        ) : null}
         {StatusIcon ? (
           <span className={`workflowNodeStatus ${stepStatus || ''}`}>
             <StatusIcon

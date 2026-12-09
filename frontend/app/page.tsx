@@ -26,6 +26,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { logout } from '@/lib/auth-session'
+import { isFrozenBlockType } from '@/blocks/registry'
 import { useAuth } from '@/components/auth/auth-boundary'
 import type { WorkflowCopilotToolCall, WorkflowDefinition, WorkflowDiff, WorkflowSettings, WorkflowStarterVariable } from '@/lib/workflows'
 import { cancelWorkflowPreview as cancelWorkflowPreviewRequest, confirmWorkflowPreview as confirmWorkflowPreviewRequest, resolveWorkflowRunApproval, toWorkflowSavePayload } from '@/lib/workflows'
@@ -1627,7 +1628,19 @@ export default function HomePage() {
                   }}
                 />
               )}
-              workflowCanvas={<WorkflowCanvas onNodeSelect={() => setRightTab('config')} />}
+              workflowCanvas={(
+                <>
+                  {workflow?.id && canvasNodes.some((node) => {
+                    const blockType = (node.data as { blockType?: string }).blockType || node.type
+                    return blockType ? isFrozenBlockType(blockType) : false
+                  }) ? (
+                    <div className="legacyNodeBanner">
+                      本流程包含已冻结的细粒度节点（legacy）：可继续按原样运行、参数可编辑；不可新增同类节点。新的编排请使用计划 / 能力块（详见节点库冻结登记）。
+                    </div>
+                  ) : null}
+                  <WorkflowCanvas onNodeSelect={() => setRightTab('config')} />
+                </>
+              )}
             />
           )}
         />

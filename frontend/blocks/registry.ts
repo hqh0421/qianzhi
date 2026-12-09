@@ -1049,16 +1049,50 @@ export function hydrateBlockSchemas(schemas: NodeSchemaProjection[]): void {
   }
 }
 
+// v3.0 细粒度节点库冻结（V30-WP-FRZ-2）：节点库（新建/编辑的添加面）不再提供冻结类型。
+// 清单与后端 app/core/nodes/catalog.py FROZEN_NODE_TYPES 保持同步——新增节点类型须两侧同批归类；
+// 存量流程渲染仍经 getBlock()（不过滤），冻结节点显示 legacy 标识。
+export const FROZEN_BLOCK_TYPES: ReadonlySet<string> = new Set([
+  'agent',
+  'api',
+  'calculator',
+  'classifier',
+  'code',
+  'datetime',
+  'evaluator',
+  'file',
+  'file_parser',
+  'human_approval',
+  'json',
+  'knowledge',
+  'list',
+  'llm',
+  'param-extract',
+  'router',
+  'search',
+  'table',
+  'template',
+  'tool',
+  'translate',
+  'var-agg',
+  'variable',
+  'wait',
+])
+
+export function isFrozenBlockType(type: string): boolean {
+  return FROZEN_BLOCK_TYPES.has(type)
+}
+
 export function getAllBlocks(): BlockConfig[] {
-  return Object.values(blocks)
+  return Object.values(blocks).filter((block) => !FROZEN_BLOCK_TYPES.has(block.type))
 }
 
 export function getBlocksByCategory(category: BlockConfig['category']): BlockConfig[] {
-  return Object.values(blocks).filter((block) => block.category === category)
+  return Object.values(blocks).filter((block) => block.category === category && !FROZEN_BLOCK_TYPES.has(block.type))
 }
 
 export function getBlocksByNodeCategory(nodeCategory: NodeCategory): BlockConfig[] {
-  return Object.values(blocks).filter((block) => block.nodeCategory === nodeCategory)
+  return Object.values(blocks).filter((block) => block.nodeCategory === nodeCategory && !FROZEN_BLOCK_TYPES.has(block.type))
 }
 
 export function getAllBlockTypes(): string[] {
