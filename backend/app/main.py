@@ -20,6 +20,7 @@ from app.api.v1 import (
     agent_session,
     agent_trigger,
     conversation,
+    creator,
     data_table,
     directory,
     file,
@@ -270,6 +271,7 @@ app.include_router(integrations.oauth_callback_router, prefix="/api/v1/integrati
 app.include_router(agent_session.router, prefix="/api/v1/agents/sessions", tags=["Agent Sessions"])
 app.include_router(agent_trigger.router, prefix="/api/v1/agent-triggers", tags=["Agent Triggers"])
 app.include_router(agent_plans.router, prefix="/api/v1/agent-plans", tags=["Agent Plans"])
+app.include_router(creator.router)
 app.include_router(agent_access_token.router, prefix="/api/v1/agent-access-tokens", tags=["Agent Access Tokens"])
 app.include_router(model_gateway.router, prefix="/api/v1/model-gateway", tags=["Model Gateway"])
 app.include_router(directory.router, prefix="/api/v1/directory", tags=["Directory"])

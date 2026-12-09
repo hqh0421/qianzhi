@@ -1,0 +1,240 @@
+/* 组合创作入口（V30-WP-CR-1 薄面）——对齐 tablesResource* 平台设计语言 */
+
+.creatorResourcePage {
+  min-height: 100vh;
+  background: #f5f7fb;
+  color: #171717;
+  padding: 32px 28px 48px;
+}
+
+.creatorTopBreadcrumb,
+.creatorResourceHeader,
+.creatorCard {
+  max-width: 1100px;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.creatorTopBreadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 24px;
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.creatorTopBreadcrumb a {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #6b7280;
+  text-decoration: none;
+}
+
+.creatorTopBreadcrumb a:hover {
+  color: #2563eb;
+}
+
+.creatorTopBreadcrumb .current {
+  color: #171717;
+  font-weight: 600;
+}
+
+.creatorResourceHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.creatorResourceTitle {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.creatorResourceIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+  color: #4f46e5;
+}
+
+.creatorResourceTitle h1 {
+  margin: 0;
+  color: #171717;
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.creatorResourceTitle p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #6b7280;
+}
+
+.creatorHeaderActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.creatorButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  color: #374151;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.creatorButton:hover:not(:disabled) {
+  border-color: #a5b4fc;
+  background: #f9fafb;
+}
+
+.creatorBanner {
+  max-width: 1100px;
+  margin: 0 auto 20px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+  color: #3730a3;
+  font-size: 13px;
+}
+
+.creatorBannerError {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.creatorCard {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.creatorCardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.creatorCardHead h2 {
+  margin: 0;
+  color: #172033;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.creatorHint {
+  color: #9ca3af;
+  font-size: 12px;
+}
+
+.creatorEmpty {
+  margin: 0;
+  color: #6b7280;
+  font-size: 13px;
+}
+
+.creatorRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 9px 10px;
+  border: 1px solid #eef2f7;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #4b5563;
+}
+
+.creatorRow strong {
+  color: #171717;
+  font-weight: 650;
+}
+
+.creatorMeta {
+  color: #9ca3af;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+.creatorChip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  background: #f3f4f6;
+  color: #4b5563;
+}
+
+.creatorChip.on {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.creatorChip.off {
+  background: #f3f4f6;
+  color: #6b7280;
+}
+
+.creatorChip.draft {
+  background: #f3f4f6;
+  color: #4b5563;
+}
+
+.creatorChip.approved {
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.creatorChip.pinned {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.creatorChip.retired {
+  background: #fffbeb;
+  color: #b45309;
+}
+
+@media (max-width: 980px) {
+  .creatorResourcePage {
+    padding: 22px 16px 36px;
+  }
+
+  .creatorResourceHeader {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
