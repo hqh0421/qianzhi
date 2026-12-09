@@ -8,6 +8,8 @@
 
 当前状态：[工作流生产化进度](../../progress/WORKFLOW_PRODUCTION_PROGRESS.md)
 
+> **语义登记（2026-12-09，v3.0）**：工作流新语义 = **被钉住的计划**（fixed plan）。钉住计划的确定性复跑经触发运行域执行（`trigger_type=pinned_plan`，run 即队列项，执行租约/取消/审批等待均为 03 三件套持久语义）；计划数据结构与三形态见 [PLAN_DATA_MODEL](PLAN_DATA_MODEL.md)，执行编排驱动 agent 会话（risk_only）。画布引擎侧 durable coordinator 留后续批次；存量画布工作流执行路径不变（只读兼容）。
+
 本文只描述当前执行架构和稳定契约，不维护排期或完成度。
 
 运行输入的字段模型、来源、优先级、结构化传输和单节点依赖推导以[工作流节点定义、生成与运行输入统一契约](WORKFLOW_NODE_INPUT_CONTRACT.md)为准。
