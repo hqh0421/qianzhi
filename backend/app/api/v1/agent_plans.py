@@ -149,5 +149,52 @@ async def retire_plan(plan_id: str, context: WorkspaceContext = Depends(current_
     return agent_plan_service.serialize_plan(plan)
 
 
+@router.get(
+    "/{plan_id}/runs",
+    dependencies=[Depends(require_workspace_capability("automation.read"))],
+)
+async def list_plan_runs(plan_id: str, offset: int = Query(default=0, ge=0), limit: int = Query(default=50, ge=1, le=200)):
+    """钉住计划运行列表（PLAN-4 AC4）：运行记录带 plan_version + content_hash。"""
+    result = await agent_plan_service.list_plan_runs(
+        current_workspace_id(), plan_id, offset=offset, limit=limit
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    items, total = result
+    return {"runs": items, "total": total, "offset": offset, "limit": limit}
+
+
+@router.get(
+    "/{plan_id}/versions",
+    dependencies=[Depends(require_workspace_capability("automation.read"))],
+)
+async def list_plan_versions(plan_id: str, offset: int = Query(default=0, ge=0), limit: int = Query(default=100, ge=1, le=500)):
+    """计划版本线（PLAN-5 AC1）：版本化全保留的 draft 历史 + 当前形态，revision 升序。"""
+    result = await agent_plan_service.list_plan_versions(
+        current_workspace_id(), plan_id, offset=offset, limit=limit
+    )
+    if result is None:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    rows, total = result
+    return {
+        "versions": [agent_plan_service.serialize_plan_version(row) for row in rows],
+        "total": total,
+        "offset": offset,
+        "limit": limit,
+    }
+
+
+@router.get(
+    "/{plan_id}/versions/{revision}",
+    dependencies=[Depends(require_workspace_capability("automation.read"))],
+)
+async def get_plan_version(plan_id: str, revision: int):
+    """单一版本详情（PLAN-5 AC1：跨工作区 / 非谱系版本统一 404）。"""
+    row = await agent_plan_service.get_plan_version(current_workspace_id(), plan_id, revision)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Plan version not found")
+    return agent_plan_service.serialize_plan_version(row)
+
+
 # _plan_or_404 预留：后续接线运行面时复用（当前最小面各端点直接走服务层校验）
 __all__ = ["router", "_plan_or_404"]

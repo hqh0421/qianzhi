@@ -10,6 +10,8 @@ draft 亦可直接 retired。draft 版本化全保留（审计视图需要历史
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -26,6 +28,7 @@ from app.models.agent_plan import (
     PLAN_STATUS_TRANSITIONS,
     AgentPlan,
 )
+from app.models.agent_trigger import AgentTriggerRun
 from app.services.agent_event_store import replay_agent_events
 
 logger = get_logger("service.agent_plan")
@@ -289,3 +292,149 @@ def serialize_plan(plan: AgentPlan) -> dict[str, Any]:
         "createdAt": plan.created_at.isoformat() if plan.created_at else None,
         "updatedAt": plan.updated_at.isoformat() if plan.updated_at else None,
     }
+
+
+# ── V30-WP-PLAN-4/5：版本线与钉住运行投影（只读数据面）──────────────────
+
+
+def canonical_content_hash(plan: AgentPlan) -> str:
+    """计划版本内容指纹（只读派生）：同内容同哈希，跨运行稳定。
+
+    v3.0 为读取时派生（钉住内容不可变，故同版本哈希恒定）；v3.1 AUD-2
+    版本 diff 落地时升为钉住时存储（hash 落行）。
+    """
+    payload = {"title": plan.title, "steps": plan.steps or []}
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    return f"sha256:{digest.hexdigest()}"
+
+
+def serialize_plan_version(plan: AgentPlan) -> dict[str, Any]:
+    """版本序列化：计划行 + 内容指纹（PLAN-4 AC4 / PLAN-5 AC1）。"""
+    data = serialize_plan(plan)
+    data["contentHash"] = canonical_content_hash(plan)
+    return data
+
+
+def serialize_plan_run(
+    run: Any,
+    *,
+    plan_revision: int,
+    content_hash: str,
+) -> dict[str, Any]:
+    """钉住计划运行投影（agent_trigger_runs 行 trigger_type=pinned_plan）。"""
+    return {
+        "id": run.id,
+        "status": run.status,
+        "triggerType": run.trigger_type,
+        "eventSummary": run.event_summary,
+        "conversationId": run.run_ref_id,
+        "terminalReason": run.terminal_reason,
+        "cost": run.cost or {},
+        "startedAt": run.started_at.isoformat() if run.started_at else None,
+        "finishedAt": run.finished_at.isoformat() if run.finished_at else None,
+        "planRevision": plan_revision,
+        "contentHash": content_hash,
+    }
+
+
+async def list_plan_versions(
+    workspace_id: str,
+    plan_id: str,
+    *,
+    offset: int = 0,
+    limit: int = 100,
+) -> tuple[list[AgentPlan], int] | None:
+    """版本线（版本化全保留的 draft 历史 + 当前形态），revision 升序。
+
+    版本谱系 = 同 workspace + 同 conversation（无会话来源的计划只含自身）。
+    跨工作区 / 不存在的计划返回 None（API 层 404，对齐 05/FR-4 口径）。
+    """
+    plan = await get_plan(workspace_id, plan_id)
+    if plan is None:
+        return None
+    async with session_factory.create_session() as session:
+        conditions = [AgentPlan.workspace_id == workspace_id]
+        if plan.conversation_id:
+            conditions.append(AgentPlan.conversation_id == plan.conversation_id)
+        else:
+            conditions.append(AgentPlan.id == plan.id)
+        total = (
+            await session.execute(select(func.count()).select_from(AgentPlan).where(*conditions))
+        ).scalar_one()
+        rows = (
+            (
+                await session.execute(
+                    select(AgentPlan)
+                    .where(*conditions)
+                    .order_by(AgentPlan.plan_revision.asc())
+                    .offset(max(0, offset))
+                    .limit(max(1, min(limit, 500)))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return list(rows), int(total)
+
+
+async def get_plan_version(workspace_id: str, plan_id: str, revision: int) -> AgentPlan | None:
+    """单一版本详情（谱系校验：revision 必须属于该计划的版本线）。"""
+    plan = await get_plan(workspace_id, plan_id)
+    if plan is None:
+        return None
+    async with session_factory.create_session() as session:
+        conditions = [AgentPlan.workspace_id == workspace_id, AgentPlan.plan_revision == revision]
+        if plan.conversation_id:
+            conditions.append(AgentPlan.conversation_id == plan.conversation_id)
+        else:
+            conditions.append(AgentPlan.id == plan.id)
+        row = (await session.execute(select(AgentPlan).where(*conditions))).scalars().first()
+        if row is not None:
+            session.expunge(row)
+        return row
+
+
+async def list_plan_runs(
+    workspace_id: str,
+    plan_id: str,
+    *,
+    offset: int = 0,
+    limit: int = 50,
+) -> tuple[list[dict[str, Any]], int] | None:
+    """钉住计划运行列表（PLAN-4 AC4：带 plan_version + content_hash）。
+
+    数据源 = agent_trigger_runs 行（trigger_type=pinned_plan, trigger_id=plan:<id>），
+    即 03 持久队列的 run 即队列项投影——不复制运行记录（18/FR-10 v2.0：读路径投影）。
+    """
+    plan = await get_plan(workspace_id, plan_id)
+    if plan is None:
+        return None
+    revision = plan.plan_revision
+    hash_ = canonical_content_hash(plan)
+    async with session_factory.create_session() as session:
+        conditions = [
+            AgentTriggerRun.workspace_id == workspace_id,
+            AgentTriggerRun.trigger_id == f"plan:{plan_id}",
+            AgentTriggerRun.trigger_type == "pinned_plan",
+        ]
+        total = (
+            await session.execute(select(func.count()).select_from(AgentTriggerRun).where(*conditions))
+        ).scalar_one()
+        rows = (
+            (
+                await session.execute(
+                    select(AgentTriggerRun)
+                    .where(*conditions)
+                    .order_by(AgentTriggerRun.created_at.desc())
+                    .offset(max(0, offset))
+                    .limit(max(1, min(limit, 200)))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        items = [
+            serialize_plan_run(row, plan_revision=revision, content_hash=hash_)
+            for row in rows
+        ]
+        return items, int(total)
