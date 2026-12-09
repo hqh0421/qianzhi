@@ -40,7 +40,7 @@ command -v uv >/dev/null 2>&1 || python -m pip install --quiet uv
 
 cd "$ROOT/backend"
 
-echo "==> [1/4] alembic single-head check (base=$BASE)"
+echo "==> [1/5] alembic single-head check (base=$BASE)"
 heads_file="$(mktemp)"
 uv run --frozen alembic heads > "$heads_file"
 head_count="$(grep -c '[0-9a-f]' "$heads_file" || true)"
@@ -51,10 +51,10 @@ if [ "$head_count" -ne 1 ]; then
 fi
 rm -f "$heads_file"
 
-echo "==> [2/4] full pytest"
+echo "==> [2/5] full pytest"
 uv run --frozen python -m pytest tests -q
 
-echo "==> [3/4] incremental ruff (changed py files since $BASE)"
+echo "==> [3/5] incremental ruff (changed py files since $BASE)"
 changed_file="$(mktemp)"
 git -C "$ROOT" diff --name-only --diff-filter=ACMR "$BASE" -- backend \
   | sed 's#^backend/##' | grep '\.py$' > "$changed_file" || true
@@ -68,7 +68,7 @@ else
 fi
 rm -f "$changed_file"
 
-echo "==> [4/4] production image dependency closure (18/FR-1)"
+echo "==> [4/5] production image dependency closure (18/FR-1)"
 IMAGE_TAG="${APP_IMAGE_TAG:-}"
 if [ -z "$IMAGE_TAG" ]; then
   echo "SKIP: APP_IMAGE_TAG not set, image closure assertion deferred to deploy kernel gate (18/FR-4)"
@@ -84,4 +84,11 @@ else
   echo "SKIP: local image qianzhi-backend:${IMAGE_TAG} not found, assertion deferred to deploy kernel gate (18/FR-4)"
 fi
 
-echo "== ci-gate passed =="
+
+echo "==> [5/5] event-loop sync-blocking guard (v3.0.1 P6)"
+python "$ROOT/scripts/event_loop_guard.py" "$ROOT/backend/app"
+if [ $? -ne 0 ]; then
+  echo "== ci-gate failed =="
+  exit 1
+fi
+echo "== ci-gate passed (5 gates) =="

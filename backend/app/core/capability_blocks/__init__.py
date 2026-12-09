@@ -47,7 +47,11 @@ def frozen_contract_hash() -> str:
     指纹变化 = 冻结字段变更，必须升契约版本并显式更新快照附理由。
     """
     digest = hashlib.sha256()
-    digest.update(SCHEMA_PATH.read_bytes())
+    # 行尾归一化（v3.0.1 补）：Windows core.autocrlf checkout 把工作区转成
+    # CRLF，原始字节哈希会把「平台检出差异」误判成「冻结字段变更」——schema
+    # 全文按 LF 归一后进哈希（blocks 侧经 json.loads 归一，不受影响）。
+    schema_text = SCHEMA_PATH.read_text(encoding="utf-8").replace("\r\n", "\n")
+    digest.update(schema_text.encode("utf-8"))
     for path in sorted(BLOCKS_DIR.glob("*.json")):
         canonical = json.dumps(json.loads(path.read_text(encoding="utf-8")), sort_keys=True, ensure_ascii=False)
         digest.update(canonical.encode("utf-8"))

@@ -667,7 +667,7 @@ async def autolayout_workflow(
     _csrf: None = Depends(require_csrf_token),
 ):
     """自动调整工作流节点布局（对齐 Sim autolayout API）。"""
-    from app.core.workflow.autolayout import apply_autolayout
+    from app.core.workflow.autolayout import apply_autolayout_async
 
     logger.info("POST /workflows/%s/autolayout", workflow_id)
     session = session_factory.create_session()
@@ -689,7 +689,8 @@ async def autolayout_workflow(
 
     nodes = workflow.get("nodes", [])
     edges = workflow.get("edges", [])
-    layouted_nodes = apply_autolayout(nodes, edges)
+    # v3.0.1 P2（A2）：ELK 子进程改异步——事件循环不再被冻结至多 30s。
+    layouted_nodes = await apply_autolayout_async(nodes, edges)
 
     # 保存布局后的节点位置
     workflow["nodes"] = layouted_nodes

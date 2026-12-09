@@ -197,3 +197,77 @@ class TestFailedEventErrorKind:
         assert failed[-1][2].get("error_kind") == "snapshot_unavailable", (
             "failed 事件必须带细分错误码（不再是无差别的裸失败）"
         )
+
+
+class TestNativeResourcesBoundedOpen:
+    """P5（B1）：runtime 资源 open 有界超时+有限重试——无限挂起变有界失败。"""
+
+    def test_start_gives_up_after_bounded_attempts(self, monkeypatch):
+        import asyncio
+
+        from app.services import agent_native_runtime_resources as nrr
+
+        calls = {"n": 0}
+
+        class _SlowPersistence:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            class _OpenCtx:
+                async def __aenter__(self):
+                    await asyncio.sleep(999)  # 模拟隧道黑洞（无界等待）
+
+                async def __aexit__(self, *exc):
+                    return False
+
+            def open(self, *, setup=False):
+                calls["n"] += 1
+                return self._OpenCtx()
+
+        monkeypatch.setattr(nrr, "PostgresAgentPersistence", _SlowPersistence)
+        monkeypatch.setattr(nrr.settings, "database_url", "postgresql+asyncpg://u:p@h/db", raising=False)
+        resources = nrr.AgentNativeRuntimeResources()
+        resources.OPEN_TIMEOUT_SECONDS = 0.05
+        resources.OPEN_MAX_ATTEMPTS = 3
+        resources.OPEN_RETRY_DELAY_SECONDS = 0.01
+
+        async def main():
+            started = asyncio.get_event_loop().time()
+            with pytest.raises(RuntimeError, match="bounded attempts"):
+                await resources.start()
+            return asyncio.get_event_loop().time() - started
+
+        elapsed = asyncio.run(main())
+        assert calls["n"] == 3, "恰好 3 次有界重试"
+        assert elapsed < 5, f"有界失败（实测 {elapsed:.1f}s）——不得无限挂起"
+        assert resources._stack is None and resources._persistence is None
+
+    def test_start_succeeds_when_open_returns(self, monkeypatch):
+        from app.services import agent_native_runtime_resources as nrr
+
+        class _OkPersistence:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            class _OpenCtx:
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *exc):
+                    return False
+
+            def open(self, *, setup=False):
+                return self._OpenCtx()
+
+        opened = {}
+
+        async def _fake_aclose(self):
+            opened["closed"] = True
+
+        monkeypatch.setattr(nrr, "PostgresAgentPersistence", _OkPersistence)
+        monkeypatch.setattr(nrr.settings, "database_url", "postgresql+asyncpg://u:p@h/db", raising=False)
+        resources = nrr.AgentNativeRuntimeResources()
+        asyncio.run(resources.start())
+        assert resources._persistence is not None
+        asyncio.run(resources.stop())
+        assert resources._persistence is None

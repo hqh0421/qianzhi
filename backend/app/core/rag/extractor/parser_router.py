@@ -181,9 +181,12 @@ class ParserRouter:
                 e,
             )
             # 尝试使用 ExtractProcessor 作为回退
+            # v3.0.1 P1（A1）：解析重操作出事件循环线程。
+            import asyncio
+
             from app.core.rag.extractor.extract_processor import ExtractProcessor
 
-            return ExtractProcessor.extract(file_path, source_name=source_name)
+            return await asyncio.to_thread(ExtractProcessor.extract, file_path, source_name=source_name)
 
 
 # 默认解析器注册

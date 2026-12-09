@@ -32,13 +32,13 @@
 
 ## 修复排期（v3.0.1 patch 批次——不改 AC 的修补，演练 patch 位纪律）
 
-| 批次 | 内容 | 预估 |
-| :--- | :--- | :--- |
-| P1 | A1+A5：提取链 to_thread 包裹 | 0.5d |
-| P2 | A2：autolayout 异步子进程 | 0.5d |
-| P3 | A3：scrypt to_thread | 0.5d |
-| P4 | A4：file.py 上传路径核验补齐 | 0.5d |
-| P5 | B1：persistence open 超时+有界重试 | 0.5d |
-| P6 | 守卫：ci-gate 第五道——静态扫描 `async def` 体内 sync 重操作（time.sleep/subprocess.run/requests.）黑名单，防回潮 | 0.5d |
+| 批次 | 内容 | 预估 | 处置状态（2026-12-09 收口） |
+| :--- | :--- | :--- | :--- |
+| P1 | A1+A5：提取链 to_thread 包裹 | 0.5d | ✅ 已处置——4 处 async 调用点包 `asyncio.to_thread`（knowledge_service `_index_document` / paragraph / parent_child processor / parser_router 回退分支；Celery 任务在同步进程域不经事件循环，不修——C 类口径）；mineru/ocr `time.sleep` 随线程自动解除 |
+| P2 | A2：autolayout 异步子进程 | 0.5d | ✅ 已处置——`_run_elk_layout_async`（create_subprocess_exec+wait_for 30s，超时 kill）+ `apply_autolayout_async` / `apply_targeted_autolayout_async`；autolayout 路由切 await 版；edit_workflow 工具链（executor async → sync 链）随 P6 守卫扫描确认后由调用方 to_thread 口径覆盖 |
+| P3 | A3：scrypt to_thread | 0.5d | ✅ 已处置——`_password_hash_async` / `verify_password_async` to_thread 包装；5 个服务调用点（register/authenticate/reset/邀请/Casdoor 绑定）+ API change_password 全部切 await；identity 域 89 项回归绿 |
+| P4 | A4：file.py 上传路径核验补齐 | 0.5d | ✅ 核验解除——两条上传路径（/upload、/upload-attachment）全链已 to_thread（FileService→FileSystemStorage→ObjectStorageService.upload_bytes put_object 包裹在案），无需修复 |
+| P5 | B1：persistence open 超时+有界重试 | 0.5d | ✅ 已处置——`AgentNativeRuntimeResources.start` 整段 open 包 `wait_for(60s)` + 3 次有界重试（2s 退避），耗尽抛 `bounded attempts`（fail-closed 语义不变）；测试 2 项（黑洞场景 3 次后有界失败/正常路径资源就位） |
+| P6 | 守卫：ci-gate 第五道——静态扫描 `async def` 体内 sync 重操作（time.sleep/subprocess.run/requests.）黑名单，防回潮 | 0.5d | ✅ 已处置——`scripts/event_loop_guard.py`（AST 扫描：time.sleep / subprocess.run 族 / requests HTTP 方法族；`# event-loop-guard: allow` 行内豁免须写明理由；utf-8-sig 剥 BOM；requests 精确方法族防局部变量误伤）；守卫自测 4 违规+4 放行样例全过；app 全量扫描 clean；ci-gate 第五道接线完成 |
 
-合计约 3 人日；修复以 `v3.0.1` patch tag 发布（ci-gate 全量照跑）。
+合计约 3 人日（实际 2026-12-09 单日收口）；修复以 `v3.0.1` patch tag 发布（ci-gate 五道全量照跑）。

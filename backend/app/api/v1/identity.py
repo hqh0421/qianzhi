@@ -472,9 +472,10 @@ async def change_password(
     user: User = Depends(current_user),
     session: AsyncSession = Depends(get_session),
 ):
-    if not identity_service.verify_password(body.current_password, user.password_hash):
+    # v3.0.1 P3：scrypt 出事件循环线程
+    if not await identity_service.verify_password_async(body.current_password, user.password_hash):
         raise HTTPException(status_code=400, detail="当前密码错误")
-    user.password_hash = identity_service._password_hash(body.new_password)
+    user.password_hash = await identity_service._password_hash_async(body.new_password)
     current_token = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else (access_cookie or "")
     await identity_service.revoke_other_sessions(session, user.id, current_token)
     await identity_service.append_audit_log(

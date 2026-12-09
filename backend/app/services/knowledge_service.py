@@ -9,8 +9,8 @@ from pathlib import Path
 import redis
 from sqlalchemy import select
 
-from app.config import settings
 from app.api.v1.identity import current_actor_context
+from app.config import settings
 from app.core.rag.embedding.cached_embedding import CachedEmbedding
 from app.core.rag.embedding.openai_embedding import OpenAIEmbedding
 from app.core.rag.entities.document import Document
@@ -232,7 +232,9 @@ class KnowledgeService:
         )
         return embedding, vector_store, keyword_store, index_processor, retrieval_service
 
-    async def create_kb(self, workspace_id: str, req: CreateKnowledgeBaseRequest, *, created_by: str | None = None) -> dict:
+    async def create_kb(
+        self, workspace_id: str, req: CreateKnowledgeBaseRequest, *, created_by: str | None = None
+    ) -> dict:
         import uuid
         from datetime import datetime, timezone
 
@@ -892,7 +894,11 @@ class KnowledgeService:
 
         if file_path:
             from app.core.rag.extractor.extract_processor import ExtractProcessor
-            documents = ExtractProcessor.extract(
+
+            # v3.0.1 P1（事件循环冻结 A1）：PDF 解析（paddle/mineru，内含轮询
+            # sleep）是秒~分钟级同步重操作，必须出线程——不冻结全实例并发。
+            documents = await asyncio.to_thread(
+                ExtractProcessor.extract,
                 file_path,
                 source_name=doc.name,
                 parser_id=parser_id or kb.parser_id,
@@ -929,7 +935,11 @@ class KnowledgeService:
                     content=content,
                     content_type=content_type,
                     token_count=len(content) // 2,
-                    vector_id=vector_by_id.get(chunk.metadata.get("doc_id", ""), "") if chunk.metadata.get("chunk_type") != "parent" else "",
+                    vector_id=(
+                        vector_by_id.get(chunk.metadata.get("doc_id", ""), "")
+                        if chunk.metadata.get("chunk_type") != "parent"
+                        else ""
+                    ),
                     position=i,
                     block_type=chunk.metadata.get("chunk_type", "chunk"),
                     parent_id=chunk.metadata.get("parent_id", ""),
@@ -949,7 +959,11 @@ class KnowledgeService:
         """将数据库 JSON 规则规范化为分块引擎的强类型配置。"""
         rule = await self.get_process_rule(kb_id, workspace_id)
         values = rule.get("rules") or {}
-        logger.info("Using process rule for indexing: kb=%s strategy=%s", kb_id, values.get("strategy", values.get("chunk_mode", "recursive")))
+        logger.info(
+            "Using process rule for indexing: kb=%s strategy=%s",
+            kb_id,
+            values.get("strategy", values.get("chunk_mode", "recursive")),
+        )
         return ProcessingRule(
             mode=rule.get("mode", "custom"),
             segmentation=SegmentationConfig(

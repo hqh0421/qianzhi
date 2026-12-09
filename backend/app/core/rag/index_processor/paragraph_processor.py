@@ -35,7 +35,10 @@ class ParagraphIndexProcessor(BaseIndexProcessor):
 
     async def extract(self, file_path: str, source_name: str | None = None) -> list[Document]:
         """提取文档内容。"""
-        return ExtractProcessor.extract(file_path, source_name=source_name)
+        # v3.0.1 P1（A1）：解析重操作出事件循环线程。
+        import asyncio
+
+        return await asyncio.to_thread(ExtractProcessor.extract, file_path, source_name=source_name)
 
     async def transform(
         self,

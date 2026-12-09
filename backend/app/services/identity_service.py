@@ -5,18 +5,25 @@ import re
 import secrets
 import smtplib
 from collections import defaultdict, deque
-from email.message import EmailMessage
 from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage
 
-from fastapi import HTTPException, status
 import redis
+from fastapi import HTTPException, status
 from sqlalchemy import case, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.libs.logging import get_logger
-from app.models.identity import AuditLog, AuthSession, PasswordResetToken, User, Workspace, WorkspaceMember, WorkspaceRole
-
+from app.models.identity import (
+    AuditLog,
+    AuthSession,
+    PasswordResetToken,
+    User,
+    Workspace,
+    WorkspaceMember,
+    WorkspaceRole,
+)
 
 ROLE_CAPABILITIES: dict[str, set[str]] = {
     WorkspaceRole.OWNER.value: {
@@ -288,6 +295,21 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
+# v3.0.1 P3（A3）：scrypt 单次 ~100ms CPU——事件循环内同步调用会让每次登录
+# 卡循环 ~100ms、并发登录排队放大。async 入口一律走 to_thread（OpenSSL 释放
+# GIL 后线程池并行产生真实收益）；sync 版保留给非事件循环上下文。
+async def _password_hash_async(password: str, salt: bytes | None = None) -> str:
+    import asyncio
+
+    return await asyncio.to_thread(_password_hash, password, salt)
+
+
+async def verify_password_async(password: str, stored: str) -> bool:
+    import asyncio
+
+    return await asyncio.to_thread(verify_password, password, stored)
+
+
 def _slug(value: str) -> str:
     return (re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-") or "workspace")[:60]
 
@@ -394,7 +416,7 @@ async def register(session: AsyncSession, *, email: str, password: str, name: st
     email = email.lower().strip()
     if await session.scalar(select(User.id).where(User.email == email)):
         raise HTTPException(status_code=409, detail="该邮箱已注册")
-    user = User(email=email, name=name.strip(), password_hash=_password_hash(password))
+    user = User(email=email, name=name.strip(), password_hash=await _password_hash_async(password))
     workspace = Workspace(name=workspace_name.strip(), slug=await unique_slug(session, workspace_name))
     session.add_all([user, workspace])
     await session.flush()
@@ -459,7 +481,7 @@ async def reset_password(session: AsyncSession, token: str, new_password: str) -
     user = await session.get(User, row.user_id) if row else None
     if not row or not user:
         raise HTTPException(status_code=400, detail="重置链接无效或已过期")
-    user.password_hash = _password_hash(new_password)
+    user.password_hash = await _password_hash_async(new_password)
     row.used_at = datetime.now(UTC)
     await revoke_other_sessions(session, user.id, "")
     return user
@@ -515,7 +537,7 @@ def send_workspace_invitation_email(email: str, workspace_name: str, token: str)
 async def authenticate(session: AsyncSession, email: str, password: str, *, ip_address: str = "") -> User:
     ensure_login_allowed(email, ip_address)
     user = await session.scalar(select(User).where(User.email == email.lower().strip()))
-    if not user or not user.is_active or not verify_password(password, user.password_hash):
+    if not user or not user.is_active or not await verify_password_async(password, user.password_hash):
         record_login_failure(email, ip_address)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="邮箱或密码错误", headers={"WWW-Authenticate": "Bearer"})
     clear_login_failures(email, ip_address)
@@ -545,7 +567,7 @@ async def provision_casdoor_user(session: AsyncSession, profile: dict[str, str])
         email=email,
         name=profile["name"] or username,
         # 不可登录的随机密码：统一账号用户如需密码登录，走管理员重置/找回流程
-        password_hash=_password_hash(secrets.token_urlsafe(32)),
+        password_hash=await _password_hash_async(secrets.token_urlsafe(32)),
         casdoor_sub=profile["sub"],
     )
     session.add(user)
@@ -578,7 +600,7 @@ async def provision_casdoor_user(session: AsyncSession, profile: dict[str, str])
 async def bind_casdoor_user(session: AsyncSession, profile: dict[str, str], email: str, password: str) -> User:
     """③ 绑定确认：本地账号密码校验通过后才落 casdoor_sub（防接管的关键步骤）。"""
     user = await session.scalar(select(User).where(User.email == email.lower().strip()))
-    if not user or not user.is_active or not verify_password(password, user.password_hash):
+    if not user or not user.is_active or not await verify_password_async(password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="邮箱或密码错误", headers={"WWW-Authenticate": "Bearer"})
     claimed = await session.scalar(select(User).where(User.casdoor_sub == profile["sub"], User.id != user.id))
     if claimed is not None:

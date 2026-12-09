@@ -62,9 +62,12 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
 
     async def extract(self, file_path: str, source_name: str | None = None) -> list[Document]:
         """提取文档内容。"""
+        import asyncio
+
         from app.core.rag.extractor.extract_processor import ExtractProcessor
 
-        return ExtractProcessor.extract(file_path, source_name=source_name)
+        # v3.0.1 P1（A1）：解析重操作出事件循环线程。
+        return await asyncio.to_thread(ExtractProcessor.extract, file_path, source_name=source_name)
 
     async def transform(
         self,
@@ -94,12 +97,18 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
                 parent_id = f"parent_{uuid.uuid4()}"
                 parent = Document(
                     page_content=doc.page_content,
-                    metadata={**doc.metadata, "chunk_type": "parent", "parent_id": parent_id, "doc_id": str(uuid.uuid4())},
+                    metadata={
+                        **doc.metadata, "chunk_type": "parent",
+                        "parent_id": parent_id, "doc_id": str(uuid.uuid4()),
+                    },
                     content_type="table",
                 )
                 child = Document(
                     page_content=doc.page_content,
-                    metadata={**doc.metadata, "chunk_type": "child", "parent_id": parent_id, "parent_content": doc.page_content, "doc_id": str(uuid.uuid4())},
+                    metadata={
+                        **doc.metadata, "chunk_type": "child", "parent_id": parent_id,
+                        "parent_content": doc.page_content, "doc_id": str(uuid.uuid4()),
+                    },
                     content_type="table",
                 )
                 parent.children = [child]
@@ -189,7 +198,9 @@ class ParentChildIndexProcessor(BaseIndexProcessor):
                 if not child.metadata.get("doc_id"):
                     child.metadata["doc_id"] = str(uuid.uuid4())
                 child.metadata["segment_id"] = child.metadata["doc_id"]
-                child.metadata["document_id"] = doc.metadata.get("knowledge_document_id", doc.metadata.get("source", ""))
+                child.metadata["document_id"] = doc.metadata.get(
+            "knowledge_document_id", doc.metadata.get("source", "")
+        )
                 child.metadata["document_name"] = doc.metadata.get("source", "")
                 all_child_docs.append(child)
 
