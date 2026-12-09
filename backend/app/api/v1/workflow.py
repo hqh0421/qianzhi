@@ -14,6 +14,7 @@ from app.api.v1.identity import (
     require_csrf_token,
     require_workspace_capability,
 )
+from app.config import settings
 from app.core.agent.node_catalog import build_exposed_node_catalog
 from app.core.agent.node_catalog import get_node_schema as build_node_schema_by_type
 from app.core.nodes import create_default_node_registry
@@ -21,6 +22,7 @@ from app.core.workflow import WorkflowValidationError
 from app.core.workflow.guardrails import WorkflowGateError, validate_workflow_for_persistence
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
+from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.schemas.agent_chat import AgentChatRequest
 from app.schemas.copilot import (
     WorkflowCopilotEditRequest,
@@ -424,6 +426,43 @@ async def list_workflow_runs(workflow_id: str, limit: int = 20):
         await session.rollback()
         logger.exception("List workflow runs failed")
         raise
+    finally:
+        await session.close()
+
+
+@router.get(
+    "/runs/{run_id}",
+    dependencies=[Depends(require_workspace_capability("workflow.run"))],
+)
+async def get_workflow_run_detail(run_id: str):
+    """运行详情轮询端点（V30-WP-03-2 AC2：queued 模式下轮询至终态）。"""
+    session = session_factory.create_session()
+    try:
+        repository = WorkflowRunRepository(session)
+        run = await repository.get(run_id, tenant_id=current_workspace_id())
+        if run is None:
+            raise HTTPException(status_code=404, detail="Workflow run not found")
+        # 行内联投影（与既有 runs 列表同口径的 camelCase 形状）
+        return {
+            "id": run.id,
+            "workflowId": run.workflow_id,
+            "workflowName": run.workflow_name,
+            "workflowHash": run.workflow_hash or "",
+            "targetNodeId": run.target_node_id or "",
+            "status": run.status,
+            "input": run.input,
+            "output": run.output,
+            "steps": run.steps or [],
+            "progress": len(run.steps or []),
+            "model": run.model,
+            "tokens": run.tokens,
+            "durationMs": run.duration_ms,
+            "createdAt": run.created_at.isoformat() if run.created_at else "",
+            "actorUserId": run.actor_user_id,
+            "approvalId": run.approval_id,
+            "approvalStatus": run.approval_status or "",
+            "error": "",
+        }
     finally:
         await session.close()
 
@@ -923,6 +962,42 @@ async def run_workflow(
     logger.info("POST /workflows/run workflowId=%s inputKeys=%s", body.workflow_id, sorted(body.inputs))
     config = await _load_model_config()
     run_id = f"wfr_{uuid.uuid4().hex}"
+
+    # V30-WP-03-2：queued 模式——写 run + 入队后返回（独立 worker 认领执行，
+    # 重启不丢在途任务）；inprocess 保持既有进程内执行（应急回退口径）。
+    if settings.workflow_execution_mode == "queued":
+        payload = await workflow_service.enqueue_workflow_run(
+            body.workflow_id,
+            input_text,
+            workspace_id=current_workspace_id(),
+            actor_user_id=context.user.id if context.user else None,
+            target_node_id=body.node_id,
+            input_variables=body.inputs,
+            workflow_snapshot=body.workflow_snapshot if body.node_id else None,
+            pinned_step_outputs=body.pinned_step_outputs if body.node_id else None,
+            run_id=run_id,
+            model=(config or {}).get("model") if isinstance(config, dict) else getattr(config, "model", ""),
+        )
+        async with session_factory.create_session() as audit_session:
+            await identity_service.append_audit_log(
+                audit_session,
+                workspace_id=current_workspace_id(),
+                actor_id=context.user.id if context.user else None,
+                action="workflow.run.enqueued",
+                resource_type="workflow",
+                resource_id=body.workflow_id,
+                metadata={"runId": run_id, "mode": "queued"},
+            )
+            await audit_session.commit()
+        return {
+            "id": payload.get("id") or run_id,
+            "workflowId": body.workflow_id,
+            "status": "queued",
+            "runId": run_id,
+            "output": "",
+            "steps": [],
+            "progress": 0,
+        }
 
     session = session_factory.create_session()
     try:

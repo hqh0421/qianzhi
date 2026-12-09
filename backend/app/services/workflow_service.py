@@ -20,6 +20,7 @@ from app.core.nodes.utils import build_node_inputs, canonicalize_start_variables
 from app.core.workflow import GraphPlanner, WorkflowValidationError
 from app.core.workflow.edges import deduplicate_workflow_edges
 from app.core.workflow.guardrails import WorkflowGateError, validate_workflow_for_persistence
+from app.db.session_factory import session_factory
 from app.libs.logging import get_logger, safe_log_preview
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.workflow_repository import WorkflowRepository
@@ -2545,3 +2546,81 @@ async def _execute_node(
         }
 
     return {"status": "succeeded", "output": f"{node['title']}：节点执行完成。"}
+
+
+# ── 持久队列入队（V30-WP-03-2，v3.0）──────────────────────────
+
+
+async def enqueue_workflow_run(
+    workflow_id: str,
+    input_text: str,
+    *,
+    workspace_id: str,
+    actor_user_id: str | None = None,
+    invocation_source: str = "platform",
+    target_node_id: str | None = None,
+    input_variables: dict[str, object] | None = None,
+    workflow_snapshot: dict | None = None,
+    pinned_step_outputs: dict[str, str] | None = None,
+    run_id: str | None = None,
+    model: str = "",
+) -> dict:
+    """queued 模式入口（03-2）：写 run（queued）+ 入队后返回，不执行。
+
+    * run 行先落（GET /workflows/runs/{id} 可轮询），worker 认领后调用既有
+      执行器（尾部持久化已是 update-or-create——入队建行被复用，无重复）；
+    * 幂等：同 run_id 重复入队返回既有行；
+    * 执行输入随队列 payload 携带（input_variables/node_id/resume 等调度
+      参数），workflow 定义 worker 侧按 workflow_id 从库读；
+    * 返回形态与既有 run 响应同构（id/status 字段在），status="queued"。
+    """
+    from app.repositories.workflow_run_queue_repository import WorkflowRunQueueRepository
+    from app.repositories.workflow_run_repository import WorkflowRunRepository
+
+    run_id = str(run_id or f"wfr_{int(time.time() * 1000)}")
+    async with session_factory.create_session() as session:
+        workflow = await get_workflow_db(session, workflow_id, tenant_id=workspace_id) if session else get_workflow(workflow_id)
+        payload = {
+            "id": run_id,
+            "workflowId": workflow_id,
+            "workflowName": (workflow or {}).get("name", ""),
+            "workflowHash": workflow_definition_hash(workflow) if workflow else None,
+            "targetNodeId": target_node_id or "",
+            "invocationSource": invocation_source,
+            "input": input_text,
+            "output": "",
+            "status": "queued",
+            "steps": [],
+            "currentStep": 0,
+            "progress": 0,
+            "model": model,
+            "tokens": 0,
+            "durationMs": 0,
+            "actorUserId": actor_user_id,
+            "traceSpans": [],
+            "traceSummary": {"spanCount": 0, "hasErrors": False},
+            "checkpoint": {},
+        }
+        repository = WorkflowRunRepository(session)
+        existing = await repository.get(run_id, tenant_id=workspace_id)
+        if existing is None:
+            await repository.create_with_steps(payload, tenant_id=workspace_id)
+        queue_repo = WorkflowRunQueueRepository(session)
+        await queue_repo.enqueue(
+            run_id=run_id,
+            workspace_id=workspace_id,
+            workflow_id=workflow_id,
+            payload={
+                "inputText": input_text[:5000],
+                "inputVariables": input_variables or {},
+                "targetNodeId": target_node_id or "",
+                "pinnedStepOutputs": pinned_step_outputs or {},
+                "workflowSnapshot": workflow_snapshot or {},
+                "invocationSource": invocation_source,
+                "actorUserId": actor_user_id,
+                "model": model,
+            },
+        )
+        await session.commit()
+    logger.info("Workflow run enqueued: id=%s workflow=%s source=%s", run_id, workflow_id, invocation_source)
+    return payload

@@ -124,6 +124,14 @@ class Settings(BaseSettings):
     )
     agent_native_max_concurrent_runs: int = Field(default=32, gt=0, le=1024)
     agent_native_capacity_wait_seconds: float = Field(default=1, ge=0, le=30)
+    # 工作流执行模式（V30-WP-03-2，v3.0）：inprocess = API 进程内执行（既有
+    # 语义，应急回退口径）；queued = 写 run + 入队后返回，独立 worker 认领
+    # 执行（重启不丢在途任务）。仅作部署开关，不做运行时切换。
+    workflow_execution_mode: str = Field(default="inprocess")
+    workflow_worker_lease_ttl_seconds: int = Field(default=90, ge=10, le=600)
+    workflow_worker_heartbeat_seconds: int = Field(default=30, ge=5, le=120)
+    workflow_worker_claim_batch: int = Field(default=3, ge=1, le=20)
+    workflow_worker_concurrency: int = Field(default=4, ge=1, le=32)
     # 单条工具结果进入模型上下文的字符上限；超出留头留尾并标注省略量。
     # 0 表示关闭截断。各工具自身还有更细的 maxChars 参数，这里是全局兜底。
     agent_harness_tool_result_max_chars: int = Field(default=8000, ge=0, le=200000)
