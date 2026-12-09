@@ -1,0 +1,4 @@
+f15da9f4c4c76f92c456abd69983bdb65c78c22d40a35226ed970e482ae133fa
+# 冻结节点定义指纹快照（24 个冻结节点的 normalize 后定义 canonical JSON sha256）
+# 变更规则：细粒度节点已冻结废弃（停止新增能力）——定义变更须附冻结登记理由并显式更新本快照。
+# 基线 2026-12-09：V30-WP-FRZ-1 初始冻结（NODE_CONTRACT_FREEZE_V3.md §1 + FRZ-1 定稿清单）

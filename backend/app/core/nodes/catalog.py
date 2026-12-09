@@ -20,6 +20,49 @@ FALLIBLE_NODE_TYPES: frozenset[str] = frozenset({
 # on every fallible node and is activated only when the node execution fails.
 ERROR_HANDLE = "error"
 
+# ── 细粒度节点库冻结（v3.0，NODE_CONTRACT_FREEZE_V3.md §1 + V30-WP-FRZ-1）──
+# 旧维度细粒度节点停止新增能力（不新增节点类型、不扩展字段语义）；存量流程只读
+# 兼容（可打开、可读、可按原样运行——V30-WP-FRZ-2 落地交互面）。逐类结论：
+#   冻结 = 被 capability-block/v1 六块替代的旧维度单步节点（replacedBy 指向能力块）；
+#   保留 = 触发/边界结构（start/end/webhook/schedule_trigger）与确定性编排结构
+#          （condition/loop/iteration/merge/parallel——编排语义，非旧维度功能节点）。
+# 机械口径：本集合内节点定义的任何变更使 tests/test_node_catalog_freeze.py 快照
+# 守卫失败，须显式更新快照并附理由（"停止新增能力"的快照化执行）。
+FROZEN_NODE_TYPES: frozenset[str] = frozenset({
+    "agent", "api", "calculator", "classifier", "code", "datetime",
+    "evaluator", "file", "file_parser", "human_approval", "json",
+    "knowledge", "list", "llm", "param-extract", "router", "search",
+    "table", "template", "tool", "translate", "var-agg", "variable", "wait",
+})
+
+# 冻结节点 → 替代能力块（capability-block/v1，doc/tech/workflow/CAPABILITY_BLOCK_CONTRACT.md §2）
+FROZEN_NODE_REPLACEMENTS: Dict[str, str] = {
+    "agent": "agent-loop",
+    "llm": "agent-loop",
+    "classifier": "agent-loop",
+    "router": "agent-loop",
+    "evaluator": "agent-loop",
+    "param-extract": "agent-loop",
+    "code": "tool-call",
+    "tool": "tool-call",
+    "api": "tool-call",
+    "search": "tool-call",
+    "file": "tool-call",
+    "template": "tool-call",
+    "variable": "tool-call",
+    "calculator": "tool-call",
+    "datetime": "tool-call",
+    "json": "tool-call",
+    "list": "tool-call",
+    "table": "tool-call",
+    "translate": "tool-call",
+    "file_parser": "tool-call",
+    "var-agg": "tool-call",
+    "knowledge": "knowledge-recall",
+    "human_approval": "human-approval",
+    "wait": "wait-trigger",
+}
+
 
 def _port(port_id: str, title: str, value_type: str | None = None) -> Dict[str, str]:
     port: Dict[str, str] = {"id": port_id, "title": title}
@@ -827,6 +870,11 @@ def _normalize_node_definition(definition: NodeDefinition) -> NodeDefinition:
     # failures can be routed to a recovery branch. Non-fallible nodes (pure
     # logic / passthrough) never trigger error routing.
     normalized["fallible"] = node_type in FALLIBLE_NODE_TYPES
+    # v3.0 细粒度节点库冻结（FRZ-1）：冻结标记与替代能力块随目录透传，
+    # 供 node-schemas 消费方（编辑器节点库过滤/存量流程 legacy 标识）使用。
+    if node_type in FROZEN_NODE_TYPES:
+        normalized["frozen"] = True
+        normalized["replacedBy"] = FROZEN_NODE_REPLACEMENTS.get(node_type)
     # A node may opt in to interactive single-node test parameters.  This is
     # deliberately separate from data inputs and control-flow handles.
     normalized.setdefault("runtimeInputs", deepcopy(normalized.get("inputs") or []))

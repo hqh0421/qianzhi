@@ -24,3 +24,19 @@
 
 - 能力插件 manifest + 契约测试 + 沙箱执行声明的**完整规格**与可迁移包 A1 合并评估（v3.0 之后独立立项，走模块级需求评审——PRODUCT_DIRECTION §立项与排期含义）；
 - 存量细粒度流程只读兼容的退役时间点随生产部署节奏另定。
+
+## 冻结清单定稿（V30-WP-FRZ-1，2026-12-09）
+
+> 机械口径：`app/core/nodes/catalog.py` 的 `FROZEN_NODE_TYPES`（快照守卫 `tests/test_node_catalog_freeze.py`）。逐类评审结论如下。
+
+| 类别 | 节点 | 结论 | 理由 |
+| :--- | :--- | :--- | :--- |
+| 冻结 | agent、llm、classifier、router、evaluator、param-extract | ✅ replacedBy=`agent-loop` | 语义/AI 单步节点，由 agent-loop 能力块承载 |
+| 冻结 | code、tool、api、search、file、template、variable、calculator、datetime、json、list、table、translate、file_parser、var-agg | ✅ replacedBy=`tool-call` | 旧维度功能/数据操作单步节点，由 tool-call 承载（search 功能本体经 agent 工具链继续存在，冻结的是节点粒度非功能） |
+| 冻结 | knowledge | ✅ replacedBy=`knowledge-recall` | 知识检索单步节点 |
+| 冻结 | human_approval | ✅ replacedBy=`human-approval` | 审批单步节点（durable approval 语义随能力块） |
+| 冻结 | wait | ✅ replacedBy=`wait-trigger` | 等待单步节点（PRD 03 §3.2 的 Durable Wait 需求池随新语义并入能力块） |
+| 保留 | start、end、webhook、schedule_trigger | ✅ 保留 | 触发/边界结构，执行容器语义 |
+| 保留 | condition、loop、iteration、merge、parallel | ✅ 保留 | 确定性编排结构（存量流程运行必需；新计划由步骤序列承载编排，不依赖新画布） |
+
+存量兼容边界（C6 缺省口径）：可打开、可读、可按原样运行；禁止新增冻结节点；存量冻结节点参数可编辑。交互面（节点库过滤 / legacy 标识 / 保存拒绝）随 V30-WP-FRZ-2 落地。

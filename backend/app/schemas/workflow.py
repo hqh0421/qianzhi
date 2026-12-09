@@ -283,6 +283,9 @@ class WorkflowNodeDefinitionSchema(BaseSchema):
     flow: WorkflowNodeFlowSchema = Field(default_factory=WorkflowNodeFlowSchema)
     sub_blocks: list[WorkflowNodeSubBlockSchema] = Field(default_factory=list, alias="subBlocks")
     handler_available: bool = Field(default=False, alias="handlerAvailable")
+    # v3.0 细粒度节点库冻结（FRZ-1）：冻结类型与替代能力块随 node-schemas 透传
+    frozen: bool = Field(default=False)
+    replaced_by: str | None = Field(default=None, alias="replacedBy")
 
     model_config = ConfigDict(populate_by_name=True)
 
