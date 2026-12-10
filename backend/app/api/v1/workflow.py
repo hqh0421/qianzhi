@@ -22,6 +22,7 @@ from app.core.workflow import WorkflowValidationError
 from app.core.workflow.guardrails import WorkflowGateError, validate_workflow_for_persistence
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
+from app.repositories.workflow_run_queue_repository import QueueRecordMissingError, QueueStatusError
 from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.schemas.agent_chat import AgentChatRequest
 from app.schemas.copilot import (
@@ -531,9 +532,119 @@ async def cancel_workflow_run(
     _context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
-    if not workflow_service.cancel_active_workflow_run(run_id, current_workspace_id()):
-        raise HTTPException(status_code=409, detail="运行不存在、已结束或不在当前服务进程")
-    return {"ok": True, "runId": run_id, "status": "cancelling"}
+    if workflow_service.cancel_active_workflow_run(run_id, current_workspace_id()):
+        return {"ok": True, "runId": run_id, "status": "cancelling"}
+    # V30-WP-03-4 跨实例取消：本进程无活动执行（queued 模式的 run 在 worker 进程）
+    # → 请求落库（queued 行直接终态 / leased 行置标志位），持有租约的 worker 在
+    # 下一个检查点停机。无队列记录（inprocess 模式已结束/未知 run）保持既有 409 口径。
+    session = session_factory.create_session()
+    try:
+        row = await workflow_service.request_workflow_run_cancel(
+            session=session, run_id=run_id, workspace_id=current_workspace_id()
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=_context.user.id if _context.user else None,
+            action="workflow.run.cancel_requested",
+            resource_type="workflow_run",
+            resource_id=run_id,
+            metadata={"queueStatus": row.status, "channel": "queue"},
+        )
+        await session.commit()
+    except QueueRecordMissingError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail="运行不存在、已结束或不在当前服务进程") from exc
+    except QueueStatusError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        logger.exception("Cancel workflow run failed")
+        raise
+    finally:
+        await session.close()
+    return {"ok": True, "runId": run_id, "status": "cancelled" if row.status == "cancelled" else "cancelling"}
+
+
+@router.post("/runs/{run_id}/pause")
+async def pause_workflow_run(
+    run_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """暂停运行（V30-WP-03-4 跨实例 lifecycle）：请求落库——未认领的 run 立即
+    paused；执行中的 run 由 worker 在安全点落续跑基准后释放（响应 pausing）。
+    记录不存在/不属于本工作区 → 404；非 queued/leased 状态（已暂停、终态）→ 409。
+    """
+    session = session_factory.create_session()
+    try:
+        row = await workflow_service.request_workflow_run_pause(
+            session=session, run_id=run_id, workspace_id=current_workspace_id()
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="workflow.run.pause_requested",
+            resource_type="workflow_run",
+            resource_id=run_id,
+            metadata={"queueStatus": row.status},
+        )
+        await session.commit()
+    except QueueRecordMissingError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=404, detail="Workflow run not found") from exc
+    except QueueStatusError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        logger.exception("Pause workflow run failed")
+        raise
+    finally:
+        await session.close()
+    return {"ok": True, "runId": run_id, "status": "paused" if row.status == "paused" else "pausing"}
+
+
+@router.post("/runs/{run_id}/resume")
+async def resume_workflow_run(
+    run_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
+    _csrf: None = Depends(require_csrf_token),
+):
+    """恢复已暂停的运行（V30-WP-03-4）：paused → queued 重新入队，任一 worker 认领
+    后经队列保存的续跑基准续跑（已完成步骤不重跑）。
+    记录不存在/不属于本工作区 → 404；非 paused 状态 → 409。
+    """
+    session = session_factory.create_session()
+    try:
+        row = await workflow_service.request_workflow_run_resume(
+            session=session, run_id=run_id, workspace_id=current_workspace_id()
+        )
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="workflow.run.resumed",
+            resource_type="workflow_run",
+            resource_id=run_id,
+            metadata={"queueStatus": row.status, "attempt": row.attempt},
+        )
+        await session.commit()
+    except QueueRecordMissingError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=404, detail="Workflow run not found") from exc
+    except QueueStatusError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except Exception:
+        await session.rollback()
+        logger.exception("Resume workflow run failed")
+        raise
+    finally:
+        await session.close()
+    return {"ok": True, "runId": run_id, "status": "queued"}
 
 
 @router.post("/runs/{run_id}/retry")

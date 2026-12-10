@@ -22,8 +22,20 @@ from app.core.workflow.edges import deduplicate_workflow_edges
 from app.core.workflow.guardrails import WorkflowGateError, validate_workflow_for_persistence
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger, safe_log_preview
+from app.models.workflow_run_queue import (
+    QUEUE_STATUS_CANCELLED,
+    QUEUE_STATUS_LEASED,
+    QUEUE_STATUS_PAUSED,
+    QUEUE_STATUS_QUEUED,
+    WorkflowRunQueue,
+)
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.workflow_repository import WorkflowRepository
+from app.repositories.workflow_run_queue_repository import (
+    QueueRecordMissingError,
+    QueueStatusError,
+    WorkflowRunQueueRepository,
+)
 from app.repositories.workflow_run_repository import WorkflowRunRepository
 from app.services.workflow_trace_service import build_run_trace_payload
 from app.utils.datetime import format_datetime
@@ -40,8 +52,11 @@ IDEMPOTENCY_CACHE_TTL_SECONDS = 300
 MAX_CONCURRENT_RUNS_PER_WORKFLOW = 2
 
 # V1 single-process execution snapshot. It preserves completed/current steps
-# when an SSE task is cancelled before the normal final persistence path. A
-# cross-process durable coordinator remains a V2 production concern.
+# when a task is cancelled before the normal final persistence path. The same
+# snapshot is the resume-baseline carrier for the durable queue (V30-WP-03-4):
+# ``resumeState`` mirrors the engine state at the last step boundary so the
+# worker can hand a paused run to the checkpoint resume path (see
+# ``build_resume_checkpoint``).
 _ACTIVE_RUN_SNAPSHOTS: dict[str, dict] = {}
 _ACTIVE_RUN_TASKS: dict[str, tuple[str, asyncio.Task]] = {}
 WorkflowRunEventCallback = Callable[[str, dict], Awaitable[None]]
@@ -67,18 +82,87 @@ def _store_active_run_snapshot(
     steps: list[dict],
     current_step: dict | None = None,
     total_tokens: int = 0,
+    resume_state: dict | None = None,
 ) -> None:
     snapshot_steps = copy.deepcopy(steps)
     if current_step:
         snapshot_steps.append(copy.deepcopy(current_step))
-    _ACTIVE_RUN_SNAPSHOTS[run_id] = {
+    snapshot: dict = {
         "steps": snapshot_steps,
         "totalTokens": total_tokens,
     }
+    if resume_state:
+        # ``workflow`` 只存引用：引擎执行期不改写定义，基准构建时再深拷贝
+        workflow_ref = resume_state.get("workflow")
+        snapshot["resumeState"] = {
+            key: copy.deepcopy(value) for key, value in resume_state.items() if key != "workflow"
+        }
+        snapshot["resumeState"]["workflow"] = workflow_ref
+    _ACTIVE_RUN_SNAPSHOTS[run_id] = snapshot
 
 
 def _pop_active_run_snapshot(run_id: str) -> dict:
     return _ACTIVE_RUN_SNAPSHOTS.pop(run_id, {})
+
+
+def take_active_run_snapshot(run_id: str) -> dict:
+    """取走活动运行快照（worker 侧取消/暂停收口读取已完成步骤的既有机制）。"""
+    return _pop_active_run_snapshot(run_id)
+
+
+#: 运行行的终态（终态不被取消/暂停回写覆盖）
+_RUN_TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled", "expired"})
+
+
+def build_resume_checkpoint(
+    run_id: str,
+    snapshot: dict | None = None,
+    *,
+    reason: str = "user_paused",
+) -> dict:
+    """从活动运行快照构建续跑基准（V30-WP-03-4 durable pause）。
+
+    与审批挂起 checkpoint（``_pause_workflow_for_approval``）同构：恢复时作为
+    ``run_workflow(resume_checkpoint=...)`` 入参走引擎既有续跑路径——
+    ``_run_workflow_with_slot`` 按 ``nextIndex`` 跳过已完成步骤（已完成步骤
+    不重跑），从下一个待执行节点继续。
+
+    * ``steps``：已完成步骤（status 非 running/pending）；进行中的一步丢弃，
+      恢复后重跑（at-least-once，与故障续跑同口径）；
+    * ``nextIndex``：下一个待执行节点在执行计划中的下标（= 已完成步骤数，
+      引擎每轮迭代恰追加一步的不变量）；
+    * ``workflow``：暂停时的流程定义（恢复不回读最新定义，与审批续跑一致）。
+
+    快照缺失（尚未进入执行循环即被暂停）→ 空基准：恢复即从头执行。返回值
+    已做 JSON 规范化，可直接落 JSONB（队列 ``payload["resume"]``）。
+    """
+    snapshot = snapshot if snapshot is not None else _ACTIVE_RUN_SNAPSHOTS.get(run_id)
+    state = dict((snapshot or {}).get("resumeState") or {})
+    completed = [
+        copy.deepcopy(step)
+        for step in (snapshot or {}).get("steps") or []
+        if step.get("status") not in ("running", "pending")
+    ]
+    started_at = state.get("startedAt")
+    checkpoint = {
+        "runId": run_id,
+        "pauseReason": reason,
+        "pausedAt": _current_node_time_iso(),
+        "steps": completed,
+        "stepOutputs": state.get("stepOutputs") or {},
+        "variables": state.get("variables") or {},
+        "activeEdgeIds": sorted(state.get("activeEdgeIds") or []),
+        "errorBranchTaken": list(state.get("errorBranchTaken") or []),
+        "totalTokens": int((snapshot or {}).get("totalTokens") or 0),
+        "startedAt": started_at or time.time(),
+        "elapsedMs": int((time.time() - started_at) * 1000) if started_at else 0,
+        "nextIndex": len(completed),
+        "workflowId": state.get("workflowId") or "",
+        "workflowHash": state.get("workflowHash") or "",
+        "targetNodeId": state.get("targetNodeId") or "",
+        "workflow": copy.deepcopy(state.get("workflow")),
+    }
+    return json.loads(json.dumps(checkpoint, ensure_ascii=False, default=str))
 
 
 def cancel_active_workflow_run(run_id: str, workspace_id: str) -> bool:
@@ -1110,17 +1194,23 @@ async def record_cancelled_workflow_run(
     actor_user_id: str | None = None,
     duration_ms: int = 0,
     reason: str = "client_disconnected",
+    update_existing: bool = False,
 ) -> dict:
     """Persist a stream cancellation so it remains visible after refresh.
 
     Stream cancellation can interrupt execution before the normal final-write
     path.  This deliberately records a terminal, empty-step run rather than
     leaving an optimistic client-only run stuck in progress.
+
+    ``update_existing``（worker 侧跨实例取消收口，V30-WP-03-4）：行已存在且
+    仍未终态（入队时建的 queued 行）时改写为 cancelled；流式路径保持原语义
+    ——行已存在即正常收尾已落库，完成结果不被取消覆盖。
     """
     repository = WorkflowRunRepository(session)
     existing = await repository.get(run_id, tenant_id=workspace_id)
-    if existing:
-        return _workflow_run_row_payload(existing)
+    if existing is not None:
+        if not update_existing or existing.status in _RUN_TERMINAL_STATUSES:
+            return _workflow_run_row_payload(existing)
 
     workflow = await get_workflow_db(session, workflow_id, tenant_id=workspace_id)
     active_snapshot = _pop_active_run_snapshot(run_id)
@@ -1151,8 +1241,83 @@ async def record_cancelled_workflow_run(
         "traceSummary": {"spanCount": 0, "hasErrors": False},
         "checkpoint": {"cancelReason": reason},
     }
+    if existing is not None:
+        await repository.update_run(existing, payload)
+        return payload
     await repository.create_with_steps(payload, tenant_id=workspace_id)
     return payload
+
+
+async def record_workflow_run_paused(
+    *,
+    session: AsyncSession,
+    run_id: str,
+    workspace_id: str,
+    resume_checkpoint: dict,
+    input_text: str = "",
+    actor_user_id: str | None = None,
+    invocation_source: str = "queued",
+) -> dict:
+    """Persist a durable pause (V30-WP-03-4) so the run reads ``paused``.
+
+    暂停不是终态：``steps`` 保留已完成步骤（进行中的一步丢弃，恢复后重跑），
+    ``checkpoint`` 落暂停标记；续跑基准的单一事实源是队列行 ``payload["resume"]``
+    （本函数不复制一份）。行不存在（演练/旁路入队）时按 update-or-create 补建。
+    """
+    repository = WorkflowRunRepository(session)
+    existing = await repository.get(run_id, tenant_id=workspace_id)
+    checkpoint = dict(resume_checkpoint or {})
+    steps = copy.deepcopy(checkpoint.get("steps") or [])
+    workflow = checkpoint.get("workflow") or {}
+    payload = {
+        "id": run_id,
+        "workflowId": checkpoint.get("workflowId") or (existing.workflow_id if existing else ""),
+        "workflowName": workflow.get("name", "") or (existing.workflow_name if existing else ""),
+        "workflowHash": checkpoint.get("workflowHash") or None,
+        "targetNodeId": checkpoint.get("targetNodeId") or None,
+        "invocationSource": invocation_source,
+        "input": input_text or (existing.input if existing else ""),
+        "output": "",
+        "status": "paused",
+        "steps": steps,
+        "currentStep": _infer_current_step(steps),
+        "progress": _calculate_run_progress(steps),
+        "model": "",
+        "tokens": int(checkpoint.get("totalTokens") or 0),
+        "durationMs": max(0, int(checkpoint.get("elapsedMs") or 0)),
+        "actorUserId": actor_user_id if actor_user_id is not None else (existing.actor_user_id if existing else None),
+        "traceSpans": [],
+        "traceSummary": {"spanCount": 0, "hasErrors": False},
+        "checkpoint": {
+            "pauseReason": checkpoint.get("pauseReason") or "user_paused",
+            "pausedAt": checkpoint.get("pausedAt") or "",
+            "nextIndex": checkpoint.get("nextIndex", len(steps)),
+        },
+    }
+    if existing is not None:
+        await repository.update_run(existing, payload)
+        return payload
+    await repository.create_with_steps(payload, tenant_id=workspace_id)
+    return payload
+
+
+async def record_workflow_run_failure(
+    *,
+    session: AsyncSession,
+    run_id: str,
+    workspace_id: str,
+    error: str,
+) -> None:
+    """执行器抛异常、未到引擎尾部持久化时（worker 路径）：把入队建的 run 行落 failed。
+
+    终态行不覆盖——引擎已落 succeeded/failed 的结果优先。只改 status/output。"""
+    repository = WorkflowRunRepository(session)
+    existing = await repository.get(run_id, tenant_id=workspace_id)
+    if existing is None or existing.status in _RUN_TERMINAL_STATUSES:
+        return
+    existing.status = "failed"
+    existing.output = str(error)[:4000]
+    await session.flush()
 
 
 async def resume_workflow_run(
@@ -1379,7 +1544,30 @@ async def _run_workflow_with_slot(
     start_index = int(checkpoint.get("nextIndex") or 0)
     run_id = str(run_id or checkpoint.get("runId") or f"wfr_{int(time.time() * 1000)}")
     approval_granted = bool(approved_approval_id and checkpoint.get("approvalId") == approved_approval_id)
-    _store_active_run_snapshot(run_id, steps=steps, total_tokens=total_tokens)
+
+    def _snapshot(current_step: dict | None = None) -> None:
+        # 活动运行快照（取消保留的既有机制）在每个步骤边界刷新，并携带续跑基准：
+        # 暂停/取消中止后 worker 由此得到「已完成步骤 + 输出 + 路由态 + 下一节点」。
+        _store_active_run_snapshot(
+            run_id,
+            steps=steps,
+            current_step=current_step,
+            total_tokens=total_tokens,
+            resume_state={
+                "stepOutputs": step_outputs,
+                "variables": variables,
+                "activeEdgeIds": active_edge_ids,
+                "errorBranchTaken": error_branch_taken,
+                "nextIndex": len(steps),
+                "startedAt": started_at,
+                "workflowId": workflow_id,
+                "workflowHash": source_workflow_hash,
+                "targetNodeId": target_node_id or "",
+                "workflow": workflow,
+            },
+        )
+
+    _snapshot()
 
     registry = create_default_node_registry()
     planner = GraphPlanner(registry)
@@ -1441,7 +1629,7 @@ async def _run_workflow_with_slot(
                 }
             )
             await _emit_run_event(event_callback, "node_skipped", copy.deepcopy(steps[-1]))
-            _store_active_run_snapshot(run_id, steps=steps, total_tokens=total_tokens)
+            _snapshot()
             continue
 
         logger.info(
@@ -1529,10 +1717,7 @@ async def _run_workflow_with_slot(
         if checkpoint.get("agentNodeId") == node_id and checkpoint.get("agentResumeSnapshot"):
             node_inputs["agentResumeSnapshot"] = checkpoint["agentResumeSnapshot"]
             node_inputs["approvedAgentToolKey"] = checkpoint.get("approvalKey")
-        _store_active_run_snapshot(
-            run_id,
-            steps=steps,
-            total_tokens=total_tokens,
+        _snapshot(
             current_step={
                 "nodeId": node_id,
                 "title": node["title"],
@@ -1721,7 +1906,7 @@ async def _run_workflow_with_slot(
             "node_failed" if result.get("status") == "failed" else "node_completed",
             copy.deepcopy(steps[-1]),
         )
-        _store_active_run_snapshot(run_id, steps=steps, total_tokens=total_tokens)
+        _snapshot()
         if result.get("status") == "failed":
             logger.warning(
                 "Workflow node failed: workflow=%s node=%s title=%s durationMs=%d error=%s inputs=%s outputs=%s",
@@ -2574,7 +2759,6 @@ async def enqueue_workflow_run(
       参数），workflow 定义 worker 侧按 workflow_id 从库读；
     * 返回形态与既有 run 响应同构（id/status 字段在），status="queued"。
     """
-    from app.repositories.workflow_run_queue_repository import WorkflowRunQueueRepository
     from app.repositories.workflow_run_repository import WorkflowRunRepository
 
     run_id = str(run_id or f"wfr_{int(time.time() * 1000)}")
@@ -2619,8 +2803,93 @@ async def enqueue_workflow_run(
                 "invocationSource": invocation_source,
                 "actorUserId": actor_user_id,
                 "model": model,
+                "workflowId": workflow_id,
             },
         )
         await session.commit()
     logger.info("Workflow run enqueued: id=%s workflow=%s source=%s", run_id, workflow_id, invocation_source)
     return payload
+
+
+# ── 队列 lifecycle 请求（V30-WP-03-4 跨实例取消/暂停/恢复，API 侧）──────────
+
+#: 可发起取消/暂停的来源状态；paused 只可恢复，终态不可再操作
+_LIFECYCLE_REQUEST_STATUSES = (QUEUE_STATUS_QUEUED, QUEUE_STATUS_LEASED)
+
+
+async def _sync_run_row_status(session: AsyncSession, run_id: str, workspace_id: str, status: str) -> None:
+    """run 行状态随队列 lifecycle 同步（只改 status，不动步骤/输出；终态行不回写）。"""
+    repository = WorkflowRunRepository(session)
+    existing = await repository.get(run_id, tenant_id=workspace_id)
+    if existing is None or existing.status in _RUN_TERMINAL_STATUSES:
+        return
+    existing.status = status
+    await session.flush()
+
+
+async def request_workflow_run_cancel(
+    *, session: AsyncSession, run_id: str, workspace_id: str
+) -> WorkflowRunQueue:
+    """跨实例取消（03-4）：queued 行直接终态；leased 行置标志，worker 检查点消费。
+
+    合法性两段判定：先按快照读排除明显非法状态（已暂停/终态），再按 repo 行锁读
+    之后的结果确认受理——与认领/暂停收口互斥，无「检查后状态被改」的间隙。
+    记录不存在/不属于本工作区 → ``QueueRecordMissingError``（404 口径）；
+    其余状态 → ``QueueStatusError``（409）。
+    """
+    repo = WorkflowRunQueueRepository(session)
+    current = await repo.get(run_id, workspace_id=workspace_id)
+    if current is None:
+        raise QueueRecordMissingError(f"队列记录不存在：{run_id}")
+    if current.status not in _LIFECYCLE_REQUEST_STATUSES:
+        raise QueueStatusError(f"当前状态不可取消：{current.status}")
+    row = await repo.request_cancel(run_id, workspace_id=workspace_id)
+    if row is not None and row.status == QUEUE_STATUS_CANCELLED:
+        # 未认领即取消：run 行同步终态（GET 即见 cancelled）
+        await _sync_run_row_status(session, run_id, workspace_id, "cancelled")
+        return row
+    if row is None or row.status != QUEUE_STATUS_LEASED or not row.cancel_requested:
+        raise QueueStatusError(f"当前状态不可取消：{row.status if row else 'missing'}")
+    return row
+
+
+async def request_workflow_run_pause(
+    *, session: AsyncSession, run_id: str, workspace_id: str
+) -> WorkflowRunQueue:
+    """跨实例暂停（03-4）：queued 行立即 paused；leased 行置标志，worker 在安全点收口。
+
+    合法性两段判定（同取消）。记录不存在 → ``QueueRecordMissingError``（404）；
+    其余状态（含已暂停、终态）→ ``QueueStatusError``（409）。
+    """
+    repo = WorkflowRunQueueRepository(session)
+    current = await repo.get(run_id, workspace_id=workspace_id)
+    if current is None:
+        raise QueueRecordMissingError(f"队列记录不存在：{run_id}")
+    if current.status not in _LIFECYCLE_REQUEST_STATUSES:
+        raise QueueStatusError(f"当前状态不可暂停：{current.status}")
+    row = await repo.request_pause(run_id, workspace_id=workspace_id)
+    if row is not None and row.status == QUEUE_STATUS_PAUSED:
+        # 未认领即暂停：run 行同步 paused（GET 即见 paused）
+        await _sync_run_row_status(session, run_id, workspace_id, "paused")
+        return row
+    if row is None or row.status != QUEUE_STATUS_LEASED or not row.pause_requested:
+        raise QueueStatusError(f"当前状态不可暂停：{row.status if row else 'missing'}")
+    return row
+
+
+async def request_workflow_run_resume(
+    *, session: AsyncSession, run_id: str, workspace_id: str
+) -> WorkflowRunQueue:
+    """跨实例恢复（03-4）：仅 paused 可恢复——回 queued，任一 worker 认领后经
+    ``payload["resume"]`` 续跑（已完成步骤不重跑）。
+
+    记录不存在 → ``QueueRecordMissingError``（404）；非 paused →
+    ``QueueStatusError``（409，repo 在行锁下判定）。
+    """
+    repo = WorkflowRunQueueRepository(session)
+    if await repo.get(run_id, workspace_id=workspace_id) is None:
+        raise QueueRecordMissingError(f"队列记录不存在：{run_id}")
+    row = await repo.resume(run_id, workspace_id=workspace_id)
+    if row is not None:
+        await _sync_run_row_status(session, run_id, workspace_id, "queued")
+    return row

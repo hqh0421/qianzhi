@@ -9,8 +9,13 @@ step_runs，两表职责分离：队列行可安全删除重建，运行记录�
 
     queued ──claim──▶ leased ──complete──▶ completed
       ▲                 │   ├──cancel──▶  cancelled
-      └──lease 过期/─────┘   └──expire───▶  expired
-         pause 重入队
+      │                 │   ├──expire───▶  expired
+      │                 └──pause(安全点)──▶ paused
+      ├──pause(未认领直暂停)──────────────▶│
+      └──resume(重入队)◀───────────────────┘
+
+paused（V30-WP-03-4）= durable pause：租约已释放（不占 worker），续跑基准随
+payload["resume"] 保存，恢复即重新入队（attempt+1）由任一 worker 续跑。
 
 cancel_requested / pause_requested 是生命周期标志列（03-4 跨实例 lifecycle
 消费）；wake_at 是 durable wait 唤醒点（03-5 durable approval 消费）；
@@ -33,16 +38,23 @@ QUEUE_STATUS_LEASED = "leased"
 QUEUE_STATUS_COMPLETED = "completed"
 QUEUE_STATUS_CANCELLED = "cancelled"
 QUEUE_STATUS_EXPIRED = "expired"
+QUEUE_STATUS_PAUSED = "paused"
 
 #: 状态机即规范：非法迁移在 repo 层拒绝（AC2）。
 QUEUE_STATUS_TRANSITIONS: dict[str, tuple[str, ...]] = {
-    QUEUE_STATUS_QUEUED: (QUEUE_STATUS_LEASED, QUEUE_STATUS_CANCELLED),
+    QUEUE_STATUS_QUEUED: (
+        QUEUE_STATUS_LEASED,
+        QUEUE_STATUS_CANCELLED,
+        QUEUE_STATUS_PAUSED,  # 未认领：请求即暂停，无 worker 消费（03-4）
+    ),
     QUEUE_STATUS_LEASED: (
         QUEUE_STATUS_COMPLETED,
         QUEUE_STATUS_CANCELLED,
         QUEUE_STATUS_EXPIRED,
-        QUEUE_STATUS_QUEUED,  # 租约过期回收 / 暂停后重入
+        QUEUE_STATUS_QUEUED,  # 租约过期回收
+        QUEUE_STATUS_PAUSED,  # worker 在安全点收口，释放租约（03-4）
     ),
+    QUEUE_STATUS_PAUSED: (QUEUE_STATUS_QUEUED,),  # 恢复即重新入队
     QUEUE_STATUS_COMPLETED: (),
     QUEUE_STATUS_CANCELLED: (),
     QUEUE_STATUS_EXPIRED: (),

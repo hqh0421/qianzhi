@@ -1,28 +1,36 @@
-"""工作流运行队列（V30-WP-03-1，v3.0）——状态机/租户隔离/幂等离线验收。
+"""工作流运行队列（V30-WP-03-1 / 03-4，v3.0）——状态机/租户隔离/幂等/pause-resume 离线验收。
 
-真 PG 并发语义（SKIP LOCKED 竞抢/fencing 单调/租约回收）由
-evals/upstream_alignment/test_workflow_queue_pg.py 覆盖；本文件聚焦 repo
-状态机与租户隔离逻辑。
+真 PG 并发语义（SKIP LOCKED 竞抢/fencing 单调/租约回收/paused 行锁 CAS/pg_notify
+送达）由 evals/upstream_alignment/test_workflow_queue_pg.py 覆盖；本文件聚焦 repo
+状态机、生命周期请求与租户隔离逻辑。
 """
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import json
+import logging
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from app.models.workflow_run_queue import (
     QUEUE_STATUS_COMPLETED,
     QUEUE_STATUS_LEASED,
+    QUEUE_STATUS_PAUSED,
     QUEUE_STATUS_QUEUED,
     can_transition,
 )
 from app.repositories.workflow_run_queue_repository import (
+    NOTIFY_CHANNEL,
     QueueStatusError,
     WorkflowRunQueueRepository,
 )
 
 NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
+RESUME_HINT = {
+    "runId": "r-1", "nextIndex": 2,
+    "steps": [{"nodeId": "start"}, {"nodeId": "a"}], "stepOutputs": {"a": "x"},
+}
 
 
 class _FakeResult:
@@ -49,12 +57,13 @@ class _FakeResult:
 
 
 class _FakeSession:
-    """按 run_id get/select 路由的假会话（状态机验收）。"""
+    """按 run_id get/select 路由的假会话（状态机验收）；记录执行过的语句（pg_notify 锚）。"""
 
     def __init__(self, store: dict):
         self._store = store
         self.added: list = []
         self.flushed = 0
+        self.executed: list[tuple[str, dict]] = []
 
     async def __aenter__(self):
         return self
@@ -79,6 +88,7 @@ class _FakeSession:
             params = stmt.compile().params or {}
         except Exception:
             params = {}
+        self.executed.append((text, params))
         rows = [v for k, v in self._store.items() if k[0] == "WorkflowRunQueue"]
         # max(fencing) 查询：按 run_id 参数取当前令牌
         run_id_param = next((v for k, v in params.items() if "run_id" in str(k)), None)
@@ -135,6 +145,24 @@ async def _enqueue(repo, run_id="r-1", workspace_id="ws-1", **kw):
     return row
 
 
+def _notifies(session: _FakeSession) -> list[dict]:
+    """假会话执行过的 pg_notify 载荷（已解析）。"""
+    payloads = []
+    for text, params in session.executed:
+        if "pg_notify" in text:
+            assert params["channel"] == NOTIFY_CHANNEL, "通知必须发到 worker LISTEN 的通道"
+            payloads.append(json.loads(params["payload"]))
+    return payloads
+
+
+def _active_leases(store: dict) -> int:
+    return sum(
+        1
+        for key, row in store.items()
+        if isinstance(key, tuple) and key[0] == "WorkflowRunQueue" and row.status == QUEUE_STATUS_LEASED
+    )
+
+
 class TestStateMachine:
     def test_transition_table_covers_lifecycle(self):
         """状态机表即规范：合法迁移齐全、终态无出边。"""
@@ -146,6 +174,17 @@ class TestStateMachine:
         assert not can_transition("cancelled", "queued")
         assert not can_transition("queued", "completed"), "未认领不得直接完成"
 
+    def test_transition_table_covers_pause_and_resume(self):
+        """03-4 状态机：queued→paused（请求即暂停）、leased→paused（安全点收口）、
+        paused→queued（恢复）；paused 不是终态但只可恢复，不可跳到完成/取消/过期。"""
+        assert can_transition("queued", QUEUE_STATUS_PAUSED)
+        assert can_transition("leased", QUEUE_STATUS_PAUSED)
+        assert can_transition(QUEUE_STATUS_PAUSED, QUEUE_STATUS_QUEUED)
+        for illegal in (QUEUE_STATUS_COMPLETED, "cancelled", "expired", QUEUE_STATUS_LEASED, QUEUE_STATUS_PAUSED):
+            assert not can_transition(QUEUE_STATUS_PAUSED, illegal), f"paused 不可直接到 {illegal}"
+        for terminal in (QUEUE_STATUS_COMPLETED, "cancelled", "expired"):
+            assert not can_transition(terminal, QUEUE_STATUS_PAUSED), "终态不可再暂停"
+
     async def test_full_lifecycle_happy_path(self, repo_env):
         store, _session, repo = repo_env
         await _enqueue(repo)
@@ -156,6 +195,69 @@ class TestStateMachine:
 
         done = await repo.complete("r-1", workspace_id="ws-1", lease_owner="w-1", fencing_token=1)
         assert done.status == QUEUE_STATUS_COMPLETED
+
+    async def test_pause_releases_lease_and_resume_requeues(self, repo_env):
+        """AC3：安全点暂停 → 租约释放（活动租约 0）、基准随行；恢复 → 回 queued、
+        attempt+1、可被重新认领且 fencing 单调递增。"""
+        store, _session, repo = repo_env
+        await _enqueue(repo)
+        await repo.claim(lease_owner="w-1", now=NOW)
+        assert _active_leases(store) == 1
+
+        paused = await repo.pause(
+            "r-1", workspace_id="ws-1", lease_owner="w-1", fencing_token=1, resume_hint=RESUME_HINT
+        )
+        assert paused.status == QUEUE_STATUS_PAUSED
+        assert paused.lease_owner is None and paused.lease_expires_at is None
+        assert _active_leases(store) == 0, "暂停后队列活动租约数为 0"
+        assert paused.payload["resume"]["nextIndex"] == 2, "续跑基准随队列行保存"
+        assert paused.payload["resume"]["stepOutputs"] == {"a": "x"}
+
+        resumed = await repo.resume("r-1", workspace_id="ws-1")
+        assert resumed.status == QUEUE_STATUS_QUEUED
+        assert resumed.attempt == 2, "恢复 = 重新入队，attempt+1"
+        assert resumed.pause_requested is False
+        assert resumed.payload["resume"]["nextIndex"] == 2, "基准保留供 worker 续跑"
+
+        reclaimed = await repo.claim(lease_owner="w-2", now=NOW)
+        assert len(reclaimed) == 1 and reclaimed[0].fencing_token == 2, "恢复后可被任一 worker 认领，令牌单调"
+
+    async def test_resume_clears_stale_wake_at(self, repo_env):
+        """恢复即立即可认领：清掉暂停前遗留的 wake_at（不改 wake_at 语义）。"""
+        store, _session, repo = repo_env
+        row = await _enqueue(repo, run_id="r-wake")
+        row.status = QUEUE_STATUS_PAUSED
+        row.pause_requested = True
+        row.wake_at = NOW + timedelta(hours=1)
+
+        resumed = await repo.resume("r-wake", workspace_id="ws-1")
+        assert resumed.wake_at is None
+        assert len(await repo.claim(lease_owner="w-1", now=NOW)) == 1
+
+    async def test_resume_only_allowed_from_paused(self, repo_env):
+        """仅 paused 可恢复：queued/leased 行调用被拒且原样不动。"""
+        store, _session, repo = repo_env
+        await _enqueue(repo)
+        with pytest.raises(QueueStatusError, match="仅 paused"):
+            await repo.resume("r-1", workspace_id="ws-1")
+        row = store["by_run"]["r-1"]
+        assert row.status == QUEUE_STATUS_QUEUED and row.attempt == 0
+
+        await repo.claim(lease_owner="w-1", now=NOW)
+        with pytest.raises(QueueStatusError, match="仅 paused"):
+            await repo.resume("r-1", workspace_id="ws-1")
+        assert row.status == QUEUE_STATUS_LEASED and row.lease_owner == "w-1", "leased 行不得被恢复覆盖成 queued"
+
+    async def test_pause_only_allowed_on_leased(self, repo_env):
+        """安全点暂停只对 leased 行成立（worker 持租约收口）。"""
+        store, _session, repo = repo_env
+        await _enqueue(repo)
+        with pytest.raises(QueueStatusError, match="仅 leased"):
+            await repo.pause(
+                "r-1", workspace_id="ws-1", lease_owner="w-1", fencing_token=0, resume_hint=RESUME_HINT
+            )
+        assert store["by_run"]["r-1"].status == QUEUE_STATUS_QUEUED
+        assert "resume" not in store["by_run"]["r-1"].payload
 
     async def test_wrong_fencing_rejected(self, repo_env):
         store, _session, repo = repo_env
@@ -198,15 +300,139 @@ class TestStateMachine:
             await repo.complete("r-1", workspace_id="ws-1", lease_owner="w-1", fencing_token=0)
 
 
+class TestLifecycleRequests:
+    """取消/暂停请求落库（03-4）：queued 行请求时即生效，leased 行置标志待 worker 消费。"""
+
+    async def test_request_pause_queued_row_goes_straight_to_paused(self, repo_env):
+        store, _session, repo = repo_env
+        await _enqueue(repo)
+        row = await repo.request_pause("r-1", workspace_id="ws-1")
+        assert row.status == QUEUE_STATUS_PAUSED, "未认领的 run：请求即暂停，无 worker 消费"
+        assert row.pause_requested is True
+        assert await repo.claim(lease_owner="w-1", now=NOW) == [], "paused 行不参与认领"
+
+    async def test_request_pause_leased_row_only_sets_flag(self, repo_env):
+        store, _session, repo = repo_env
+        await _enqueue(repo)
+        await repo.claim(lease_owner="w-1", now=NOW)
+        row = await repo.request_pause("r-1", workspace_id="ws-1")
+        assert row.status == QUEUE_STATUS_LEASED and row.pause_requested is True
+        assert row.lease_owner == "w-1", "执行中的 run 不被请求方改状态——由 worker 安全点收口"
+
+    async def test_request_pause_leaves_terminal_rows_untouched(self, repo_env):
+        store, _session, repo = repo_env
+        await _enqueue(repo)
+        await repo.claim(lease_owner="w-1", now=NOW)
+        await repo.complete("r-1", workspace_id="ws-1", lease_owner="w-1", fencing_token=1)
+        row = await repo.request_pause("r-1", workspace_id="ws-1")
+        assert row.status == QUEUE_STATUS_COMPLETED and row.pause_requested is False
+
+    async def test_request_cancel_leaves_paused_row_untouched(self, repo_env):
+        """状态机无 paused→cancelled：暂停态取消须先恢复。"""
+        store, _session, repo = repo_env
+        row = await _enqueue(repo)
+        row.status = QUEUE_STATUS_PAUSED
+        row.pause_requested = True
+        cancelled = await repo.request_cancel("r-1", workspace_id="ws-1")
+        assert cancelled.status == QUEUE_STATUS_PAUSED and cancelled.cancel_requested is False
+
+    @pytest.mark.parametrize("action", ["cancel", "pause"])
+    async def test_lifecycle_requests_emit_pg_notify_in_transaction(self, repo_env, action):
+        """pg_notify 随写路径在同一事务内发出（commit 后送达由真 PG 门禁证明）。"""
+        store, session, repo = repo_env
+        await _enqueue(repo)
+        await repo.claim(lease_owner="w-1", now=NOW)
+        before = len(_notifies(session))
+        await getattr(repo, f"request_{action}")("r-1", workspace_id="ws-1")
+        notices = _notifies(session)[before:]
+        assert [notice["event"] for notice in notices] == [action]
+        assert notices[0]["runId"] == "r-1" and notices[0]["workspaceId"] == "ws-1"
+        assert notices[0]["status"] == QUEUE_STATUS_LEASED
+
+    async def test_enqueue_and_resume_emit_pg_notify(self, repo_env):
+        store, session, repo = repo_env
+        await _enqueue(repo)
+        assert [notice["event"] for notice in _notifies(session)] == ["enqueue"], "入队即通知（唤醒空闲 worker）"
+
+        await _enqueue(repo)  # 重复入队幂等返回既有行
+        assert len(_notifies(session)) == 1, "幂等入队不重复通知"
+
+        await repo.claim(lease_owner="w-1", now=NOW)
+        await repo.pause("r-1", workspace_id="ws-1", lease_owner="w-1", fencing_token=1, resume_hint=RESUME_HINT)
+        assert len(_notifies(session)) == 1, "worker 安全点收口不发通知（paused 行无需认领）"
+
+        await repo.resume("r-1", workspace_id="ws-1")
+        notices = _notifies(session)
+        assert [notice["event"] for notice in notices] == ["enqueue", "resume"], "恢复回 queued 即通知"
+        assert notices[-1]["status"] == QUEUE_STATUS_QUEUED and notices[-1]["attempt"] == 2
+
+
+class TestFencingRejection:
+    """03-4 AC4：令牌被抢占后的旧 worker 提交被拒（fencing 校验），拒绝事件入日志。"""
+
+    @pytest.fixture()
+    async def preempted(self, repo_env):
+        """w-1 认领（令牌 1）后租约丢失，w-2 重新认领（令牌 2）。"""
+        store, session, repo = repo_env
+        await _enqueue(repo)
+        await repo.claim(lease_owner="w-1", now=NOW)
+        await repo.requeue_on_lease_expiry("r-1", workspace_id="ws-1", reason="lease expired")
+        await repo.claim(lease_owner="w-2", now=NOW)
+        return store, session, repo
+
+    @pytest.mark.parametrize(
+        ("method", "call_kwargs"),
+        [
+            ("complete", {"lease_owner": "w-1"}),
+            ("cancel", {"lease_owner": "w-1"}),
+            ("mark_expired", {"reason": "stale"}),
+            ("pause", {"lease_owner": "w-1", "resume_hint": RESUME_HINT}),
+        ],
+    )
+    async def test_stale_worker_submit_rejected_and_logged(self, preempted, caplog, method, call_kwargs):
+        store, _session, repo = preempted
+        row = store["by_run"]["r-1"]
+        assert row.fencing_token == 2 and row.lease_owner == "w-2"
+
+        with caplog.at_level(logging.WARNING, logger="repo.workflow_run_queue"):
+            with pytest.raises(QueueStatusError, match="fencing"):
+                await getattr(repo, method)("r-1", workspace_id="ws-1", fencing_token=1, **call_kwargs)
+
+        rejections = [rec for rec in caplog.records if "Fencing rejected" in rec.getMessage()]
+        assert len(rejections) == 1, "拒绝事件可按 run_id 检索"
+        message = rejections[0].getMessage()
+        assert "run=r-1" in message and "held_token=1" in message and "current_token=2" in message
+        # 新 worker 的行原样不动：既未被提交终态，也没被写入续跑基准
+        assert row.status == QUEUE_STATUS_LEASED and row.lease_owner == "w-2"
+        assert row.fencing_token == 2 and "resume" not in row.payload
+
+    async def test_current_token_still_accepted(self, preempted):
+        """令牌持有者（w-2，令牌 2）照常提交——fencing 只拒旧 worker。"""
+        store, _session, repo = preempted
+        done = await repo.complete("r-1", workspace_id="ws-1", lease_owner="w-2", fencing_token=2)
+        assert done.status == QUEUE_STATUS_COMPLETED
+
+
 class TestTenantIsolation:
     async def test_cross_workspace_access_is_404_equivalent(self, repo_env):
         store, _session, repo = repo_env
-        """AC4：租户 B 不能读取/取消/完成租户 A 的队列记录。"""
+        """AC4：租户 B 不能读取/取消/完成租户 A 的队列记录（暂停/恢复同口径）。"""
         await _enqueue(repo, run_id="r-1", workspace_id="ws-A")
+        await repo.claim(lease_owner="w-1", now=NOW)
         assert await repo.get("r-1", workspace_id="ws-B") is None
         assert await repo.request_cancel("r-1", workspace_id="ws-B") is None
         assert await repo.complete("r-1", workspace_id="ws-B", lease_owner="w-B", fencing_token=1) is None
         assert await repo.renew_lease("r-1", workspace_id="ws-B", lease_owner="w-B") is None
+        assert await repo.request_pause("r-1", workspace_id="ws-B") is None
+        assert (
+            await repo.pause(
+                "r-1", workspace_id="ws-B", lease_owner="w-B", fencing_token=1, resume_hint=RESUME_HINT
+            )
+            is None
+        )
+        assert await repo.resume("r-1", workspace_id="ws-B") is None
+        row = store["by_run"]["r-1"]
+        assert row.status == QUEUE_STATUS_LEASED and row.pause_requested is False, "租户 A 的行未被触碰"
 
     async def test_renew_requires_lease_owner(self, repo_env):
         store, _session, repo = repo_env
