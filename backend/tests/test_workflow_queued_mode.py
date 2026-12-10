@@ -13,7 +13,14 @@ worker：claim→执行→fencing 收口、heartbeat 续租、取消检查。
 * AC4 fencing：令牌被抢占的旧 worker 收口被拒，行原样不动；
 * API：pause/resume/cancel 路由（CSRF + 能力依赖、404/409 口径）。
 
-真 PG 语义（行锁 CAS、NOTIFY commit 后送达、worker 全链路）见
+03-5（durable approval：审批等待落库释放，真实引擎 + 计数处理器）：
+* AC1 到达审批节点：队列活动租约数 0、无该 run 的执行协程、同工作流并发槽可被其他 run 使用；
+* AC2 批准 → 重新入队 → 任一 worker 经 checkpoint 续跑入口续跑至终态，审批前已完成步骤不重跑
+  （含「worker/API 重启」演练：进程内状态清零 + 新实例标识重新认领；真·多进程见真 PG 门禁）；
+* AC4 到期：tick 到期扫描与认领兜底均收口 expired + 审计；过期审批调用批准端点 410 + 审计；
+* 认领兜底：释放窗口内 worker 崩溃、等待中暂停后恢复——不重入引擎；inprocess 审批语义不变。
+
+真 PG 语义（行锁 CAS、NOTIFY commit 后送达、worker 全链路、多进程重启演练）见
 evals/upstream_alignment/test_workflow_queue_pg.py；监听器见
 tests/test_workflow_queue_notify.py。
 """
@@ -25,6 +32,7 @@ import json
 import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 from fastapi import FastAPI
@@ -36,20 +44,33 @@ from app.core.nodes.registry import create_default_node_registry
 from app.models.workflow_run_queue import (
     QUEUE_STATUS_CANCELLED,
     QUEUE_STATUS_COMPLETED,
+    QUEUE_STATUS_EXPIRED,
     QUEUE_STATUS_LEASED,
     QUEUE_STATUS_PAUSED,
     QUEUE_STATUS_QUEUED,
     WorkflowRunQueue,
 )
-from app.repositories.workflow_run_queue_repository import QueueStatusError, WorkflowRunQueueRepository
+from app.repositories.workflow_run_queue_repository import (
+    NOTIFY_CHANNEL,
+    QueueStatusError,
+    WorkflowRunQueueRepository,
+)
 from app.services import workflow_service
+from app.services.model_service import ModelConfigService
+from tests.fixtures.workflow_approval_worker import (
+    APPROVAL_SNAPSHOT,
+    STEPS_AFTER_APPROVAL,
+    STEPS_BEFORE_APPROVAL,
+    approval_payload,
+    recording_registry,
+)
 
 _TABLE_MODELS = {
     "workflow_runs": "WorkflowRun",
     "workflow_step_runs": "WorkflowStepRun",
     "workflow_run_queue": "WorkflowRunQueue",
 }
-#: select 绑定参数中按等值过滤的列（其余如 wake_at 的 OR 条件不模拟）
+#: select 绑定参数中按等值过滤的列（wake_at 的区间条件见 execute 内的专门分支）
 _FILTERABLE = {
     "run_id", "workspace_id", "tenant_id", "id", "status",
     "cancel_requested", "pause_requested", "fencing_token", "workflow_id",
@@ -81,6 +102,9 @@ class _FakeResult:
 
 class _FakeSession:
     """按「被查表 + 绑定参数等值」路由的最小假会话（WorkflowRun 与队列行互不串扰）。"""
+
+    #: 本类假会话执行过的 pg_notify 载荷（跨会话汇总：worker 内部会话由测试外创建）
+    NOTIFY_LOG: ClassVar[list[dict]] = []
 
     def __init__(self, store: dict):
         self._store = store
@@ -134,8 +158,20 @@ class _FakeSession:
             field = key.rsplit("_", 1)[0] if suffix.isdigit() else key
             if field in _FILTERABLE:
                 rows = [r for r in rows if getattr(r, field, object()) == value]
-        if "max(" in str(stmt).lower():
+        text = str(stmt).lower()
+        if "max(" in text:
             return _FakeResult(scalar=max((int(r.fencing_token or 0) for r in rows), default=0))
+        if "pg_notify" in text:
+            assert params["channel"] == NOTIFY_CHANNEL, "通知必须发到 worker LISTEN 的通道"
+            _FakeSession.NOTIFY_LOG.append(json.loads(params["payload"]))
+            return _FakeResult([])
+        wake_at = next((v for k, v in params.items() if str(k).startswith("wake_at")), None)
+        if model == "WorkflowRunQueue" and wake_at is not None:
+            # durable wait（03-5）：claim 候选的 wake_at 条件（未到期不认领）与到期巡检候选
+            if "wake_at is not null" in text:
+                rows = [r for r in rows if r.wake_at is not None and r.wake_at < wake_at]
+            elif "wake_at <=" in text:
+                rows = [r for r in rows if r.wake_at is None or r.wake_at <= wake_at]
         return _FakeResult(rows)
 
 
@@ -157,7 +193,27 @@ def env(monkeypatch):
         workflow_service, "get_workflow_db", _fake_get_workflow_db, raising=False
     )
     workflow_service._ACTIVE_RUN_SNAPSHOTS.clear()
+    _FakeSession.NOTIFY_LOG.clear()
     return store
+
+
+@pytest.fixture()
+def audit_log(monkeypatch) -> list[dict]:
+    """记录审计写入（``append_audit_log`` 的调用面；假会话无 audit_logs 表）。"""
+    from app.services import identity_service
+
+    entries: list[dict] = []
+
+    async def _record(session, *, workspace_id, actor_id, action, resource_type, resource_id=None, metadata=None):
+        entries.append(
+            {
+                "workspaceId": workspace_id, "actorId": actor_id, "action": action,
+                "resourceType": resource_type, "resourceId": resource_id, "metadata": metadata or {},
+            }
+        )
+
+    monkeypatch.setattr(identity_service, "append_audit_log", _record)
+    return entries
 
 
 async def _fake_get_workflow_db(session, workflow_id, tenant_id=None):
@@ -939,3 +995,548 @@ class TestLifecycleRoutes:
         with TestClient(app) as client:
             response = client.post(f"/api/v1/workflows/runs{path}")
         assert response.status_code == 403, response.text
+
+
+# ── 03-5 durable approval：审批等待落库释放（真实引擎 + 计数处理器）──────────────────
+
+_PLAIN_SNAPSHOT = {
+    "id": "wf-plain",
+    "name": "PlainRun",
+    "nodes": [
+        {"id": "p_start", "type": "start", "title": "开始", "config": {}, "enabled": True},
+        {"id": "p_a", "type": "template", "title": "A", "config": {"template": "plain-done"}, "enabled": True},
+        {"id": "p_end", "type": "end", "title": "结束", "config": {"outputs": []}, "enabled": True},
+    ],
+    "edges": [
+        {"id": "pe1", "source": "p_start", "target": "p_a"},
+        {"id": "pe2", "source": "p_a", "target": "p_end"},
+    ],
+    "settings": {},
+}
+
+
+def _snapshot_with_second_approval() -> dict:
+    """在审批快照的 step_c 与 end 之间再加一个审批节点（同一 run 两次审批）。"""
+    snapshot = json.loads(json.dumps(APPROVAL_SNAPSHOT))
+    second = json.loads(json.dumps(APPROVAL_SNAPSHOT["nodes"][2]))
+    second["id"] = "review2"
+    second["title"] = "二次确认"
+    second["config"] = {"title": "确认归档", "message": "确认后归档结果。"}
+    snapshot["nodes"].insert(4, second)
+    snapshot["edges"] = [edge for edge in snapshot["edges"] if edge["id"] != "e4"] + [
+        {"id": "e5", "source": "step_c", "target": "review2"},
+        {"id": "e6", "source": "review2", "target": "end"},
+    ]
+    return snapshot
+
+
+def _queued_row(run_id: str, *, payload: dict, workflow_id: str = "wf-approval") -> WorkflowRunQueue:
+    """尚未认领的排队行（入队后的形态）。"""
+    return WorkflowRunQueue(
+        id=f"q-{run_id}", run_id=run_id, workspace_id="ws-1", workflow_id=workflow_id,
+        status=QUEUE_STATUS_QUEUED, lease_owner=None, lease_expires_at=None,
+        fencing_token=0, attempt=0, wake_at=None, cancel_requested=False, pause_requested=False,
+        payload=payload, last_error="", created_at=datetime.now(UTC),
+    )
+
+
+def _notifies() -> list[dict]:
+    return list(_FakeSession.NOTIFY_LOG)
+
+
+async def _park_at_approval(
+    monkeypatch, store, run_id, *, log: dict, instance: str = "wfworker-A", snapshot: dict | None = None
+):
+    """实例 ``instance`` 认领并执行到审批节点（落库释放）；返回（队列行, run 行）。"""
+    payload = approval_payload()
+    if snapshot is not None:
+        payload["workflowSnapshot"] = snapshot
+    monkeypatch.setattr(workflow_service, "create_default_node_registry", lambda: recording_registry(log))
+    queue_row = _queue_row(run_id, owner=instance, payload=payload)
+    run_row = _run_row(run_id)
+    _seed(store, queue_row, run_row)
+    worker = _worker(monkeypatch, store, instance=instance)
+    await worker._execute_claimed(run_id, "ws-1", dict(queue_row.payload), workflow_id="wf-approval")
+    return queue_row, run_row
+
+
+async def _approve(store, run_id, approval_id, *, decision: str = "approve") -> dict:
+    """API 进程语义：独立会话受理审批（HTTP 与审计在端点外层）。"""
+    async with _FakeFactory(store).create_session() as api_session:
+        result = await workflow_service.resume_workflow_run(
+            session=api_session, run_id=run_id, workspace_id="ws-1", actor_user_id="u-1",
+            approval_id=approval_id, decision=decision,
+        )
+        await api_session.commit()
+    return result
+
+
+async def _claim_as(store, run_id: str, instance: str):
+    async with _FakeFactory(store).create_session() as session:
+        claimed = await WorkflowRunQueueRepository(session).claim(lease_owner=instance, now=datetime.now(UTC))
+    return [row for row in claimed if row.run_id == run_id]
+
+
+def _rewind_deadline(run_row, queue_row) -> None:
+    """模拟时间越过审批截止：run 行截止时间与队列唤醒点（同源）一起拨到过去。"""
+    deadline = datetime.now(UTC) - timedelta(seconds=1)
+    run_row.approval_expires_at = deadline
+    queue_row.wake_at = deadline
+
+
+def _simulate_restart() -> None:
+    """模拟 worker / API 进程重启：进程内状态清零（队列行与 run 行 = 共享的 DB，不受影响）。"""
+    workflow_service._ACTIVE_RUN_SNAPSHOTS.clear()
+    workflow_service._ACTIVE_RUN_TASKS.clear()
+    workflow_service._workflow_active_run_counts.clear()
+
+
+def _step_shape(steps) -> list[tuple[str, str]]:
+    return [(step["nodeId"], step["status"]) for step in steps]
+
+
+class TestDurableApprovalRelease:
+    """03-5 AC1★：执行到审批节点即落库释放——队列活动租约数 0、无该 run 的执行协程、并发槽可被其他 run 使用。"""
+
+    async def test_run_parks_at_approval_node_and_releases_worker(self, env, monkeypatch):
+        store = env
+        log: dict = {}
+        queue_row, run_row = await _park_at_approval(monkeypatch, store, "wfr-ap-1", log=log)
+
+        assert log["started"] == STEPS_BEFORE_APPROVAL, "审批节点之前执行到 step_a；未获批准的审批节点不执行"
+        assert queue_row.status == QUEUE_STATUS_QUEUED, "不记 completed：运行尚未终态，批准后由 worker 续跑"
+        assert queue_row.lease_owner is None and queue_row.lease_expires_at is None
+        assert _active_leases(store) == 0, "到达审批节点后队列活动租约数为 0"
+        # 唤醒点 = 审批截止时间（run 行 approval_expires_at，同源）
+        assert queue_row.wake_at == run_row.approval_expires_at
+        assert queue_row.wake_at > datetime.now(UTC) + timedelta(minutes=14), "截止时间沿用引擎缺省 15 分钟"
+        baseline = queue_row.payload["resume"]
+        assert baseline["approvalId"] == run_row.approval_id
+        assert baseline["nextIndex"] == 2, "续跑基准指向审批节点（下一步状态）"
+        assert [step["nodeId"] for step in baseline["steps"]] == STEPS_BEFORE_APPROVAL
+        assert baseline["workflow"]["id"] == "wf-approval", "流程定义随基准保存"
+        assert "approvedApprovalId" not in queue_row.payload
+        assert run_row.status == "waiting_approval" and run_row.approval_status == "pending"
+        assert [step["nodeId"] for step in run_row.steps] == STEPS_BEFORE_APPROVAL
+        # 无该 run 的执行协程：引擎的活动运行登记清空、同工作流并发槽释放
+        assert workflow_service._ACTIVE_RUN_TASKS == {} and workflow_service._ACTIVE_RUN_SNAPSHOTS == {}
+        assert workflow_service._workflow_active_run_counts == {}
+        assert [(n["event"], n["status"]) for n in _notifies()] == [("waiting_approval", QUEUE_STATUS_QUEUED)]
+
+    async def test_parked_run_frees_worker_slot_for_other_runs(self, env, monkeypatch):
+        """并发槽可被其他 run 使用：worker 并发上限 1 时，停在审批节点的 run 释放后，同批认领的
+        另一 run 立即接棒执行至终态（等待若占用槽位，本 tick 永不结束）。"""
+        store = env
+        log: dict = {}
+        monkeypatch.setattr(workflow_service, "create_default_node_registry", lambda: recording_registry(log))
+        parked = _queued_row("wfr-slot-a", payload=approval_payload())
+        _seed(store, parked, _run_row("wfr-slot-a"))
+        plain_payload = {"inputText": "hi", "workflowId": "wf-plain", "workflowSnapshot": _PLAIN_SNAPSHOT}
+        plain = _queued_row("wfr-slot-b", payload=plain_payload, workflow_id="wf-plain")
+        _seed(store, plain, _run_row("wfr-slot-b"))
+        worker = _worker(monkeypatch, store, instance="wfworker-A")
+        monkeypatch.setattr(worker, "_CONCURRENCY", 1)
+
+        claimed = await asyncio.wait_for(worker.run_worker_tick(), timeout=5)
+        assert claimed == 2
+        assert parked.status == QUEUE_STATUS_QUEUED and parked.wake_at is not None, "停在审批节点：落库等待"
+        assert plain.status == QUEUE_STATUS_COMPLETED and plain.lease_owner is None
+        assert store[("WorkflowRun", "wfr-slot-b")].status == "succeeded", "另一个 run 用释放出的槽位跑至终态"
+        assert log["started"][: len(STEPS_BEFORE_APPROVAL)] == STEPS_BEFORE_APPROVAL
+        assert log["started"][len(STEPS_BEFORE_APPROVAL):] == ["p_start", "p_a", "p_end"]
+        assert _active_leases(store) == 0 and workflow_service._workflow_active_run_counts == {}
+
+
+class TestDurableApprovalResume:
+    """03-5 AC2★：批准 → 重新入队 → 任一 worker 经 checkpoint 续跑入口续跑至终态；审批前已完成步骤不重跑。"""
+
+    async def test_approval_requeues_and_worker_resumes_to_terminal_without_rerun(self, env, monkeypatch, audit_log):
+        store = env
+        log: dict = {}
+        queue_row, run_row = await _park_at_approval(monkeypatch, store, "wfr-ap-2", log=log)
+        approval_id = run_row.approval_id
+
+        result = await _approve(store, "wfr-ap-2", approval_id)
+        assert result["status"] == QUEUE_STATUS_QUEUED and result["approvalStatus"] == "approved"
+        assert queue_row.status == QUEUE_STATUS_QUEUED and queue_row.wake_at is None, "批准：清唤醒点，立即可认领"
+        assert queue_row.payload["approvedApprovalId"] == approval_id and queue_row.attempt == 2
+        assert run_row.status == QUEUE_STATUS_QUEUED and run_row.approval_status == "approved"
+        assert _notifies()[-1]["event"] == "approval_approved", "批准即通知（唤醒空闲 worker 立即认领）"
+
+        claimed = await _claim_as(store, "wfr-ap-2", "wfworker-A")
+        assert len(claimed) == 1 and claimed[0].fencing_token == 2, "续跑是一次新的认领（令牌单调）"
+        worker = _worker(monkeypatch, store, instance="wfworker-A")
+        await worker._execute_claimed("wfr-ap-2", "ws-1", dict(claimed[0].payload), workflow_id="wf-approval")
+
+        # 审批前已完成步骤不重跑，审批节点获批后继续
+        assert log["started"] == STEPS_BEFORE_APPROVAL + STEPS_AFTER_APPROVAL
+        assert queue_row.status == QUEUE_STATUS_COMPLETED and queue_row.lease_owner is None
+        assert run_row.status == "succeeded" and run_row.approval_status == "approved"
+        expected = [(node, "succeeded") for node in STEPS_BEFORE_APPROVAL + STEPS_AFTER_APPROVAL]
+        assert _step_shape(run_row.steps) == expected
+        assert audit_log == [], "批准受理的审计在 API 层；worker 续跑不产生审计事件"
+
+        # 等价性：durable 续跑的最终输出与步骤序列 = inprocess 审批续跑（既有语义）
+        monkeypatch.setattr(ModelConfigService, "get_config", _no_model_config)
+        direct_session = _FakeFactory(store).create_session()
+        direct = await workflow_service.run_workflow(
+            "wf-approval", "hello", workspace_id="ws-1", session=direct_session,
+            workflow_snapshot=APPROVAL_SNAPSHOT, run_id="wfr-direct",
+        )
+        assert direct["status"] == "waiting_approval"
+        direct_resumed = await workflow_service.resume_workflow_run(
+            session=direct_session, run_id="wfr-direct", workspace_id="ws-1", actor_user_id="u-1",
+            approval_id=direct["approvalId"], decision="approve",
+        )
+        assert run_row.output == direct_resumed["output"]
+        assert _step_shape(run_row.steps) == _step_shape(direct_resumed["steps"])
+
+    async def test_approval_survives_worker_and_api_restart(self, env, monkeypatch):
+        """AC2★〔演练·离线〕：worker 在落库释放后退出、API 进程重启——批准与续跑只依赖 DB 状态。
+        模拟重启 = 进程内状态清零 + worker 以新实例标识重新认领；真·多进程见真 PG 门禁。"""
+        store = env
+        log: dict = {}
+        queue_row, run_row = await _park_at_approval(
+            monkeypatch, store, "wfr-restart", log=log, instance="wfworker-A"
+        )
+        approval_id = run_row.approval_id
+        _simulate_restart()
+
+        # API 进程重启后受理批准：全新会话，本进程没有该 run 的任何内存状态
+        result = await _approve(store, "wfr-restart", approval_id)
+        assert result["status"] == QUEUE_STATUS_QUEUED
+        _simulate_restart()
+
+        # worker 重启：新实例标识认领续跑
+        claimed = await _claim_as(store, "wfr-restart", "wfworker-B")
+        assert len(claimed) == 1 and claimed[0].lease_owner == "wfworker-B" and claimed[0].fencing_token == 2
+        worker_b = _worker(monkeypatch, store, instance="wfworker-B")
+        await worker_b._execute_claimed("wfr-restart", "ws-1", dict(claimed[0].payload), workflow_id="wf-approval")
+
+        assert log["started"] == STEPS_BEFORE_APPROVAL + STEPS_AFTER_APPROVAL, "重启后续跑至终态，审批前步骤不重跑"
+        assert queue_row.status == QUEUE_STATUS_COMPLETED and run_row.status == "succeeded"
+        assert run_row.output, "续跑结果经引擎尾部持久化回落 run 行"
+
+    async def test_second_approval_node_parks_again_with_fresh_approval(self, env, monkeypatch):
+        """同一 run 的第二个审批节点：再次落库释放，上一轮批准凭证出队，新审批需再次批准。"""
+        store = env
+        log: dict = {}
+        snapshot = _snapshot_with_second_approval()
+        queue_row, run_row = await _park_at_approval(monkeypatch, store, "wfr-twice", log=log, snapshot=snapshot)
+        first_approval = run_row.approval_id
+
+        await _approve(store, "wfr-twice", first_approval)
+        claimed = await _claim_as(store, "wfr-twice", "wfworker-A")
+        worker = _worker(monkeypatch, store, instance="wfworker-A")
+        await worker._execute_claimed("wfr-twice", "ws-1", dict(claimed[0].payload), workflow_id="wf-approval")
+
+        assert log["started"] == ["start", "step_a", "review", "step_c"], "第一个审批获批后继续到第二个审批节点"
+        assert queue_row.status == QUEUE_STATUS_QUEUED and queue_row.wake_at is not None
+        assert run_row.status == "waiting_approval" and run_row.approval_id != first_approval
+        assert "approvedApprovalId" not in queue_row.payload, "上一轮批准凭证出队：新等待尚未被批准"
+        assert queue_row.payload["resume"]["approvalId"] == run_row.approval_id
+
+        with pytest.raises(ValueError, match="不匹配"):
+            await _approve(store, "wfr-twice", first_approval)
+        await _approve(store, "wfr-twice", run_row.approval_id)
+        claimed = await _claim_as(store, "wfr-twice", "wfworker-A")
+        await worker._execute_claimed("wfr-twice", "ws-1", dict(claimed[0].payload), workflow_id="wf-approval")
+        assert log["started"] == ["start", "step_a", "review", "step_c", "review2", "end"]
+        assert queue_row.status == QUEUE_STATUS_COMPLETED and run_row.status == "succeeded"
+
+
+class TestDurableApprovalExpiryAndRecovery:
+    """03-5 AC4 与认领兜底：到期过期（tick 扫描 / 认领先于扫描）、释放窗口内 worker 崩溃、
+    等待中暂停后恢复——都不重入引擎；取消与 fencing 语义对齐 03-4。"""
+
+    async def test_worker_tick_sweeps_expired_wait_to_expired_terminal(self, env, monkeypatch, audit_log):
+        store = env
+        log: dict = {}
+        due_row, due_run = await _park_at_approval(monkeypatch, store, "wfr-due", log=log)
+        _rewind_deadline(due_run, due_row)
+        future_row, future_run = await _park_at_approval(monkeypatch, store, "wfr-future", log=log)
+        log.clear()  # 只观察 tick 之后的引擎执行
+        _FakeSession.NOTIFY_LOG.clear()
+        worker = _worker(monkeypatch, store, instance="wfworker-B")
+
+        assert await worker.run_worker_tick() == 0, "到期行被扫描收口，无可认领行"
+        assert due_row.status == QUEUE_STATUS_EXPIRED and due_row.wake_at is None and due_row.lease_owner is None
+        assert "approval timed out" in due_row.last_error
+        assert due_run.status == "expired" and due_run.approval_status == "expired", "过期审批的 run 为 expired"
+        assert future_row.status == QUEUE_STATUS_QUEUED and future_row.wake_at is not None, "未到期的等待行不动"
+        assert future_run.status == "waiting_approval"
+        assert not log.get("started"), "到期收口不重入引擎"
+        assert [entry["action"] for entry in audit_log] == ["workflow.run_approval_expired"]
+        assert audit_log[0]["metadata"]["approvalId"] == due_run.approval_id
+        assert audit_log[0]["resourceId"] == "wfr-due"
+        assert _notifies()[-1]["event"] == "approval_expired"
+        assert _active_leases(store) == 0
+
+    async def test_expired_wait_claimed_before_sweep_expires_without_reexecution(self, env, monkeypatch, audit_log):
+        """认领兜底：到期行在扫描之前因 wake_at 已到被认领——本次认领直接收口 expired，不重入引擎。"""
+        store = env
+        log: dict = {}
+        queue_row, run_row = await _park_at_approval(monkeypatch, store, "wfr-late", log=log)
+        _rewind_deadline(run_row, queue_row)
+        log.clear()
+
+        claimed = await _claim_as(store, "wfr-late", "wfworker-B")
+        assert len(claimed) == 1 and claimed[0].fencing_token == 2
+        worker_b = _worker(monkeypatch, store, instance="wfworker-B")
+        await worker_b._execute_claimed("wfr-late", "ws-1", dict(claimed[0].payload), workflow_id="wf-approval")
+
+        assert not log.get("started"), "过期等待行不得重入引擎（否则会生成新审批、无限续期）"
+        assert queue_row.status == QUEUE_STATUS_EXPIRED and queue_row.lease_owner is None
+        assert run_row.status == "expired" and run_row.approval_status == "expired"
+        assert [entry["action"] for entry in audit_log] == ["workflow.run_approval_expired"]
+
+    async def test_claim_rebuilds_release_when_worker_died_before_releasing(self, env, monkeypatch):
+        """释放窗口内 worker 崩溃（引擎已提交 waiting_approval，释放未落库）：租约回收后被重新认领，
+        按 run 行重建释放，不重跑审批前步骤。"""
+        store = env
+        log: dict = {}
+        queue_row, run_row = await _park_at_approval(monkeypatch, store, "wfr-crash", log=log)
+        # 回放崩溃窗口：队列行仍是已失联 worker 的租约，等待未落库
+        queue_row.status = QUEUE_STATUS_LEASED
+        queue_row.lease_owner = "wfworker-dead"
+        queue_row.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        queue_row.wake_at = None
+        queue_row.payload.pop("resume")
+        log.clear()
+        async with _FakeFactory(store).create_session() as session_b:
+            repo_b = WorkflowRunQueueRepository(session_b)
+            await repo_b.requeue_on_lease_expiry("wfr-crash", workspace_id="ws-1", reason="lease expired")
+            claimed = [
+                row for row in await repo_b.claim(lease_owner="wfworker-B", now=datetime.now(UTC))
+                if row.run_id == "wfr-crash"
+            ]
+        assert len(claimed) == 1 and "resume" not in claimed[0].payload
+        worker_b = _worker(monkeypatch, store, instance="wfworker-B")
+        await worker_b._execute_claimed("wfr-crash", "ws-1", dict(claimed[0].payload), workflow_id="wf-approval")
+
+        assert not log.get("started")
+        assert queue_row.status == QUEUE_STATUS_QUEUED and queue_row.lease_owner is None
+        assert queue_row.wake_at == run_row.approval_expires_at
+        assert queue_row.payload["resume"]["approvalId"] == run_row.approval_id
+        assert run_row.status == "waiting_approval"
+
+    async def test_wait_is_restored_after_pause_and_resume(self, env, monkeypatch):
+        """等待中被暂停再恢复：恢复后的认领不重入引擎，等待按原截止时间重建。"""
+        store = env
+        log: dict = {}
+        queue_row, run_row = await _park_at_approval(monkeypatch, store, "wfr-pause-wait", log=log)
+        async with _FakeFactory(store).create_session() as api_session:
+            await workflow_service.request_workflow_run_pause(
+                session=api_session, run_id="wfr-pause-wait", workspace_id="ws-1"
+            )
+            await api_session.commit()
+        assert queue_row.status == QUEUE_STATUS_PAUSED and run_row.status == "paused"
+        async with _FakeFactory(store).create_session() as api_session:
+            await workflow_service.request_workflow_run_resume(
+                session=api_session, run_id="wfr-pause-wait", workspace_id="ws-1"
+            )
+            await api_session.commit()
+        assert queue_row.status == QUEUE_STATUS_QUEUED and queue_row.wake_at is None
+        log.clear()
+
+        claimed = await _claim_as(store, "wfr-pause-wait", "wfworker-B")
+        worker_b = _worker(monkeypatch, store, instance="wfworker-B")
+        await worker_b._execute_claimed(
+            "wfr-pause-wait", "ws-1", dict(claimed[0].payload), workflow_id="wf-approval"
+        )
+
+        assert not log.get("started")
+        assert queue_row.status == QUEUE_STATUS_QUEUED and queue_row.wake_at == run_row.approval_expires_at
+        assert run_row.status == "waiting_approval", "等待重新落定：审批可照常受理"
+
+    async def test_reject_closes_queue_wait_and_fails_run(self, env, monkeypatch):
+        store = env
+        log: dict = {}
+        queue_row, run_row = await _park_at_approval(monkeypatch, store, "wfr-reject", log=log)
+        _FakeSession.NOTIFY_LOG.clear()
+
+        result = await _approve(store, "wfr-reject", run_row.approval_id, decision="reject")
+        assert result["status"] == "failed" and result["approvalStatus"] == "rejected", "拒绝语义与 inprocess 一致"
+        assert queue_row.status == QUEUE_STATUS_CANCELLED and queue_row.wake_at is None
+        assert run_row.status == "failed" and run_row.approval_status == "rejected"
+        assert await _claim_as(store, "wfr-reject", "wfworker-B") == [], "拒绝后不再有 worker 认领续跑"
+        assert _notifies()[-1]["event"] == "approval_rejected"
+
+    async def test_stale_worker_release_rejected_by_fencing(self, env, monkeypatch):
+        """令牌被抢占的旧 worker 释放审批等待被拒——不释放新持有者的租约、不写续跑基准。"""
+        store = env
+        log: dict = {}
+        monkeypatch.setattr(workflow_service, "create_default_node_registry", lambda: recording_registry(log))
+        queue_row = _queue_row("wfr-fence", owner="wfworker-A", token=1, payload=approval_payload())
+        _seed(store, queue_row, _run_row("wfr-fence"))
+        worker = _worker(monkeypatch, store, instance="wfworker-A")
+        rejections: list[str] = []
+        original_set_wake_at = WorkflowRunQueueRepository.set_wake_at
+
+        async def _recording_set_wake_at(self, *args, **kwargs):
+            try:
+                return await original_set_wake_at(self, *args, **kwargs)
+            except QueueStatusError as exc:
+                rejections.append(str(exc))
+                raise
+
+        monkeypatch.setattr(WorkflowRunQueueRepository, "set_wake_at", _recording_set_wake_at)
+        original_finalize = worker._finalize
+
+        async def _preempt_then_finalize(session, repo, claim, outcome, **kwargs):
+            queue_row.fencing_token = 2  # 租约过期后 w-B 重新认领：令牌 1 → 2，持有者易主
+            queue_row.lease_owner = "wfworker-B"
+            await original_finalize(session, repo, claim, outcome, **kwargs)
+
+        monkeypatch.setattr(worker, "_finalize", _preempt_then_finalize)
+        await worker._execute_claimed("wfr-fence", "ws-1", dict(queue_row.payload), workflow_id="wf-approval")
+
+        assert len(rejections) == 1 and "fencing" in rejections[0]
+        assert queue_row.status == QUEUE_STATUS_LEASED and queue_row.lease_owner == "wfworker-B"
+        assert queue_row.fencing_token == 2 and queue_row.wake_at is None
+        assert "resume" not in queue_row.payload
+
+    async def test_cancel_in_wait_window_supersedes(self, env, monkeypatch):
+        """收口窗口内到达的取消：终态盖过审批等待（与暂停收口同款判定序）。"""
+        store = env
+        log: dict = {}
+        monkeypatch.setattr(workflow_service, "create_default_node_registry", lambda: recording_registry(log))
+        queue_row = _queue_row("wfr-cancel-wait", owner="wfworker-A", payload=approval_payload())
+        run_row = _run_row("wfr-cancel-wait")
+        _seed(store, queue_row, run_row)
+        worker = _worker(monkeypatch, store, instance="wfworker-A")
+        original_finalize = worker._finalize
+
+        async def _cancel_then_finalize(session, repo, claim, outcome, **kwargs):
+            queue_row.cancel_requested = True  # 取消在「引擎落库之后、收口之前」到达
+            await original_finalize(session, repo, claim, outcome, **kwargs)
+
+        monkeypatch.setattr(worker, "_finalize", _cancel_then_finalize)
+        await worker._execute_claimed("wfr-cancel-wait", "ws-1", dict(queue_row.payload), workflow_id="wf-approval")
+        assert queue_row.status == QUEUE_STATUS_CANCELLED and queue_row.wake_at is None
+        assert run_row.status == "cancelled"
+
+
+class TestApprovalRoutes:
+    """03-5 API：POST /runs/{id}/approval——队列持有的运行只改调度态（不在 API 进程执行）；
+    过期 → 410 + 审计（leased 释放窗口 → 409 可重试）；inprocess 运行（无队列行）保持既有进程内续跑语义。"""
+
+    @pytest.fixture()
+    def app(self, monkeypatch, env):
+        app = FastAPI()
+        app.include_router(workflow_api.router, prefix="/api/v1/workflows")
+        context = identity.WorkspaceContext("ws-1", SimpleNamespace(id="u-1"), "owner")
+        app.dependency_overrides[identity.current_workspace_context] = lambda: context
+        app.dependency_overrides[identity.require_csrf_token] = lambda: None
+        monkeypatch.setattr(workflow_api, "current_workspace_id", lambda: "ws-1")
+        monkeypatch.setattr(workflow_api, "session_factory", _FakeFactory(env))
+        return app
+
+    def _resolve(self, app, run_id, approval_id, decision="approve"):
+        with TestClient(app) as client:
+            return client.post(
+                f"/api/v1/workflows/runs/{run_id}/approval", json={"approvalId": approval_id, "decision": decision}
+            )
+
+    def test_approve_on_parked_run_requeues_for_worker_and_audits(self, app, env, monkeypatch, audit_log):
+        log: dict = {}
+        queue_row, run_row = asyncio.run(_park_at_approval(monkeypatch, env, "wfr-api-ap", log=log))
+
+        response = self._resolve(app, "wfr-api-ap", run_row.approval_id)
+        assert response.status_code == 200, response.text
+        run = response.json()["run"]
+        assert run["status"] == QUEUE_STATUS_QUEUED and run["approvalStatus"] == "approved"
+        assert run["approvalId"] == run_row.approval_id
+        assert queue_row.wake_at is None and queue_row.payload["approvedApprovalId"] == run_row.approval_id
+        assert log["started"] == STEPS_BEFORE_APPROVAL, "API 进程不执行工作流：续跑由 worker 认领完成"
+        assert [(entry["action"], entry["metadata"]["decision"]) for entry in audit_log] == [
+            ("workflow.run_approval_resolved", "approve")
+        ]
+
+    def test_reject_on_parked_run_fails_run_and_closes_queue(self, app, env, monkeypatch, audit_log):
+        log: dict = {}
+        queue_row, run_row = asyncio.run(_park_at_approval(monkeypatch, env, "wfr-api-rj", log=log))
+
+        response = self._resolve(app, "wfr-api-rj", run_row.approval_id, decision="reject")
+        assert response.status_code == 200, response.text
+        assert response.json()["run"]["status"] == "failed"
+        assert run_row.status == "failed" and run_row.approval_status == "rejected"
+        assert queue_row.status == QUEUE_STATUS_CANCELLED
+        assert [(entry["action"], entry["metadata"]["decision"]) for entry in audit_log] == [
+            ("workflow.run_approval_resolved", "reject")
+        ]
+
+    def test_approve_on_expired_run_is_410_and_audited(self, app, env, monkeypatch, audit_log):
+        """AC4〔集成〕：到期扫描后 run 为 expired；再调用批准端点被拒（410，不可重试）并留审计。"""
+        log: dict = {}
+        queue_row, run_row = asyncio.run(_park_at_approval(monkeypatch, env, "wfr-api-exp", log=log))
+        _rewind_deadline(run_row, queue_row)
+        worker = _worker(monkeypatch, env, instance="wfworker-B")
+        assert asyncio.run(worker.run_worker_tick()) == 0
+        assert queue_row.status == QUEUE_STATUS_EXPIRED and run_row.status == "expired"
+
+        response = self._resolve(app, "wfr-api-exp", run_row.approval_id)
+        assert response.status_code == 410, response.text
+        assert "过期" in response.json()["detail"]
+        assert queue_row.status == QUEUE_STATUS_EXPIRED, "被拒的批准不重新入队"
+        denied = [entry for entry in audit_log if entry["action"] == "workflow.run_approval_denied"]
+        assert len(denied) == 1 and denied[0]["metadata"]["reason"] == "approval_expired"
+        assert denied[0]["metadata"]["approvalId"] == run_row.approval_id
+        assert denied[0]["resourceId"] == "wfr-api-exp"
+
+    def test_approve_after_deadline_before_sweep_expires_lazily_and_is_denied(self, app, env, monkeypatch, audit_log):
+        """到期未及扫描的窗口内来批：先按队列口径过期收口（队列行 + run 行 + 过期审计），再 410 + 拒绝审计。"""
+        log: dict = {}
+        queue_row, run_row = asyncio.run(_park_at_approval(monkeypatch, env, "wfr-api-lazy", log=log))
+        _rewind_deadline(run_row, queue_row)
+
+        response = self._resolve(app, "wfr-api-lazy", run_row.approval_id)
+        assert response.status_code == 410, response.text
+        assert queue_row.status == QUEUE_STATUS_EXPIRED and queue_row.wake_at is None
+        assert run_row.status == "expired" and run_row.approval_status == "expired"
+        assert [entry["action"] for entry in audit_log] == [
+            "workflow.run_approval_expired", "workflow.run_approval_denied"
+        ]
+        assert audit_log[0]["metadata"]["channel"] == "api"
+
+    def test_approve_while_worker_holds_lease_is_409_not_executed_in_api(self, app, env, monkeypatch, audit_log):
+        """释放窗口（引擎已落 waiting_approval、worker 尚未收口）：运行归队列所有——409 稍后重试，
+        绝不在 API 进程内续跑。"""
+        run_row = _run_row("wfr-api-win", status="waiting_approval")
+        run_row.approval_id, run_row.approval_status, run_row.approval_key = "wa-win", "pending", "k" * 64
+        run_row.approval_expires_at = datetime.now(UTC) + timedelta(minutes=15)
+        _seed(env, _queue_row("wfr-api-win", owner="wfworker-A"), run_row)
+        executed: list[str] = []
+
+        async def _must_not_run(*args, **kwargs):
+            executed.append("ran")
+
+        monkeypatch.setattr(workflow_service, "run_workflow", _must_not_run)
+
+        response = self._resolve(app, "wfr-api-win", "wa-win")
+        assert response.status_code == 409, response.text
+        assert "稍后重试" in response.json()["detail"]
+        assert executed == [] and audit_log == []
+        assert run_row.status == "waiting_approval" and run_row.approval_status == "pending"
+
+    def test_inprocess_run_without_queue_row_resumes_in_api_process(self, app, env, monkeypatch, audit_log):
+        """inprocess 模式零改动：无队列行的运行，批准后在 API 进程内续跑并同步返回终态。"""
+        run_row = _run_row("wfr-inproc", status="waiting_approval")
+        run_row.approval_id, run_row.approval_status, run_row.approval_key = "wa-in", "pending", "k" * 64
+        run_row.approval_expires_at = datetime.now(UTC) + timedelta(minutes=15)
+        run_row.checkpoint = {"runId": "wfr-inproc", "approvalId": "wa-in", "approvalKey": "k" * 64, "nextIndex": 1}
+        env[("WorkflowRun", "wfr-inproc")] = run_row
+        captured: dict = {}
+
+        async def _inprocess_run(workflow_id, input_text, **kwargs):
+            captured.update(kwargs)
+            return {"id": "wfr-inproc", "status": "succeeded", "approvalStatus": "approved"}
+
+        monkeypatch.setattr(workflow_service, "run_workflow", _inprocess_run)
+        monkeypatch.setattr(ModelConfigService, "get_config", _no_model_config)
+
+        response = self._resolve(app, "wfr-inproc", "wa-in")
+        assert response.status_code == 200, response.text
+        assert response.json()["run"]["status"] == "succeeded"
+        assert captured["resume_checkpoint"]["approvalId"] == "wa-in" and captured["approved_approval_id"] == "wa-in"
+        assert [entry["action"] for entry in audit_log] == ["workflow.run_approval_resolved"]

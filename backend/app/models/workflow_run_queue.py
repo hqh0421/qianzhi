@@ -10,12 +10,21 @@ step_runs，两表职责分离：队列行可安全删除重建，运行记录�
     queued ──claim──▶ leased ──complete──▶ completed
       ▲                 │   ├──cancel──▶  cancelled
       │                 │   ├──expire───▶  expired
+      │                 ├──wait(审批等待)──▶ queued（wake_at=审批截止，租约释放）
       │                 └──pause(安全点)──▶ paused
       ├──pause(未认领直暂停)──────────────▶│
+      ├──expire(等待超时未批准)──────────▶ expired
       └──resume(重入队)◀───────────────────┘
 
 paused（V30-WP-03-4）= durable pause：租约已释放（不占 worker），续跑基准随
 payload["resume"] 保存，恢复即重新入队（attempt+1）由任一 worker 续跑。
+
+durable wait（V30-WP-03-5）= 审批等待落库释放：worker 收到引擎的 waiting_approval
+信号后，fenced 落 checkpoint（``payload["resume"]``，含 approvalId/nextIndex）、行回
+``queued`` 并带 ``wake_at``（= 审批截止时间），租约释放——``queued`` 且 ``wake_at``
+未到不参与认领。批准：清 ``wake_at`` + ``payload["approvedApprovalId"]``（立即可
+认领，worker 经 checkpoint 续跑入口续跑）；拒绝：→ cancelled；到期未批准：→ expired
+（worker tick 到期扫描 + 认领兜底，均 fenced）。
 
 cancel_requested / pause_requested 是生命周期标志列（03-4 跨实例 lifecycle
 消费）；wake_at 是 durable wait 唤醒点（03-5 durable approval 消费）；
@@ -46,6 +55,7 @@ QUEUE_STATUS_TRANSITIONS: dict[str, tuple[str, ...]] = {
         QUEUE_STATUS_LEASED,
         QUEUE_STATUS_CANCELLED,
         QUEUE_STATUS_PAUSED,  # 未认领：请求即暂停，无 worker 消费（03-4）
+        QUEUE_STATUS_EXPIRED,  # durable wait 到期未批准（03-5：审批等待行超时收口）
     ),
     QUEUE_STATUS_LEASED: (
         QUEUE_STATUS_COMPLETED,

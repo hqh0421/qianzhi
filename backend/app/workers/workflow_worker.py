@@ -24,6 +24,21 @@ complete/cancel/pause 收口。租约过期回收（requeue_on_lease_expiry）�
 run 行终态与队列收口同步落同一事务：取消 → cancelled、暂停 → paused、执行器抛
 异常（未到引擎尾部持久化）→ failed；队列侧 completed 只表示「本轮认领已收口」。
 
+durable approval（V30-WP-03-5）——审批等待落库释放，不占 worker：
+
+* **释放**：执行器返回审批挂起信号（``status == "waiting_approval"``，引擎已把 run 行落
+  waiting_approval + checkpoint）→ 不记 completed，fenced 收口为 durable wait：队列行
+  leased → queued + ``wake_at``（= 审批截止时间），租约释放（活动租约数 0），checkpoint
+  入 ``payload["resume"]``；本 run 的执行协程结束、并发槽可被其他 run 使用；
+* **续跑**：批准（API）清 ``wake_at`` 并把 ``approvedApprovalId`` 随行 → 任一 worker 认领
+  → ``run_workflow(resume_checkpoint=..., approved_approval_id=...)`` 走引擎既有
+  ``approval_granted`` 判定，从审批节点续跑至终态；全部状态在 DB，worker/API 重启不影响；
+* **认领兜底**：带未决审批的行被重新认领（到期先于扫描、释放窗口内 worker 崩溃后的租约
+  回收、等待中被暂停后恢复）不重入引擎——未到期重建释放（已完成步骤不重跑），已到期
+  收口 expired；
+* **到期扫描**：每 tick 把 ``queued + wake_at`` 已到的审批等待行收口 expired（队列行 +
+  run 行 + 审计，fenced）。
+
 运行方式：``python -m app.workers.workflow_worker``（compose workflow-worker
 service 复用 backend 镜像）；``WORKFLOW_WORKER_INSTANCE_ID`` 可覆盖实例标识。
 """
@@ -39,6 +54,7 @@ from app.config import settings
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.repositories.workflow_run_queue_repository import (
+    QueueStatusError,
     WorkflowRunQueueRepository,
 )
 from app.workers.queue_notify_listener import QueueNotifyListener, get_queue_notify_listener
@@ -181,7 +197,9 @@ async def _load_model_config(session, workspace_id: str):
 async def _invoke_executor(claim: _Claim, resume_checkpoint: dict | None) -> dict:
     """既有执行器入口（03-2）：与 API inprocess 路径同款接线——DB 会话 + 模型配置，
     引擎尾部 update-or-create 复用入队建的 run 行。续跑（队列 payload 带 resume
-    基准）经 ``resume_checkpoint`` 走引擎既有 checkpoint 续跑路径。"""
+    基准）经 ``resume_checkpoint`` 走引擎既有 checkpoint 续跑路径；审批等待被批准后
+    随行的 ``approvedApprovalId``（03-5）作为 ``approved_approval_id`` 传入——引擎既有
+    ``approval_granted`` 判定命中，从审批节点继续。"""
     from app.services import workflow_service
 
     async with session_factory.create_session() as session:
@@ -198,6 +216,7 @@ async def _invoke_executor(claim: _Claim, resume_checkpoint: dict | None) -> dic
             pinned_step_outputs=claim.payload.get("pinnedStepOutputs") or None,
             actor_user_id=claim.payload.get("actorUserId"),
             resume_checkpoint=resume_checkpoint,
+            approved_approval_id=claim.payload.get("approvedApprovalId") or None,
             invocation_source=str(claim.payload.get("invocationSource") or "queued"),
             run_id=claim.run_id,
         )
@@ -272,6 +291,97 @@ async def _finalize_pause(
     )
 
 
+async def _complete_claim(
+    session,
+    repo: WorkflowRunQueueRepository,
+    claim: _Claim,
+    outcome: str,
+    error: str = "",
+) -> None:
+    """完成收口（调用方事务，fencing）：队列 completed——只表示「这轮认领已收口」，运行成败在
+    workflow_runs（执行态与调度态职责分离）。
+
+    ``failed`` = 执行器抛异常、未到引擎尾部持久化：run 行落 failed（否则 GET 永久停在 queued）。"""
+    from app.services import workflow_service
+
+    await repo.complete(
+        claim.run_id,
+        workspace_id=claim.workspace_id,
+        lease_owner=claim.lease_owner,
+        fencing_token=claim.fencing_token,
+    )
+    workflow_service.take_active_run_snapshot(claim.run_id)
+    if outcome == "failed":
+        await workflow_service.record_workflow_run_failure(
+            session=session, run_id=claim.run_id, workspace_id=claim.workspace_id, error=error
+        )
+
+
+async def _resolve_approval_wait(
+    session,
+    repo: WorkflowRunQueueRepository,
+    claim: _Claim,
+) -> str:
+    """审批等待收口判定（03-5，调用方事务）——返回最终 outcome：
+
+    * ``cancelled``：收口窗口内到达的取消盖过等待（终态优先）；
+    * ``approval_expired``：审批截止已到 → 过期收口；
+    * ``waiting_approval``：释放已落库（队列行回 queued + wake_at，租约释放，checkpoint 入
+      ``payload["resume"]``），调用方只需提交；
+    * ``completed``：run 行已无未决审批（挂起已被处理/快照失配）——按本轮认领已收口。
+
+    锁序 队列行 → run 行（全仓同序：03-4 lifecycle 请求路径与本收口一致），无死锁环。"""
+    from app.services import workflow_service
+
+    row = await repo.get(claim.run_id, workspace_id=claim.workspace_id, for_update=True)
+    parked = await workflow_service.parked_approval_outcome(
+        session, run_id=claim.run_id, workspace_id=claim.workspace_id, payload=claim.payload
+    )
+    if row is not None and row.cancel_requested:
+        logger.info("Cancel supersedes pending approval wait: run=%s", claim.run_id)
+        return "cancelled"
+    if parked == "approval_expired":
+        return "approval_expired"
+    if parked != workflow_service.WAITING_APPROVAL_STATUS:
+        return "completed"
+    checkpoint = await workflow_service.release_workflow_run_for_approval(
+        session,
+        run_id=claim.run_id,
+        workspace_id=claim.workspace_id,
+        lease_owner=claim.lease_owner,
+        fencing_token=claim.fencing_token,
+    )
+    if checkpoint is None:
+        return "completed"
+    logger.info(
+        "Workflow run parked for approval (durable wait, lease released): "
+        "run=%s approval=%s completedSteps=%s nextIndex=%s",
+        claim.run_id,
+        checkpoint.get("approvalId"),
+        len(checkpoint.get("steps") or []),
+        checkpoint.get("nextIndex"),
+    )
+    return "waiting_approval"
+
+
+async def _expire_approval(session, claim: _Claim) -> bool:
+    """审批到期收口（03-5，调用方事务，fenced）：队列行 expired + run 行 expired + 审计。
+    run 行已无未决审批时返回 False（调用方按完成收口）。"""
+    from app.services import workflow_service
+
+    expired = await workflow_service.expire_workflow_run_approval(
+        session,
+        run_id=claim.run_id,
+        workspace_id=claim.workspace_id,
+        fencing_token=claim.fencing_token,
+        reason="approval timed out",
+        channel="worker",
+    )
+    if expired:
+        logger.info("Workflow run approval expired: run=%s", claim.run_id)
+    return expired
+
+
 async def _finalize(
     session,
     repo: WorkflowRunQueueRepository,
@@ -279,13 +389,17 @@ async def _finalize(
     outcome: str,
     error: str = "",
 ) -> None:
-    """收口落库（单事务）：paused / cancelled / completed / failed 互斥，失败整体回滚。
+    """收口落库（单事务）：waiting_approval / approval_expired / paused / cancelled / completed /
+    failed 互斥，失败整体回滚。
 
     ``failed`` = 执行器抛异常、未到引擎尾部持久化——队列仍按「本轮认领已收口」记
-    completed，run 行落 failed（否则 GET 永久停在 queued）。"""
+    completed，run 行落 failed（否则 GET 永久停在 queued）。审批等待（03-5）的两个入口
+    （执行器返回挂起信号 / 认领兜底）统一经 ``_resolve_approval_wait`` 按 run 行判定。"""
     from app.services import workflow_service
 
     try:
+        if outcome in ("waiting_approval", "approval_expired"):
+            outcome = await _resolve_approval_wait(session, repo, claim)
         if outcome == "paused":
             # 行锁读判取消优先：收口窗口内到达的取消（终态）盖过暂停；锁持有到提交，
             # 并发的取消请求要么先于本读提交（此处可见），要么提交后读到 paused 被拒
@@ -299,20 +413,14 @@ async def _finalize(
                 await _finalize_pause(session, repo, claim, snapshot=snapshot)
         elif outcome == "cancelled":
             await _finalize_cancel(session, repo, claim)
-        else:
-            # 队列调度态的 completed 只表示「这轮认领已收口」——运行成败在
-            # workflow_runs（执行态与调度态职责分离）
-            await repo.complete(
-                claim.run_id,
-                workspace_id=claim.workspace_id,
-                lease_owner=claim.lease_owner,
-                fencing_token=claim.fencing_token,
-            )
+        elif outcome == "approval_expired":
+            if not await _expire_approval(session, claim):
+                await _complete_claim(session, repo, claim, "completed")
+        elif outcome == "waiting_approval":
+            # 释放已在 _resolve_approval_wait 内落库，只需提交；清掉可能残留的进程内快照
             workflow_service.take_active_run_snapshot(claim.run_id)
-            if outcome == "failed":
-                await workflow_service.record_workflow_run_failure(
-                    session=session, run_id=claim.run_id, workspace_id=claim.workspace_id, error=error
-                )
+        else:
+            await _complete_claim(session, repo, claim, outcome, error)
         await session.commit()
     except Exception:
         logger.exception("Queue finalize failed (fencing/status): run=%s outcome=%s", claim.run_id, outcome)
@@ -320,7 +428,13 @@ async def _finalize(
 
 
 async def _execute_claimed(run_id: str, workspace_id: str, payload: dict, *, workflow_id: str | None = None) -> None:
-    """执行单个已认领 run：heartbeat + 取消/暂停 watcher + 既有执行器 + fencing 收口。"""
+    """执行单个已认领 run：heartbeat + 取消/暂停 watcher + 既有执行器 + fencing 收口。
+
+    审批等待（03-5）：执行器返回挂起信号（``status == "waiting_approval"``）不记 completed，
+    按 durable wait 收口（队列行回 queued + wake_at，租约释放）；带未决审批的行被重新认领
+    时不重入引擎（认领兜底）。"""
+    from app.services import workflow_service
+
     # 执行前检查：行已不属于本次认领则不动；取消/暂停标志置位即不入执行、直接收口
     async with session_factory.create_session() as session:
         repo = WorkflowRunQueueRepository(session)
@@ -343,6 +457,16 @@ async def _execute_claimed(run_id: str, workspace_id: str, payload: dict, *, wor
             # 尚未执行即暂停：空基准直暂停（恢复从头执行）
             await _finalize(session, repo, claim, "paused")
             return
+        # 认领兜底（03-5）：行仍停在审批等待上——到期先于扫描、释放窗口内 worker 崩溃后的
+        # 租约回收、等待中被暂停后恢复——不重入引擎（审批前已完成步骤不重跑），直接收口。
+        # 锁序 队列行 → run 行（与 lifecycle 请求路径同序）
+        await repo.get(run_id, workspace_id=workspace_id, for_update=True)
+        parked = await workflow_service.parked_approval_outcome(
+            session, run_id=run_id, workspace_id=workspace_id, payload=payload
+        )
+        if parked is not None:
+            await _finalize(session, repo, claim, parked)
+            return
 
     signal = AbortSignal()
     execution_task = asyncio.create_task(_invoke_executor(claim, payload.get("resume") or None))
@@ -352,8 +476,9 @@ async def _execute_claimed(run_id: str, workspace_id: str, payload: dict, *, wor
     pause_watcher = asyncio.create_task(_pause_watcher(run_id, workspace_id, execution_task, stop, signal))
     outcome = "completed"
     failure = ""
+    result: object = None
     try:
-        await execution_task
+        result = await execution_task
     except asyncio.CancelledError:
         # watcher 触发的协作中止：按原因标志区分暂停/取消收口
         if signal.pause and not signal.cancel:
@@ -378,13 +503,46 @@ async def _execute_claimed(run_id: str, workspace_id: str, payload: dict, *, wor
             except (asyncio.CancelledError, Exception):
                 pass
 
+    # 审批挂起信号（03-5）：引擎已把 run 行落 waiting_approval + checkpoint——按 durable wait
+    # 释放，不记 completed（该 run 尚未终态，批准后由任一 worker 续跑）
+    waiting = workflow_service.waiting_approval_signal(result) if outcome == "completed" else None
+    if waiting is not None:
+        outcome = "waiting_approval"
+        logger.info("Workflow run parked for approval: run=%s approval=%s", run_id, waiting.approval_id)
+
     async with session_factory.create_session() as session:
         repo = WorkflowRunQueueRepository(session)
         await _finalize(session, repo, claim, outcome, error=failure)
 
 
+async def _sweep_expired_approvals(session, repo: WorkflowRunQueueRepository) -> int:
+    """到期扫描（03-5）：``queued + wake_at`` 已到的等待行，run 行仍在等该审批 → 过期收口
+    （队列行 expired + run 行 expired + 审计）。
+
+    fenced：带候选读到的令牌——候选读与收口之间行被重新认领（令牌 +1）或批准
+    （wake_at 清空）即被拒，跳过留给对方路径；run 行已批准/已处理的候选原样留给认领。"""
+    from app.services import workflow_service
+
+    swept = 0
+    for row in await repo.expired_waits(limit=20):
+        try:
+            expired = await workflow_service.expire_workflow_run_approval(
+                session,
+                run_id=row.run_id,
+                workspace_id=row.workspace_id,
+                fencing_token=row.fencing_token,
+                reason="approval timed out",
+                channel="worker",
+            )
+        except QueueStatusError as error:
+            logger.info("Approval expiry skipped (raced with claim/approval): run=%s err=%s", row.run_id, error)
+            continue
+        swept += 1 if expired else 0
+    return swept
+
+
 async def run_worker_tick() -> int:
-    """单轮：租约过期回收 → 认领 → 有界并发执行。"""
+    """单轮：租约过期回收 → 审批等待到期扫描 → 认领 → 有界并发执行。"""
     async with session_factory.create_session() as session:
         repo = WorkflowRunQueueRepository(session)
         expired = await repo.expired_leases(limit=20)
@@ -394,6 +552,11 @@ async def run_worker_tick() -> int:
         await session.commit()
         if expired:
             logger.warning("Requeued expired leases: count=%d", len(expired))
+
+        # 到期扫描与认领同事务：已收口 expired 的等待行不再进入本次认领候选
+        swept = await _sweep_expired_approvals(session, repo)
+        if swept:
+            logger.warning("Expired approval waits: count=%d", swept)
 
         claimed = await repo.claim(
             lease_owner=INSTANCE_ID, lease_ttl_seconds=_LEASE_TTL_SECONDS, limit=_CLAIM_BATCH

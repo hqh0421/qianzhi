@@ -1,6 +1,6 @@
 # 工作流运行队列设计注记（V30-WP-03-1）
 
-> 文档版本 1.1｜对应工作包：[V30-WP-03-1](../../product/v3-AgentOS-需求拆解与排期.md)、V30-WP-03-4｜更新时间：2026-12-10｜上级入口：[工作流生产化 PRD](../../prd/v2/03-workflow-production.md)
+> 文档版本 1.2｜对应工作包：[V30-WP-03-1](../../product/v3-AgentOS-需求拆解与排期.md)、V30-WP-03-4、V30-WP-03-5｜更新时间：2026-12-10｜上级入口：[工作流生产化 PRD](../../prd/v2/03-workflow-production.md)
 
 ## 载体选型：PostgreSQL 表 + 租约/fencing
 
@@ -33,15 +33,22 @@
 queued ──claim──▶ leased ──complete──▶ completed
   ▲                 │   ├──cancel──▶  cancelled
   │                 │   ├──expire───▶  expired
+  │                 ├──wait(审批等待，落 wake_at)──▶ queued（租约释放）
   │                 └──pause(安全点)──▶ paused
   ├──pause(未认领直暂停)─────────────▶ │
+  ├──expire(等待到期未批准)──────────▶ expired
   └──resume(重入队)◀──────────────────┘
 ```
 
 - **claim**：`FOR UPDATE SKIP LOCKED` 候选 + CAS 条件更新——两连接并发认领同一 run 只有一方成功（03-1 AC3 真实 PG 验证）；
 - **fencing_token**：per run 单调递增（每次 claim = max+1）。worker 在提交终态时携带令牌，repo 层 `fencing 校验失败` 拒绝——令牌被抢占的旧 worker 不得写入（03-4 AC4；拒绝事件记 WARNING 日志，可按 `run=` 检索）；
 - **租约过期回收**：`leased` 且 `lease_expires_at < now()` → `requeue_on_lease_expiry`（attempt+1）——03-3 worker 巡检调用；
-- **durable wait**：`set_wake_at` 落唤醒点回 queued 释放 worker（03-5 审批等待）；claim 的候选条件含 `wake_at <= now`——未到期不认领；
+- **durable wait**（03-5，审批等待落库释放）：引擎到审批节点不在协程里阻塞——先把 run 行落 `waiting_approval`（checkpoint / approval_*），执行器返回值 `status == "waiting_approval"` 即挂起信号；worker 收到后 `set_wake_at`（fenced leased→queued + wake_at）：租约释放（活动租约数 0），checkpoint 入 `payload["resume"]`，wake_at = run 行 `approval_expires_at`（引擎缺省 15 分钟，与审批端点的过期判定同源）。claim 的候选条件含 `wake_at <= now`——等待未到期不认领，认领即消费唤醒点；
+  - **批准**：`POST /runs/{id}/approval` → `clear_wake_at`（行锁 CAS：清 wake_at 立即可认领，`payload["approvedApprovalId"]` 随行，attempt+1，notify `approval_approved`）→ 任一 worker 认领 → `run_workflow(resume_checkpoint=..., approved_approval_id=...)` 命中引擎既有 `approval_granted` 判定，从审批节点续跑至终态；
+  - **拒绝**：run 行 failed/rejected（与 inprocess 一致）+ `cancel_wait`（队列行 → cancelled，notify `approval_rejected`）；
+  - **到期**：worker tick 到期扫描（`expired_waits` 候选 → `mark_expired`，fenced）+ 认领兜底（到期行先于扫描被认领时不重入引擎，直接收口）——队列行 expired、run 行 expired、审计 `workflow.run_approval_expired`；此后调用批准端点 → 410（不可重试）+ 审计 `workflow.run_approval_denied`；运行正由 worker 收口审批等待（leased 释放窗口）→ 409 稍后重试；
+  - **认领兜底**：带未决审批的行被重新认领（到期未扫、释放窗口内 worker 崩溃后的租约回收、等待中暂停后恢复）不重入引擎——未到期按 run 行重建释放，审批前已完成步骤不重跑；
+  - **锁序**：全仓「队列行 → run 行」（lifecycle 请求、worker 收口、批准/过期路径一致），无死锁环；inprocess 模式（无队列行）保持既有进程内续跑与惰性过期语义；
 - **取消**（03-4）：`request_cancel` 落库——queued 直接终态；leased 置标志，worker watcher（2s 轮询）读到即协作中止，fencing `cancel` + run 行 cancelled（终态只写一次）；
 - **paused**（03-4，durable pause）：`request_pause` 落库——queued 行请求即 paused（无 worker 消费）；leased 行置标志，worker 中止执行后在安全点 `pause`（fenced leased→paused）：租约释放（活动租约数 0），续跑基准入 `payload["resume"]`，run 行置 paused；`resume` 仅 paused 可恢复（行锁 + 状态等值 = CAS，并发恢复只一方成功），回 queued（attempt+1、清标志与遗留 wake_at），任一 worker 认领后经 `run_workflow(resume_checkpoint=...)` 走引擎既有 checkpoint 续跑入口；
 - **续跑基准格式**：与审批挂起 checkpoint 同构——`{runId, pauseReason, pausedAt, steps（已完成步骤，进行中的一步丢弃）, stepOutputs, variables, activeEdgeIds, errorBranchTaken, totalTokens, startedAt, elapsedMs, nextIndex, workflowId, workflowHash, targetNodeId, workflow（暂停时的流程定义）}`；单一事实源 = 队列 `payload["resume"]`，run 行 `checkpoint` 只落暂停标记（`pauseReason/pausedAt/nextIndex`）；
@@ -60,12 +67,12 @@ queued ──claim──▶ leased ──complete──▶ completed
 | AC4 租户隔离（跨工作区读写拒绝） | ✅ |
 | 03-2 入队解耦与 worker（消费本 repo） | ✅ 骨架 2026-12-10（v3.0.2） |
 | 03-4 跨实例 lifecycle：paused + 取消/暂停/恢复 API + pg_notify 即时唤醒 + fencing 显式用例 | ✅ 2026-12-10（无迁移：paused 复用 status 列，基准入 payload JSONB） |
-| 03-5 durable approval（节点级 wake_at/event_key） | 待批次 |
+| 03-5 durable approval：审批等待落库释放（wake_at）+ 批准/拒绝 + 到期过期 + 认领兜底 + 三进程重启演练 | ✅ 2026-12-10（无迁移：复用 wake_at 列与 `payload["resume"]`/`["approvedApprovalId"]`；状态机补 queued→expired） |
 | 03-6 触发面全量并入 + 回归矩阵/夜跑 | 待批次 |
 
 ## 测试锚点
 
-- 状态机/隔离/幂等/暂停恢复/fencing 拒绝日志：`tests/test_workflow_run_queue.py`（离线）
-- worker 消费（取消/暂停两实例传导、续跑不重跑、执行器接线）与 API 路由（404/409/CSRF）：`tests/test_workflow_queued_mode.py`（离线）
+- 状态机/隔离/幂等/暂停恢复/fencing 拒绝日志/durable wait（wake_at 门禁、释放、唤醒、拒绝、到期）：`tests/test_workflow_run_queue.py`（离线）
+- worker 消费（取消/暂停两实例传导、续跑不重跑、执行器接线、审批等待释放/续跑/认领兜底/重启演练·离线）与 API 路由（404/409/CSRF、批准端点 410+审计）：`tests/test_workflow_queued_mode.py`（离线）
 - 通知监听器（订阅/重连退避/静默降级）与主循环即时唤醒：`tests/test_workflow_queue_notify.py`（离线）
-- 真 PG 语义：`evals/upstream_alignment/test_workflow_queue_pg.py`（claim 竞抢/fencing 单调/租约回收/租户隔离 + 03-4：paused 迁移 CAS/两实例取消传导/恢复行锁 CAS/NOTIFY 事务性送达/真实 worker+引擎暂停恢复全链路）
+- 真 PG 语义：`evals/upstream_alignment/test_workflow_queue_pg.py`（claim 竞抢/fencing 单调/租约回收/租户隔离 + 03-4：paused 迁移 CAS/两实例取消传导/恢复行锁 CAS/NOTIFY 事务性送达/真实 worker+引擎暂停恢复全链路 + 03-5：durable wait repo 语义与四类通知送达/落库释放→批准→续跑全链路/到期扫描与认领兜底/三进程重启演练——子进程入口 `tests/fixtures/workflow_approval_worker.py`）

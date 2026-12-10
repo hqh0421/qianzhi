@@ -8,6 +8,7 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -24,6 +25,7 @@ from app.db.session_factory import session_factory
 from app.libs.logging import get_logger, safe_log_preview
 from app.models.workflow_run_queue import (
     QUEUE_STATUS_CANCELLED,
+    QUEUE_STATUS_EXPIRED,
     QUEUE_STATUS_LEASED,
     QUEUE_STATUS_PAUSED,
     QUEUE_STATUS_QUEUED,
@@ -50,6 +52,16 @@ MAX_NODE_RETRY_COUNT = 3
 MAX_NODE_RETRY_DELAY_MS = 5000
 IDEMPOTENCY_CACHE_TTL_SECONDS = 300
 MAX_CONCURRENT_RUNS_PER_WORKFLOW = 2
+
+# V30-WP-03-5 durable approval：运行行的「等待审批」状态值与审批时限缺省。审批节点
+# （human_approval）是冻结目录节点、无超时配置字段——截止时间由引擎
+# ``_pause_workflow_for_approval`` 按本缺省计算并落 ``workflow_runs.approval_expires_at``；
+# 队列 wake_at 直接取该列，与审批端点的过期判定同源。
+WAITING_APPROVAL_STATUS = "waiting_approval"
+DEFAULT_APPROVAL_TIMEOUT_MINUTES = 15
+WORKFLOW_APPROVAL_EXPIRED_OUTPUT = "工作流审批已超时未处理，运行已过期。"
+#: 队列 payload 的批准凭证键（03-5）：worker 续跑时作为 ``approved_approval_id`` 传入引擎
+APPROVED_APPROVAL_ID_KEY = "approvedApprovalId"
 
 # V1 single-process execution snapshot. It preserves completed/current steps
 # when a task is cancelled before the normal final persistence path. The same
@@ -1329,18 +1341,51 @@ async def resume_workflow_run(
     approval_id: str,
     decision: str,
 ) -> dict:
-    """Approve or reject one durable workflow write-action checkpoint."""
+    """Approve or reject one durable workflow write-action checkpoint.
+
+    03-5（durable approval）：运行由队列持有时（队列行 queued 且带 wake_at 的审批等待），
+    批准/拒绝只改调度态——批准清唤醒点重新入队，任一 worker 认领后经 checkpoint 续跑入口
+    续跑；拒绝收口队列行。API 进程不执行工作流。无队列等待行（inprocess 模式）保持既有
+    进程内续跑与惰性过期语义。
+    """
     repository = WorkflowRunRepository(session)
+    queue_repo = WorkflowRunQueueRepository(session)
+    # 锁序 队列行 → run 行（与 03-4 lifecycle 请求路径、worker 收口同序）：等待行先锁，
+    # 与并发的取消/暂停请求互斥；非队列持有的运行（inprocess 模式）无队列行，不产生锁
+    queue_row = await queue_repo.get(run_id, workspace_id=workspace_id, for_update=True)
     run = await repository.get_for_update(run_id, tenant_id=workspace_id)
     if not run:
         raise ValueError("工作流运行记录不存在。")
-    if run.status != "waiting_approval" or run.approval_status != "pending":
+    waiting_in_queue = is_approval_wait_row(queue_row)
+    if run.status != WAITING_APPROVAL_STATUS or run.approval_status != "pending":
+        if (
+            (run.status == "expired" or run.approval_status == "expired")
+            and queue_row is not None
+            and queue_row.status == QUEUE_STATUS_EXPIRED
+        ):
+            # 03-5：队列侧已过期收口（worker 到期扫描）——拒绝续跑，端点留审计
+            raise WorkflowApprovalExpiredError("审批已过期，运行已终止（expired），不能续跑。")
         raise ValueError("该工作流当前没有等待处理的审批。")
     if run.approval_id != approval_id:
         raise ValueError("审批凭证与当前工作流运行不匹配。")
     if run.actor_user_id and run.actor_user_id != actor_user_id:
         raise ValueError("只有发起该工作流的成员可以处理审批。")
+    if queue_row is not None and queue_row.status == QUEUE_STATUS_LEASED:
+        # 释放窗口（引擎已落 waiting_approval、worker 尚未收口释放）或 worker 正在重入执行：
+        # 运行归队列所有——不得在 API 进程内续跑，稍后重试即落在等待行上
+        raise QueueStatusError("运行正在由 worker 执行或收口审批等待，请稍后重试。")
     if run.approval_expires_at and run.approval_expires_at <= datetime.now(timezone.utc):
+        if waiting_in_queue:
+            # 03-5：到期未被扫描的窗口内来批——先按队列口径过期收口（含审计，随端点事务提交），
+            # 再以拒绝续跑应答（inprocess 的惰性过期仍返回 expired 运行，语义不变）
+            await expire_workflow_run_approval(
+                session,
+                run_id=run_id,
+                workspace_id=workspace_id,
+                fencing_token=int(queue_row.fencing_token or 0),
+                channel="api",
+            )
+            raise WorkflowApprovalExpiredError("审批已过期，运行已终止（expired），不能续跑。")
         result = _workflow_run_row_payload(run, status="expired", approval_status="expired")
         await repository.update_run(run, result)
         result.pop("checkpoint", None)
@@ -1356,12 +1401,23 @@ async def resume_workflow_run(
             error="工作流写动作审批已拒绝。",
         )
         await repository.update_run(run, result)
+        if waiting_in_queue:
+            # 03-5：队列等待行出队（cancelled），不再有 worker 认领续跑
+            await queue_repo.cancel_wait(run_id, workspace_id=workspace_id, reason="approval rejected")
         result.pop("checkpoint", None)
         return result
 
     checkpoint = dict(run.checkpoint or {})
     if checkpoint.get("approvalKey") != run.approval_key:
         raise ValueError("工作流审批快照已失效，请重新运行工作流。")
+    if waiting_in_queue:
+        # 03-5：重新入队续跑——清唤醒点（立即可认领）、批准凭证随行；运行态 queued/approved，
+        # 续跑结果由 worker 经引擎尾部持久化回落 run 行
+        await queue_repo.clear_wake_at(run_id, workspace_id=workspace_id, approved_approval_id=approval_id)
+        run.status = QUEUE_STATUS_QUEUED
+        run.approval_status = "approved"
+        await session.flush()
+        return _workflow_run_row_payload(run, status=QUEUE_STATUS_QUEUED, approval_status="approved")
     from app.services.model_service import ModelConfigService
 
     model_config = await ModelConfigService(session).get_config(workspace_id)
@@ -2062,7 +2118,7 @@ async def _pause_workflow_for_approval(
     if session is None:
         raise ValueError("工作流写动作审批需要数据库会话。")
     approval_id = f"wa_{int(time.time() * 1000)}_{uuid.uuid4().hex[:10]}"
-    expires_at = datetime.now(timezone.utc) + timedelta(minutes=15)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=DEFAULT_APPROVAL_TIMEOUT_MINUTES)
     checkpoint = {
         "runId": run_id,
         "workflow": copy.deepcopy(workflow),
@@ -2893,3 +2949,188 @@ async def request_workflow_run_resume(
     if row is not None:
         await _sync_run_row_status(session, run_id, workspace_id, "queued")
     return row
+
+
+# ── 队列 durable approval（V30-WP-03-5 审批等待落库释放，v3.0）─────────────────
+#
+# 引擎 ↔ worker 协议（审批等待不占 worker，全部状态在 DB）：
+#
+# 1. 引擎到达审批节点不在协程里阻塞：``_pause_workflow_for_approval`` 先落库（run 行
+#    waiting_approval + checkpoint/approval_*），执行器返回值 ``status == "waiting_approval"``
+#    即结构化挂起信号（``WaitingApprovalSignal``）；checkpoint 不随返回值走，单一事实源 =
+#    ``workflow_runs.checkpoint``；
+# 2. worker 收到信号后 fenced 释放（``release_workflow_run_for_approval``）：队列行
+#    leased → queued + wake_at（= run 行 approval_expires_at），租约释放，checkpoint 入
+#    ``payload["resume"]``；
+# 3. 批准（``resume_workflow_run``）：清 wake_at + ``payload["approvedApprovalId"]``，立即可
+#    认领；拒绝：队列行 cancelled；
+# 4. worker 认领后以 ``resume_checkpoint=payload["resume"]``、
+#    ``approved_approval_id=payload["approvedApprovalId"]`` 调 ``run_workflow``——引擎既有
+#    ``approval_granted`` 判定命中，从审批节点续跑至终态；
+# 5. 到期未批准：队列行 expired + run 行 expired（worker tick 到期扫描 + 认领兜底）。
+
+
+class WorkflowApprovalExpiredError(ValueError):
+    """审批已过期（运行 expired，终态）：批准端点拒绝续跑并留审计（03-5 AC4）。"""
+
+
+@dataclass(frozen=True)
+class WaitingApprovalSignal:
+    """引擎 → worker 的结构化审批挂起信号（执行器返回值 ``status == "waiting_approval"``）。
+
+    信号只在进程内即时消费（worker 收到即落库释放），跨重启的续跑依据是 DB：run 行的
+    checkpoint/approval_* 与队列行的 ``payload["resume"]``/wake_at。"""
+
+    approval_id: str
+    expires_at: datetime | None
+
+
+def waiting_approval_signal(result: object) -> WaitingApprovalSignal | None:
+    """把执行器返回值解析为审批挂起信号；非挂起结果（终态等）返回 None。"""
+    if not isinstance(result, dict) or result.get("status") != WAITING_APPROVAL_STATUS:
+        return None
+    expires_at = result.get("approvalExpiresAt")
+    if isinstance(expires_at, str):
+        try:
+            expires_at = datetime.fromisoformat(expires_at)
+        except ValueError:
+            expires_at = None
+    return WaitingApprovalSignal(
+        approval_id=str(result.get("approvalId") or ""),
+        expires_at=expires_at if isinstance(expires_at, datetime) else None,
+    )
+
+
+def is_approval_wait_row(row: WorkflowRunQueue | None) -> bool:
+    """队列行是否为「审批等待行」（03-5）：queued 且带唤醒点（durable wait 尚未被唤醒）。"""
+    return row is not None and row.status == QUEUE_STATUS_QUEUED and row.wake_at is not None
+
+
+async def release_workflow_run_for_approval(
+    session: AsyncSession,
+    *,
+    run_id: str,
+    workspace_id: str,
+    lease_owner: str,
+    fencing_token: int,
+) -> dict | None:
+    """审批等待释放（03-5，调用方事务，fenced）：队列行 leased → queued + wake_at（租约
+    释放，活动租约数 0），引擎已落库的审批 checkpoint 入 ``payload["resume"]``；run 行
+    运行态保持 waiting_approval（被暂停-恢复等 lifecycle 改写时复位）。
+
+    * checkpoint 与截止时间都取自 run 行（引擎 ``_pause_workflow_for_approval`` 的落库
+      结果）——队列 wake_at 与审批端点的过期判定（approval_expires_at）同源；
+    * 调用方（worker 收口）已按「队列行 → run 行」锁序持有两行锁，本函数内的行锁读是
+      同事务重入；
+    * run 行已无未决审批（快照失配/已被处理）返回 None：调用方按「本轮认领已收口」处理。
+    """
+    run = await WorkflowRunRepository(session).get_for_update(run_id, tenant_id=workspace_id)
+    if run is None or run.approval_status != "pending" or not run.approval_id:
+        return None
+    checkpoint = dict(run.checkpoint or {})
+    if checkpoint.get("approvalId") != run.approval_id:
+        return None
+    wake_at = run.approval_expires_at or datetime.now(timezone.utc) + timedelta(
+        minutes=DEFAULT_APPROVAL_TIMEOUT_MINUTES
+    )
+    await WorkflowRunQueueRepository(session).set_wake_at(
+        run_id,
+        workspace_id=workspace_id,
+        lease_owner=lease_owner,
+        fencing_token=fencing_token,
+        wake_at=wake_at,
+        resume_hint=checkpoint,
+    )
+    if run.status != WAITING_APPROVAL_STATUS:
+        run.status = WAITING_APPROVAL_STATUS
+    await session.flush()
+    return checkpoint
+
+
+async def parked_approval_outcome(
+    session: AsyncSession,
+    *,
+    run_id: str,
+    workspace_id: str,
+    payload: dict,
+    now: datetime | None = None,
+) -> str | None:
+    """被认领的行是否仍停在审批等待上（03-5，认领兜底）——审批状态以 run 行为准。
+
+    返回 ``"approval_expired"``（截止已到：到期行在扫描之前被认领，由本次认领收口过期，
+    不重入引擎）、``"waiting_approval"``（重建释放：释放窗口内 worker 崩溃后的租约回收、
+    等待中被暂停后恢复——审批前已完成步骤不重跑）、None（无未决审批或已批准：放行续跑）。
+
+    行锁读 run 行（调用方须先持队列行锁——全仓锁序「队列行 → run 行」）：随后的释放/过期
+    收口在同一事务内按同一快照落库，不被并发批准交错。"""
+    run = await WorkflowRunRepository(session).get_for_update(run_id, tenant_id=workspace_id)
+    if run is None or run.approval_status != "pending" or not run.approval_id:
+        return None
+    if payload.get(APPROVED_APPROVAL_ID_KEY) == run.approval_id:
+        return None
+    deadline = run.approval_expires_at
+    if deadline is None or deadline <= (now or datetime.now(timezone.utc)):
+        return "approval_expired"
+    return WAITING_APPROVAL_STATUS
+
+
+async def expire_workflow_run_approval(
+    session: AsyncSession,
+    *,
+    run_id: str,
+    workspace_id: str,
+    fencing_token: int,
+    reason: str = "approval timed out",
+    channel: str = "worker",
+    now: datetime | None = None,
+) -> bool:
+    """审批到期过期（03-5，调用方事务，fenced）：队列行 → expired + run 行 expired
+    （approval_status expired，终态）+ 审计 ``workflow.run_approval_expired``。
+
+    tick 到期扫描、认领兜底与审批端点的惰性过期共用。锁序 队列行 → run 行：队列行须是
+    到期的等待行（queued + wake_at 已到）或调用方持租约的 leased 行（认领兜底），run 行
+    须仍在等该审批且截止已到；否则返回 False（候选留给认领/批准，不改任何状态）。"""
+    now = now or datetime.now(timezone.utc)
+    queue_repo = WorkflowRunQueueRepository(session)
+    queue_row = await queue_repo.get(run_id, workspace_id=workspace_id, for_update=True)
+    if queue_row is None or queue_row.status not in (QUEUE_STATUS_QUEUED, QUEUE_STATUS_LEASED):
+        return False
+    if queue_row.status == QUEUE_STATUS_QUEUED and (queue_row.wake_at is None or queue_row.wake_at > now):
+        return False
+    run = await WorkflowRunRepository(session).get_for_update(run_id, tenant_id=workspace_id)
+    if run is None or run.status in _RUN_TERMINAL_STATUSES:
+        return False
+    if run.approval_status != "pending" or not run.approval_id:
+        return False
+    if run.approval_expires_at is not None and run.approval_expires_at > now:
+        return False
+    await queue_repo.mark_expired(
+        run_id, workspace_id=workspace_id, fencing_token=fencing_token, reason=reason, now=now
+    )
+    run.status = "expired"
+    run.approval_status = "expired"
+    run.output = WORKFLOW_APPROVAL_EXPIRED_OUTPUT
+    await session.flush()
+    from app.services import identity_service
+
+    await identity_service.append_audit_log(
+        session,
+        workspace_id=run.tenant_id,
+        actor_id=None,
+        action="workflow.run_approval_expired",
+        resource_type="workflow_run",
+        resource_id=run.id,
+        metadata={
+            "approvalId": run.approval_id,
+            "workflowId": run.workflow_id,
+            "reason": reason,
+            "channel": channel,
+        },
+    )
+    logger.info(
+        "Workflow run approval expired: run=%s approval=%s channel=%s",
+        run.id,
+        run.approval_id,
+        channel,
+    )
+    return True

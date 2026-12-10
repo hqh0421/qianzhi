@@ -17,7 +17,13 @@
   回 queued 后由任一 worker 经 ``run_workflow(resume_checkpoint=...)`` 续跑；
 * **pg_notify（03-4）**：入队/取消/暂停/恢复在事务内 ``pg_notify``——NOTIFY
   是事务性的（commit 后送达），worker 收到即唤醒主循环；通知只是加速，
-  轮询始终是兜底。
+  轮询始终是兜底；
+* **durable wait（03-5）**：``set_wake_at``（fenced leased→queued + wake_at，租约释放，
+  checkpoint 入 ``payload["resume"]``）、``clear_wake_at``（批准：清唤醒点立即可认领，
+  批准凭证入 ``payload["approvedApprovalId"]``）、``cancel_wait``（拒绝→cancelled）、
+  ``mark_expired``（到期→expired；状态机补 queued→expired）与 ``expired_waits`` 巡检候选。
+  claim 候选条件含 ``wake_at <= now``——等待未到期不认领；到期行可被认领，由 worker
+  认领后兜底收口 expired（扫描与认领的竞态下不重入引擎）。
 """
 
 from __future__ import annotations
@@ -146,6 +152,8 @@ class WorkflowRunQueueRepository:
             row.lease_expires_at = lease_expiry
             row.fencing_token = int(max_token or 0) + 1
             row.attempt = row.attempt + 1
+            # 唤醒点随认领消费（03-5）：queued+wake_at 严格表示「等待中」，到期被认领后不再残留
+            row.wake_at = None
             claimed.append(row)
         if claimed:
             await self._session.flush()
@@ -175,7 +183,8 @@ class WorkflowRunQueueRepository:
         """取消请求落库（03-4）：queued 直接终态；leased 标志位待 worker 检查点消费。
 
         行锁读（FOR UPDATE）：与认领事务互斥——认领先提交则本请求读到 leased 走
-        标志位，不会把 worker 正在执行的行覆盖成终态。"""
+        标志位，不会把 worker 正在执行的行覆盖成终态。durable wait 行（03-5：queued
+        且带 wake_at 的审批等待）同走直终态——等待中的取消即出队。"""
         row = await self._get_tenant_checked(run_id, workspace_id, for_update=True)
         if row is None:
             return None
@@ -183,6 +192,7 @@ class WorkflowRunQueueRepository:
             self._assert_transition(row, QUEUE_STATUS_CANCELLED)
             row.status = QUEUE_STATUS_CANCELLED
             row.cancel_requested = True
+            row.wake_at = None
             await self._session.flush()
             await self._notify("cancel", row)
         elif row.status == QUEUE_STATUS_LEASED:
@@ -311,26 +321,55 @@ class WorkflowRunQueueRepository:
         return row
 
     async def mark_expired(
-        self, run_id: str, *, workspace_id: str, fencing_token: int, reason: str = ""
+        self,
+        run_id: str,
+        *,
+        workspace_id: str,
+        fencing_token: int,
+        reason: str = "",
+        event: str = "approval_expired",
+        now: datetime | None = None,
     ) -> WorkflowRunQueue | None:
-        row = await self._get_tenant_checked(run_id, workspace_id)
+        """标记过期（fenced）：leased 行过期，或 durable wait 到期未批准的 queued 等待行
+        （03-5）→ expired。
+
+        行锁读：到期扫描的候选读与本次写入之间行若被重新认领（令牌 +1）或批准（wake_at
+        清空），按已提交的最新行判定——令牌不符即拒；queued 行须仍在等待且唤醒点已到
+        （批准不改令牌，只清 wake_at），否则拒，不覆盖已批准/未到期的行。"""
+        row = await self._get_tenant_checked(run_id, workspace_id, for_update=True)
         if row is None:
             return None
         self._assert_fencing(row, fencing_token)
+        if row.status == QUEUE_STATUS_QUEUED and (row.wake_at is None or row.wake_at > (now or datetime.now(UTC))):
+            raise QueueStatusError("仅唤醒点已到的等待行可标记过期（当前行不在等待中或尚未到期）")
         self._assert_transition(row, QUEUE_STATUS_EXPIRED)
         row.status = QUEUE_STATUS_EXPIRED
+        row.wake_at = None
         row.lease_owner = None
         row.lease_expires_at = None
         if reason:
             row.last_error = reason[:2000]
         await self._session.flush()
+        await self._notify(event, row)
         return row
 
     async def set_wake_at(
-        self, run_id: str, *, workspace_id: str, lease_owner: str, fencing_token: int, wake_at: datetime
+        self,
+        run_id: str,
+        *,
+        workspace_id: str,
+        lease_owner: str,
+        fencing_token: int,
+        wake_at: datetime,
+        resume_hint: dict[str, Any] | None = None,
     ) -> WorkflowRunQueue | None:
-        """durable wait（03-5）：审批/定时等待落 wake_at 后回 queued 释放 worker。"""
-        row = await self._get_tenant_checked(run_id, workspace_id)
+        """durable wait（03-5，fenced）：leased → queued 并落 ``wake_at``，租约释放
+        （活动租约数归零，worker 不再被占用）；续跑基准随行保存到 ``payload["resume"]``，
+        上一轮的批准凭证出队（新的等待尚未被批准）。
+
+        行锁读 + 令牌校验：租约已被接管的旧 worker 不得释放新持有者的租约。事务内
+        ``pg_notify``（event=waiting_approval）。"""
+        row = await self._get_tenant_checked(run_id, workspace_id, for_update=True)
         if row is None:
             return None
         self._assert_fencing(row, fencing_token)
@@ -339,7 +378,54 @@ class WorkflowRunQueueRepository:
         row.wake_at = wake_at
         row.lease_owner = None
         row.lease_expires_at = None
+        payload = dict(row.payload or {})
+        if resume_hint is not None:
+            payload["resume"] = dict(resume_hint)
+        payload.pop("approvedApprovalId", None)
+        # JSONB 整体重赋值（原位改写不被变更追踪）
+        row.payload = payload
         await self._session.flush()
+        await self._notify("waiting_approval", row)
+        return row
+
+    async def clear_wake_at(
+        self, run_id: str, *, workspace_id: str, approved_approval_id: str
+    ) -> WorkflowRunQueue | None:
+        """等待唤醒（03-5，审批批准）：queued 的等待行清 ``wake_at``（立即可认领），
+        批准凭证入 ``payload["approvedApprovalId"]``，attempt+1（批准 = 重新入队）。
+
+        行锁 + 状态/等待等值即 CAS：并发批准只一方成功。行不在等待（已被认领执行中、
+        已批准、已出队）抛 ``QueueStatusError``——调用方整体回滚，不覆盖进行中的状态。"""
+        row = await self._get_tenant_checked(run_id, workspace_id, for_update=True)
+        if row is None:
+            return None
+        if row.status != QUEUE_STATUS_QUEUED or row.wake_at is None:
+            raise QueueStatusError(f"运行当前不在审批等待中，无法受理批准（队列状态：{row.status}）")
+        row.wake_at = None
+        payload = dict(row.payload or {})
+        payload["approvedApprovalId"] = approved_approval_id
+        row.payload = payload
+        row.attempt += 1
+        await self._session.flush()
+        await self._notify("approval_approved", row)
+        return row
+
+    async def cancel_wait(self, run_id: str, *, workspace_id: str, reason: str = "") -> WorkflowRunQueue | None:
+        """等待作废（03-5，审批拒绝）：queued 的等待行 → cancelled（运行不再续跑）。
+
+        与 ``clear_wake_at`` 同款行锁 + 等待等值校验：非等待行抛 ``QueueStatusError``。"""
+        row = await self._get_tenant_checked(run_id, workspace_id, for_update=True)
+        if row is None:
+            return None
+        if row.status != QUEUE_STATUS_QUEUED or row.wake_at is None:
+            raise QueueStatusError(f"运行当前不在审批等待中，无法受理拒绝（队列状态：{row.status}）")
+        self._assert_transition(row, QUEUE_STATUS_CANCELLED)
+        row.status = QUEUE_STATUS_CANCELLED
+        row.wake_at = None
+        if reason:
+            row.last_error = reason[:2000]
+        await self._session.flush()
+        await self._notify("approval_rejected", row)
         return row
 
     # ------------------------------------------------------------------ 查询
@@ -360,6 +446,28 @@ class WorkflowRunQueueRepository:
                         WorkflowRunQueue.lease_expires_at.is_not(None),
                         WorkflowRunQueue.lease_expires_at < now,
                     )
+                    .limit(max(1, limit))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return list(rows)
+
+    async def expired_waits(self, *, now: datetime | None = None, limit: int = 50) -> list[WorkflowRunQueue]:
+        """等待到期巡检候选（03-5）：queued 且 ``wake_at`` 已到——到期未批准的等待行
+        （是否为审批等待由调用方按 workflow_runs 判定；跨工作区——收割器口径）。"""
+        now = now or datetime.now(UTC)
+        rows = (
+            (
+                await self._session.execute(
+                    select(WorkflowRunQueue)
+                    .where(
+                        WorkflowRunQueue.status == QUEUE_STATUS_QUEUED,
+                        WorkflowRunQueue.wake_at.is_not(None),
+                        WorkflowRunQueue.wake_at < now,
+                    )
+                    .order_by(WorkflowRunQueue.wake_at.asc())
                     .limit(max(1, limit))
                 )
             )

@@ -493,7 +493,13 @@ async def resolve_workflow_run_approval(
     context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
-    """Approve or reject a paused workflow integration write action."""
+    """Approve or reject a paused workflow integration write action.
+
+    03-5（durable approval）：队列持有的运行（worker 执行到审批节点后落库释放）批准后重新
+    入队，由任一 worker 续跑——响应 ``run.status == "queued"``；inprocess 模式保持既有进程内
+    续跑（同步返回终态）。过期审批（run 已 expired，不可重试）→ 410 并留审计；运行正由
+    worker 收口审批等待（leased，可稍后重试）→ 409。
+    """
     session = session_factory.create_session()
     try:
         result = await workflow_service.resume_workflow_run(
@@ -515,6 +521,23 @@ async def resolve_workflow_run_approval(
         )
         await session.commit()
         return {"run": result}
+    except workflow_service.WorkflowApprovalExpiredError as exc:
+        # 03-5 AC4：过期审批的批准/拒绝尝试被拒——留审计（仿既有 approval 审计）。服务侧若在
+        # 本次调用内完成过期收口（到期未及扫描的窗口），其写入随本事务提交后应答 410
+        await identity_service.append_audit_log(
+            session,
+            workspace_id=current_workspace_id(),
+            actor_id=context.user.id if context.user else None,
+            action="workflow.run_approval_denied",
+            resource_type="workflow_run",
+            resource_id=run_id,
+            metadata={"decision": body.decision, "approvalId": body.approval_id, "reason": "approval_expired"},
+        )
+        await session.commit()
+        raise HTTPException(status_code=410, detail=str(exc)) from exc
+    except QueueStatusError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         await session.rollback()
         raise HTTPException(status_code=400, detail=str(exc))
