@@ -502,7 +502,9 @@ foreach ($key in $images.Keys) {
 
 $step++
 Write-Host "[$step/$totalSteps] Pulling third-party images and re-tagging ..."
-if ($SkipBuild) {
+# Skip third-party pull/re-tag when -Only restricts the run to custom images;
+# -Save still needs the full third-party set for bundle export (see below).
+if ($SkipBuild -or ($Only.Count -gt 0 -and -not $Save)) {
     Write-Host "  Skipped" -ForegroundColor DarkGray
 } else {
     foreach ($tp in $thirdParty) {
