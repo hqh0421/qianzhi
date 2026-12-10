@@ -5,10 +5,12 @@ import {
   ChevronDown,
   ChevronUp,
   Loader2,
+  Pause,
+  Play,
   RotateCcw,
   X,
 } from 'lucide-react'
-import { fetchAllWorkflowRuns, fetchWorkflowRunDetail, retryWorkflowRun, type WorkflowRun } from '@/lib/workflows'
+import { fetchAllWorkflowRuns, fetchWorkflowRunDetail, pauseWorkflowRun, resumeWorkflowRun, retryWorkflowRun, type WorkflowRun } from '@/lib/workflows'
 import { getCurrentUser } from '@/lib/auth-session'
 import { WorkflowOverview } from '@/components/workspace/logs/overview-panels'
 import { WorkflowRunList } from '@/components/workspace/logs/run-list'
@@ -77,6 +79,7 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
   const [loading, setLoading] = useState(false)
   const [loadingDetailId, setLoadingDetailId] = useState<string | null>(null)
   const [retryingRunId, setRetryingRunId] = useState<string | null>(null)
+  const [busyRunId, setBusyRunId] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [userEmail, setUserEmail] = useState('—')
 
@@ -203,6 +206,34 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
     if (next) void selectWorkflowRun(next)
   }
 
+  async function pauseRun(run: WorkflowRun) {
+    setError('')
+    setBusyRunId(run.id)
+    try {
+      const nextRun = (await pauseWorkflowRun(run.id)).run
+      setRuns((items) => [nextRun, ...items.filter((item) => item.id !== nextRun.id)])
+      if (activeRun?.id === nextRun.id) setSelectedRunId(nextRun.id)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '暂停运行失败')
+    } finally {
+      setBusyRunId(null)
+    }
+  }
+
+  async function resumeRun(run: WorkflowRun) {
+    setError('')
+    setBusyRunId(run.id)
+    try {
+      const nextRun = (await resumeWorkflowRun(run.id)).run
+      setRuns((items) => [nextRun, ...items.filter((item) => item.id !== nextRun.id)])
+      if (activeRun?.id === nextRun.id) setSelectedRunId(nextRun.id)
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '恢复运行失败')
+    } finally {
+      setBusyRunId(null)
+    }
+  }
+
   async function retryRun(run: WorkflowRun) {
     setRetryingRunId(run.id)
     setError('')
@@ -260,6 +291,8 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
                 <option value="succeeded">成功</option>
                 <option value="failed">失败</option>
                 <option value="running">运行中</option>
+                <option value="queued">排队中</option>
+                <option value="paused">已暂停</option>
                 <option value="waiting_approval">待审批</option>
                 <option value="pending">等待中</option>
               </select>
@@ -341,6 +374,16 @@ export function LogsModule({ workflowRun, workflowRuns }: { workflowRun: Workflo
                 <div className="logsDrawerHeader">
                   <strong>运行详情</strong>
                   <div>
+                    {activeRun.status === 'running' || activeRun.status === 'queued' ? (
+                      <button disabled={busyRunId === activeRun.id} onClick={() => void pauseRun(activeRun)} title="暂停（安全点协作暂停，已完成步骤不重跑）" type="button">
+                        <Pause size={16} />
+                      </button>
+                    ) : null}
+                    {activeRun.status === 'paused' ? (
+                      <button disabled={busyRunId === activeRun.id} onClick={() => void resumeRun(activeRun)} title="恢复（重新入队，从暂停点继续）" type="button">
+                        {busyRunId === activeRun.id ? <Loader2 className="spin" size={16} /> : <Play size={16} />}
+                      </button>
+                    ) : null}
                     {activeRun.status === 'failed' || activeRun.status === 'cancelled' ? (
                       <button disabled={retryingRunId === activeRun.id} onClick={() => void retryRun(activeRun)} title="从头重试" type="button">
                         {retryingRunId === activeRun.id ? <Loader2 className="spin" size={16} /> : <RotateCcw size={16} />}

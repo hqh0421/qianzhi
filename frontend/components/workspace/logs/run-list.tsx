@@ -3,7 +3,7 @@
 import type { WorkflowRun } from '@/lib/workflows'
 import { formatDuration, formatTime, statusClass } from './utils'
 
-export const statusLabels = { idle: '等待', pending: '等待运行', running: '运行中', succeeded: '成功', failed: '失败', cancelled: '已停止', skipped: '已跳过' } as const
+export const statusLabels = { idle: '等待', pending: '等待运行', queued: '排队中', running: '运行中', succeeded: '成功', failed: '失败', cancelled: '已停止', paused: '已暂停', skipped: '已跳过' } as const
 const invocationLabels: Record<string, string> = { platform: '平台', external_api: '外部 API', workflow_tool: '智能体工具' }
 
 function RunStatus({ status }: { status: WorkflowRun['status'] }) {

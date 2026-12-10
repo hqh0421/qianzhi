@@ -98,7 +98,7 @@ export type WorkflowRun = {
   workflowId: string
   workflowName: string
   invocationSource?: 'platform' | 'external_api' | 'workflow_tool' | string
-  status: 'succeeded' | 'failed' | 'cancelled' | 'running' | 'pending' | 'waiting_approval'
+  status: 'succeeded' | 'failed' | 'cancelled' | 'running' | 'pending' | 'waiting_approval' | 'queued' | 'paused'
   input: string
   output: string
   artifacts?: {
@@ -389,6 +389,16 @@ export async function resolveWorkflowRunApproval(
 
 export async function cancelWorkflowRun(runId: string): Promise<{ ok: boolean; runId: string; status: 'cancelling' }> {
   return apiPost(`/workflows/runs/${encodeURIComponent(runId)}/cancel`, {})
+}
+
+/** 暂停运行（queued 直暂停 / leased 安全点协作暂停，03-4） */
+export async function pauseWorkflowRun(runId: string): Promise<{ run: WorkflowRun }> {
+  return apiPost<{ run: WorkflowRun }>(`/workflows/runs/${encodeURIComponent(runId)}/pause`, {})
+}
+
+/** 恢复运行（paused → queued 重新入队，已完成步骤不重跑） */
+export async function resumeWorkflowRun(runId: string): Promise<{ run: WorkflowRun }> {
+  return apiPost<{ run: WorkflowRun }>(`/workflows/runs/${encodeURIComponent(runId)}/resume`, {})
 }
 
 export async function retryWorkflowRun(runId: string): Promise<{ run: WorkflowRun }> {
