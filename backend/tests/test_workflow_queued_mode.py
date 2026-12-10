@@ -8,7 +8,6 @@ worker：claim→执行→fencing 收口、heartbeat 续租、取消检查。
 from __future__ import annotations
 
 import asyncio
-
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 

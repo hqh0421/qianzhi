@@ -157,7 +157,7 @@ async def _execute_claimed(run_id: str, workspace_id: str, payload: dict) -> Non
                     fencing_token=fencing_token,
                 )
             await session.commit()
-        except Exception as exc:
+        except Exception:
             logger.exception("Queue finalize failed (fencing/status): run=%s", run_id)
             await session.rollback()
 
