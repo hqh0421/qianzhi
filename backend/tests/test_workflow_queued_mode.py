@@ -7,6 +7,8 @@ worker：claim→执行→fencing 收口、heartbeat 续租、取消检查。
 
 from __future__ import annotations
 
+import asyncio
+
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -235,3 +237,120 @@ class TestWorkerExecuteClaimed:
         monkeypatch.setattr(workflow_service, "run_workflow", _must_not_run)
         await worker._execute_claimed("wfr-w-2", "ws-1", {})
         assert executed == [], "取消置位的 run 不得进入执行"
+
+
+class TestExecutionPeriodCancel:
+    """03-4 前置：执行期取消检查点——watcher 轮询标志 → task.cancel → 队列 cancelled。"""
+
+    async def test_watcher_cancels_task_on_flag(self, env, monkeypatch):
+        from app.workers import workflow_worker as worker
+
+        run_row = SimpleNamespace(
+            id="wfr-c-1", run_id="wfr-c-1", workspace_id="ws-1", status="leased",
+            cancel_requested=False, lease_owner="wfworker-x",
+        )
+        store = {
+            ("WorkflowRunQueue", "q-c"): run_row,
+            "by_run": {"wfr-c-1": run_row},
+        }
+        monkeypatch.setattr(worker, "session_factory", _FakeFactory(store))
+        monkeypatch.setattr(worker, "CANCEL_WATCH_SECONDS", 0.01)
+
+        task = asyncio.create_task(asyncio.sleep(30))
+        stop = asyncio.Event()
+        watcher = asyncio.create_task(worker._cancel_watcher("wfr-c-1", "ws-1", task, stop))
+
+        await asyncio.sleep(0.05)
+        # 模拟另一实例置标志（DB 共享面）
+        run_row.cancel_requested = True
+        await asyncio.sleep(0.1)
+        assert task.cancelled() or task.done(), "watcher 观察到标志即中止执行任务"
+        stop.set()
+        watcher.cancel()
+        try:
+            await watcher
+        except asyncio.CancelledError:
+            pass
+
+    async def test_watcher_exits_when_task_completes_normally(self, env, monkeypatch):
+        from app.workers import workflow_worker as worker
+
+        run_row = SimpleNamespace(
+            id="wfr-c-2", run_id="wfr-c-2", workspace_id="ws-1", status="leased",
+            cancel_requested=False, lease_owner="wfworker-x",
+        )
+        store = {
+            ("WorkflowRunQueue", "q-d"): run_row,
+            "by_run": {"wfr-c-2": run_row},
+        }
+        monkeypatch.setattr(worker, "session_factory", _FakeFactory(store))
+        monkeypatch.setattr(worker, "CANCEL_WATCH_SECONDS", 0.01)
+
+        async def _quick():
+            await asyncio.sleep(0.05)
+
+        task = asyncio.create_task(_quick())
+        stop = asyncio.Event()
+        watcher = asyncio.create_task(worker._cancel_watcher("wfr-c-2", "ws-1", task, stop))
+        await asyncio.wait_for(task, timeout=2)
+        await asyncio.sleep(0.05)
+        stop.set()
+        try:
+            await asyncio.wait_for(watcher, timeout=2)
+        except asyncio.CancelledError:
+            pass
+        assert not task.cancelled(), "正常完成不被误取消"
+
+    async def test_worker_cancel_path_lands_queue_cancelled(self, env, monkeypatch):
+        """取消全链：watcher 中止 → repo.cancel(fencing) → 队列 cancelled 终态。"""
+        store = env
+        from app.models.workflow_run_queue import WorkflowRunQueue
+
+        run_row = WorkflowRunQueue(
+            id="q-c3", run_id="wfr-c-3", workspace_id="ws-1", workflow_id="wf-1",
+            status="leased", lease_owner="wfworker-x", fencing_token=1, attempt=1,
+            wake_at=None, cancel_requested=False, pause_requested=False,
+            payload={"inputText": "x"}, last_error="", created_at=datetime.now(UTC),
+        )
+        run_wf_row = SimpleNamespace(
+            id="wfr-c-3", workflow_id="wf-1", workflow_name="", workflow_hash=None,
+            target_node_id=None, invocation_source="queued", input="x", output="",
+            status="queued", steps=[], trace_spans=[], trace_summary={}, model="",
+            tokens=0, duration_ms=0, tenant_id="ws-1", actor_user_id=None,
+            approval_id=None, approval_status=None, approval_key=None,
+            approval_expires_at=None, checkpoint={}, created_at=datetime.now(UTC),
+        )
+        store[("WorkflowRunQueue", "q-c3")] = run_row
+        store[("WorkflowRun", "wfr-c-3")] = run_wf_row
+        store.setdefault("by_run", {})["wfr-c-3"] = run_row
+
+        async def _hang(*args, **kwargs):
+            await asyncio.Event().wait()  # 永挂——靠 watcher cancel
+
+        async def _fake_config(self, workspace_id):
+            return None
+
+        monkeypatch.setattr(workflow_service, "run_workflow", _hang)
+        monkeypatch.setattr(
+            "app.services.model_service.ModelConfigService.get_config", _fake_config
+        )
+        from app.workers import workflow_worker as worker
+
+        monkeypatch.setattr(worker, "session_factory", _FakeFactory(store))
+        monkeypatch.setattr(worker, "CANCEL_WATCH_SECONDS", 0.02)
+
+        execute = asyncio.create_task(worker._execute_claimed("wfr-c-3", "ws-1", dict(run_row.payload)))
+        await asyncio.sleep(0.1)
+        run_row.cancel_requested = True
+        await asyncio.wait_for(execute, timeout=5)
+        assert queue_row_status(store, "wfr-c-3") == _Q_CANCELLED, (
+            "取消终态经 repo.cancel(fencing) 落库（只写一次）"
+        )
+
+
+def queue_row_status(store: dict, run_id: str) -> str:
+    return store["by_run"][run_id].status
+
+
+# 局部断言用的常量（从模型导入避免循环）
+from app.models.workflow_run_queue import QUEUE_STATUS_CANCELLED as _Q_CANCELLED  # noqa: E402

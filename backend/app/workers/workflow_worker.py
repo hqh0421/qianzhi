@@ -62,11 +62,34 @@ async def _heartbeat(run_id: str, workspace_id: str, stop: asyncio.Event) -> Non
             logger.exception("Worker heartbeat failed: run=%s", run_id)
 
 
+CANCEL_WATCH_SECONDS = 2.0
+
+
+async def _cancel_watcher(run_id: str, workspace_id: str, task: asyncio.Task, stop: asyncio.Event) -> None:
+    """执行期取消检查点（03-4 前置接线）：轮询 cancel_requested 标志，
+    置位即 task.cancel——CancelledError 沿执行器传播（快照保留/slot 释放等
+    既有取消语义全部生效）。任一实例的取消请求经 DB 标记跨实例传导。"""
+    try:
+        while not stop.is_set() and not task.done():
+            await asyncio.sleep(CANCEL_WATCH_SECONDS)
+            async with session_factory.create_session() as session:
+                repo = WorkflowRunQueueRepository(session)
+                row = await repo.get(run_id, workspace_id=workspace_id)
+            if row is not None and row.cancel_requested:
+                logger.info("Cancel observed, aborting workflow run: run=%s", run_id)
+                task.cancel("user_cancelled")
+                return
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("Cancel watcher failed: run=%s", run_id)
+
+
 async def _execute_claimed(run_id: str, workspace_id: str, payload: dict) -> None:
-    """执行单个已认领 run：heartbeat + 取消检查 + 既有执行器 + fencing 收口。"""
+    """执行单个已认领 run：heartbeat + 取消 watcher + 既有执行器 + fencing 收口。"""
     from app.services import workflow_service
 
-    # 取消检查（执行前）：置位即不入执行（03-4 补执行期检查点）
+    # 取消检查（执行前）：置位即不入执行
     async with session_factory.create_session() as session:
         repo = WorkflowRunQueueRepository(session)
         row = await repo.get(run_id, workspace_id=workspace_id)
@@ -92,30 +115,50 @@ async def _execute_claimed(run_id: str, workspace_id: str, payload: dict) -> Non
     )
     stop = asyncio.Event()
     heartbeat = asyncio.create_task(_heartbeat(run_id, workspace_id, stop))
+    watcher = asyncio.create_task(
+        _cancel_watcher(run_id, workspace_id, execution_task, stop)
+    )
+    cancelled_by_watch = False
     try:
         await execution_task
     except asyncio.CancelledError:
+        # watcher 触发的协作中止：队列态落 cancelled（fencing 校验下只写一次）
+        cancelled_by_watch = True
         logger.info("Workflow run execution cancelled: run=%s", run_id)
     except Exception:
         logger.exception("Workflow run failed in worker: run=%s", run_id)
     finally:
         stop.set()
         heartbeat.cancel()
-        try:
-            await heartbeat
-        except (asyncio.CancelledError, Exception):
-            pass
+        watcher.cancel()
+        for side_task in (heartbeat, watcher):
+            try:
+                await side_task
+            except (asyncio.CancelledError, Exception):
+                pass
 
-    # fencing 收口：取消走 cancel 终态；其余按执行结果定 completed/failed（failed
-    # 映射为 completed 的队列语义——运行失败已在 workflow_runs 记 failed，队列
-    # 调度态的 completed 只表示「这轮认领已收口」）
     async with session_factory.create_session() as session:
         repo = WorkflowRunQueueRepository(session)
         try:
-            await repo.complete(run_id, workspace_id=workspace_id, lease_owner=lease_owner, fencing_token=fencing_token)
+            if cancelled_by_watch:
+                await repo.cancel(
+                    run_id,
+                    workspace_id=workspace_id,
+                    lease_owner=lease_owner,
+                    fencing_token=fencing_token,
+                )
+            else:
+                # 队列调度态的 completed 只表示「这轮认领已收口」——运行失败
+                # 已在 workflow_runs 记 failed（执行态与调度态职责分离）
+                await repo.complete(
+                    run_id,
+                    workspace_id=workspace_id,
+                    lease_owner=lease_owner,
+                    fencing_token=fencing_token,
+                )
             await session.commit()
         except Exception as exc:
-            logger.warning("Queue complete failed (fencing/status): run=%s error=%s", run_id, str(exc)[:120])
+            logger.exception("Queue finalize failed (fencing/status): run=%s", run_id)
             await session.rollback()
 
 
