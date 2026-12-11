@@ -30,7 +30,7 @@ V2 不实现 AI OS、Managed VM、用户桌面 Edge Runtime 或通用 Computer R
      | 链式 Chain | 工作流线性 pipeline / runtime 无工具单轮 | 两轨退化形态 | 不独立落地（退化形态，独立抽象即冗余） |
 
      选型纪律：**runtime 内禁止引入第二套调度范式**（图/Chain 进 runtime = 两套状态模型与恢复语义并存，冗余且互斥）；新范式诉求先对照本矩阵——覆盖不到的企业形态按模块级需求立项评审，不静默加塞。
-   - **多 Agent = Actor 监督树（范式规范）**：supervisor + 专项子代理，子代理为独立 Actor（私有状态/工具集/预算，无共享可变状态），委派即工具调用（走同一审批/账本网关），并发受安全契约约束（只读可并行、副作用串行），子代理审批穿透投影到父级。该形态与主流收敛一致（Codex Subagents / Claude Code Task tool / OpenAI Agents API），机制细节见[多 Agent Actor 架构](../tech/agent/MULTI_AGENT_ACTOR_ARCHITECTURE.md)。agent 间自由 handoff / 共享内存协作不在规范内（生产故障面），出现真实场景时按模块级需求评审。
+   - **多 Agent = Actor 监督树（范式规范）**：supervisor + 专项子代理，子代理为独立 Actor（私有状态/工具集/预算，无共享可变状态），委派即工具调用（走同一审批/账本网关），并发受安全契约约束（只读可并行、副作用串行），子代理审批穿透投影到父级。该形态与主流收敛一致（Codex Subagents / Claude Code Task tool / OpenAI Agents API），机制细节见[多 Agent Actor 架构](../../tech/agent/MULTI_AGENT_ACTOR_ARCHITECTURE.md)。agent 间自由 handoff / 共享内存协作不在规范内（生产故障面），出现真实场景时按模块级需求评审。
 
 ## 3. V2 产品架构
 
@@ -71,7 +71,7 @@ V2 PRD 固定使用连续编号。没有独立增量的模块完整继承 V1 基
 | 12 | [平台整体安全](12-platform-security.md) | 隔离、凭据、权限、审计和生产安全门禁 | [安全技术架构](../../tech/platform/PLATFORM_SECURITY_ARCHITECTURE.md) |
 | 13 | [会话附件体验](13-conversation-attachment-experience.md) | 多轮资源上下文、上传体验和恢复一致性 | [会话系统](../../tech/agent/CONVERSATION_SYSTEM.md) |
 | 14 | [Agent 模型职责与验收](14-agent-model-policy-and-acceptance.md) | main/planner/executor/reviewer 和漏斗式验收 | [Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md) |
-| 15 | [AI 影视生产（媒体生成）](15-ai-video-production.md) | 媒体生成模型类型、生成节点、媒体资产、用量配额与媒体质检 | [配置与密钥](../../tech/platform/CONFIGURATION_STRATEGY.md)、[工作流执行引擎](../../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) |
+| 15 | [AI 影视生产（媒体生成）](15-ai-video-production.md)——**已关闭（2026-12-10 用户拍板作废；留档）** | 原定范围（未交付，不再演进）：媒体生成模型类型、生成节点、媒体资产、用量配额与媒体质检 | [配置与密钥](../../tech/platform/CONFIGURATION_STRATEGY.md)、[工作流执行引擎](../../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) |
 | 16 | [Agent Harness 自我改进](16-agent-harness-self-improvement.md) | 变体实验、明鉴评测闭环、半自动采纳与回滚、经验沉淀；内置子代理先行 | [提示词工程架构](../../tech/agent/SYSTEM_PROMPT_ENGINEERING_ARCHITECTURE.md)、[Agent Harness](../../tech/agent/AGENT_HARNESS_ARCHITECTURE.md) |
 | 17 | [常驻任务与事件触发](17-agent-continuous-operation.md) | 定时/Webhook/站内事件触发、有界执行（预算·幂等·熔断）、成本聚合与接管；不引入云电脑 | [Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md)、[生产运行与治理](08-production-governance.md)（技术主文件待建） |
 | 18 | [Agent 内核稳定性与开源对齐](18-agent-runtime-stability.md) | 自研内核生产就绪证据：收口重基线（v2.7 部署前置门禁）、故障注入/长稳/观测、开源引入纪律（整件使用>移植做法>最小 vendor）；不做热插拔 loop、不承诺 exactly-once | [内核稳定性与开源引入路线](../../tech/agent/AGENT_KERNEL_STABILITY_ROADMAP.md) |
@@ -99,5 +99,6 @@ V2 PRD 固定使用连续编号。没有独立增量的模块完整继承 V1 基
 5. **同分支唯一**：`v2.1`–`v2.3` 已在 v2 分支使用，后续顺延 `v2.4` 起；不得与 `mvp`、`v1` 等分支的 tag 号混用。
 6. **PRD 状态行随版本走**：某模块需求进入开发时把状态改为"期 N 开发中（版本 vX.Y）"，该版本 tag 打完改为"期 N 已交付（vX.Y）"。
 7. **镜像 tag 与发布版本一致**：自研镜像只用发布版本作 tag（`qianzhi-backend:v2.4`），不允许 `v1`/`latest` 浮动别名与分支名混用；生产 compose 无默认 tag，缺 tag 直接报错；`/health` 返回镜像内固化的版本号，部署后必须核对。
+8. **v3 时代需求版本（2026-12-11 用户确认）**：v2 已封板，需求版本改用 `v3.x` 形态，v3 分支需求基线自 `v3.0` 起算，模块级需求新增 / 作废每次 +0.1；`v2.x` 需求版本线止于 v2.8，不再新增。口径登记见映射表。
 
 每一期的需求都必须在本文件与模块文件中同时可见：模块文件定义"做什么与验收"，映射表定义"哪个版本交付、覆盖哪些需求号"。

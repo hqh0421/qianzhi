@@ -28,7 +28,7 @@
 | 模型与配置 | [V2 模型与配置](v2/06-model-configuration.md) | [配置与密钥](../tech/platform/CONFIGURATION_STRATEGY.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 插件、Skill 与 MCP | [V2 插件与集成](v2/07-plugins-integrations.md) | [插件与集成](../tech/integrations/PLUGIN_INTEGRATION_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 联网与 Skill 可靠性 | [联网与 Skill](v2/10-web-and-skill-reliability.md) | [动态页面](../tech/integrations/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)、[Skill Runner](../tech/skills/SKILL_RUNNER_ARCHITECTURE.md) | [动态页面进度](../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md) |
-| AI 影视生产 | [AI 影视生产](v2/15-ai-video-production.md) | [配置与密钥](../tech/platform/CONFIGURATION_STRATEGY.md)、[工作流执行引擎](../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) | [AI 影视进度](../progress/AI_VIDEO_PRODUCTION_PROGRESS.md) |
+| AI 影视生产（已关闭，2026-12-10，留档） | [AI 影视生产](v2/15-ai-video-production.md) | [配置与密钥](../tech/platform/CONFIGURATION_STRATEGY.md)、[工作流执行引擎](../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) | [AI 影视进度](../progress/AI_VIDEO_PRODUCTION_PROGRESS.md) |
 | RPA | [RPA 产品规划](v2/11-super-agent-rpa.md) | [RPA 技术架构](../tech/agent/SUPER_AGENT_RPA_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 平台安全 | [平台安全](v2/12-platform-security.md) | [安全技术架构](../tech/platform/PLATFORM_SECURITY_ARCHITECTURE.md) | [项目总览](../progress/PROJECT_STATUS.md) |
 | 生产治理 | [生产治理](v2/08-production-governance.md) | [后端架构](../tech/platform/backend-architecture.md) | [项目总览](../progress/PROJECT_STATUS.md) |
