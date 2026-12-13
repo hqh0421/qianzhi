@@ -297,3 +297,105 @@ async def test_pinned_delivery_review_http_round_trip(delivery_db, monkeypatch):
         context.workspace_id = OTHER_WORKSPACE
         assert (await client.get(runs_url)).status_code == 404
         assert (await client.post(review_url, json=returned, headers=headers)).status_code == 404
+
+async def test_pinned_delivery_preserves_independent_decisions(delivery_db):
+    sessions, _ = delivery_db
+    second = "run-2"
+    async with sessions.begin() as session:
+        session.add(
+            Conversation(
+                id="conversation-2",
+                key="second",
+                workspace_id=WORKSPACE,
+                surface="workspace_agent",
+                user_id=ACTOR,
+                messages=[ConversationMessage(id="message-2", role="assistant", content=CONTENT)],
+            )
+        )
+        session.add(
+            AgentTriggerRun(
+                id=second,
+                workspace_id=WORKSPACE,
+                trigger_id=f"plan:{PLAN}",
+                trigger_type="pinned_plan",
+                status="succeeded",
+                created_by=ACTOR,
+                run_ref_type="agent_session",
+                run_ref_id="conversation-2",
+                delivery_snapshot={"content": CONTENT, "contentHash": CONTENT_HASH, "messageId": "message-2"},
+            )
+        )
+
+    accepted = await _review("accepted")
+    assert (await _deliveries())[second]["state"] == "pending"
+    returned = await _review("returned", run=second, reason="Need evidence")
+    assert await _review("returned", run=second, reason="Need evidence") == returned
+    with pytest.raises(plans.DeliveryReviewConflictError):
+        await _review("returned", run=second, reason="Replacement reason")
+    assert await _deliveries() == {RUN: accepted, second: returned, "legacy": None}
+
+
+async def test_invalid_snapshots_do_not_break_other_runs_or_allow_review(delivery_db):
+    sessions, _ = delivery_db
+    bad = {
+        "missing-source": {"content": CONTENT, "contentHash": CONTENT_HASH},
+        "mismatch": {"messageId": MESSAGE, "content": "changed", "contentHash": CONTENT_HASH},
+        "empty": {"messageId": MESSAGE, "content": " ", "contentHash": f"sha256:{hashlib.sha256(b' ').hexdigest()}"},
+        "invalid-json-shape": ["unexpected"],
+    }
+    async with sessions.begin() as session:
+        session.add_all(
+            AgentTriggerRun(
+                id=run_id,
+                workspace_id=WORKSPACE,
+                trigger_id=f"plan:{PLAN}",
+                trigger_type="pinned_plan",
+                status="succeeded",
+                created_by=ACTOR,
+                run_ref_type="agent_session",
+                run_ref_id=CONVERSATION,
+                delivery_snapshot=snapshot,
+            )
+            for run_id, snapshot in bad.items()
+        )
+
+    deliveries = await _deliveries()
+    assert deliveries[RUN]["state"] == "pending"
+    for run_id in bad:
+        assert deliveries[run_id] is None
+        with pytest.raises(plans.DeliveryReviewConflictError):
+            await _review("accepted", run=run_id)
+
+
+async def test_review_waits_for_concurrent_source_removal(delivery_db):
+    sessions, schema = delivery_db
+    # The deleting transaction wins the race. A plain SELECT could still see
+    # the previous row and incorrectly sign a result about to lose its source.
+    async with sessions.begin() as deleting:
+        await deleting.delete(await deleting.get(ConversationMessage, MESSAGE))
+        await deleting.flush()
+        review = asyncio.create_task(_review("accepted"))
+        try:
+            async with asyncio.timeout(10):
+                async with sessions() as monitor:
+                    while not review.done():
+                        blocked = await monitor.scalar(
+                            text(
+                                "SELECT count(*) FROM pg_stat_activity "
+                                "WHERE application_name = :app AND wait_event_type = 'Lock'"
+                            ),
+                            {"app": schema},
+                        )
+                        if blocked:
+                            break
+                        await monitor.rollback()
+                        await asyncio.sleep(0.025)
+        except BaseException:
+            review.cancel()
+            await asyncio.gather(review, return_exceptions=True)
+            raise
+
+    assert await asyncio.wait_for(review, timeout=10) is None
+    assert (await _deliveries())[RUN] is None
+    async with sessions() as session:
+        assert (await session.get(AgentTriggerRun, RUN)).delivery_review is None

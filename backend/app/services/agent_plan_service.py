@@ -344,6 +344,21 @@ def serialize_plan_run(
     }
 
 
+def _valid_delivery_snapshot(snapshot: Any) -> bool:
+    """Reject incomplete or inconsistent JSONB without losing unrelated runs."""
+    if not isinstance(snapshot, dict):
+        return False
+    message_id = snapshot.get("messageId")
+    content = snapshot.get("content")
+    return bool(
+        isinstance(message_id, str)
+        and message_id.strip()
+        and isinstance(content, str)
+        and content.strip()
+        and snapshot.get("contentHash") == f"sha256:{hashlib.sha256(content.encode('utf-8')).hexdigest()}"
+    )
+
+
 def _visible_delivery_candidate(run: AgentTriggerRun, actor_user_id: str | None) -> bool:
     return bool(
         actor_user_id
@@ -351,14 +366,16 @@ def _visible_delivery_candidate(run: AgentTriggerRun, actor_user_id: str | None)
         and run.created_by == actor_user_id
         and run.run_ref_type == "agent_session"
         and run.run_ref_id
-        and run.delivery_snapshot
+        and _valid_delivery_snapshot(run.delivery_snapshot)
     )
 
 
-async def _existing_delivery_sources(session, workspace_id: str, runs) -> set[tuple[str, str]]:
+async def _existing_delivery_sources(
+    session, workspace_id: str, runs, *, for_review: bool = False
+) -> set[tuple[str, str]]:
     if not runs:
         return set()
-    rows = await session.execute(
+    query = (
         select(ConversationMessage.conversation_id, ConversationMessage.id)
         .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
         .where(
@@ -368,6 +385,11 @@ async def _existing_delivery_sources(session, workspace_id: str, runs) -> set[tu
             ConversationMessage.id.in_([run.delivery_snapshot["messageId"] for run in runs]),
         )
     )
+    if for_review:
+        # A concurrent rewind or workspace change must serialize with the
+        # decision. List reads stay non-locking.
+        query = query.with_for_update(read=True, of=(Conversation, ConversationMessage))
+    rows = await session.execute(query)
     return {(conversation_id, message_id) for conversation_id, message_id in rows}
 
 
@@ -419,7 +441,7 @@ async def review_plan_delivery(
             return None
         if not _visible_delivery_candidate(run, actor_user_id):
             raise DeliveryReviewConflictError("本次运行没有可验收的成果")
-        sources = await _existing_delivery_sources(session, workspace_id, [run])
+        sources = await _existing_delivery_sources(session, workspace_id, [run], for_review=True)
         delivery = _serialize_delivery(run, sources, can_review=True)
         if delivery is None:
             return None
