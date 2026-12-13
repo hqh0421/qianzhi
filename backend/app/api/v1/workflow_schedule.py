@@ -43,8 +43,8 @@ class SchedulePatch(BaseModel):
 @router.get("/{workflow_id}/schedules")
 async def list_schedules(workflow_id: str, _: WorkspaceContext = Depends(require_workspace_capability("workflow.run"))):
     async with session_factory.create_session() as session:
-        rows = await WorkflowScheduleService(session).list(current_workspace_id(), workflow_id)
-        return {"schedules": [serialize_schedule(row) for row in rows]}
+        summaries = await WorkflowScheduleService(session).list_summaries(current_workspace_id(), workflow_id)
+        return {"schedules": summaries}
 
 
 @router.post("/{workflow_id}/schedules")

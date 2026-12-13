@@ -46,7 +46,7 @@ async def run_workflow_app_assistant(
         )
         if app is None:
             raise HTTPException(status_code=404, detail="流程助手不存在、未启用或无权访问")
-        definition = WorkflowToolService(session).build_tool_definition(app)
+        definition = WorkflowToolService(session).build_tool_definition(app, queue_surface=None)
         try:
             payload = definition.input_model.model_validate(body.inputs).model_dump()
         except ValidationError as exc:

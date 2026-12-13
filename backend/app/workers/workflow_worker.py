@@ -200,26 +200,50 @@ async def _invoke_executor(claim: _Claim, resume_checkpoint: dict | None) -> dic
     基准）经 ``resume_checkpoint`` 走引擎既有 checkpoint 续跑路径；审批等待被批准后
     随行的 ``approvedApprovalId``（03-5）作为 ``approved_approval_id`` 传入——引擎既有
     ``approval_granted`` 判定命中，从审批节点继续。"""
+    from app.repositories.workflow_run_repository import WorkflowRunRepository
     from app.services import workflow_service
+    from app.services.model_service import ModelConfigService
+    from app.services.workflow_tool_service import _workflow_call_chain
 
     async with session_factory.create_session() as session:
-        model_config = await _load_model_config(session, claim.workspace_id)
-        result = await workflow_service.run_workflow(
-            claim.workflow_id,
-            str(claim.payload.get("inputText") or ""),
-            workspace_id=claim.workspace_id,
-            model_config=model_config,
-            session=session,
-            target_node_id=claim.payload.get("targetNodeId") or None,
-            input_variables=claim.payload.get("inputVariables") or None,
-            workflow_snapshot=claim.payload.get("workflowSnapshot") or None,
-            pinned_step_outputs=claim.payload.get("pinnedStepOutputs") or None,
-            actor_user_id=claim.payload.get("actorUserId"),
-            resume_checkpoint=resume_checkpoint,
-            approved_approval_id=claim.payload.get("approvedApprovalId") or None,
-            invocation_source=str(claim.payload.get("invocationSource") or "queued"),
-            run_id=claim.run_id,
-        )
+        if "publishedRevisionId" in claim.payload:
+            snapshot = claim.payload.get("workflowSnapshot")
+            run = await WorkflowRunRepository(session).get(claim.run_id, tenant_id=claim.workspace_id)
+            if (
+                not claim.payload["publishedRevisionId"]
+                or not snapshot
+                or snapshot.get("id") != claim.workflow_id
+                or run is None
+                or run.workflow_id != claim.workflow_id
+                or run.workflow_hash != workflow_service.workflow_definition_hash(snapshot)
+            ):
+                raise ValueError("Published run has no matching immutable snapshot")
+            # The queue preview is capped at 5000 chars. Use the full, authorized run input.
+            input_text = run.input
+            model_config = await ModelConfigService(session).get_default_config("llm", claim.workspace_id)
+        else:
+            input_text = str(claim.payload.get("inputText") or "")
+            model_config = await _load_model_config(session, claim.workspace_id)
+        token = _workflow_call_chain.set((claim.workflow_id,))
+        try:
+            result = await workflow_service.run_workflow(
+                claim.workflow_id,
+                input_text,
+                workspace_id=claim.workspace_id,
+                model_config=model_config,
+                session=session,
+                target_node_id=claim.payload.get("targetNodeId") or None,
+                input_variables=claim.payload.get("inputVariables") or None,
+                workflow_snapshot=claim.payload.get("workflowSnapshot") or None,
+                pinned_step_outputs=claim.payload.get("pinnedStepOutputs") or None,
+                actor_user_id=claim.payload.get("actorUserId"),
+                resume_checkpoint=resume_checkpoint,
+                approved_approval_id=claim.payload.get("approvedApprovalId") or None,
+                invocation_source=str(claim.payload.get("invocationSource") or "queued"),
+                run_id=claim.run_id,
+            )
+        finally:
+            _workflow_call_chain.reset(token)
         # 引擎尾部 update-or-create 只 flush 不提交（API 路径同样由调用方 commit）
         await session.commit()
         return result

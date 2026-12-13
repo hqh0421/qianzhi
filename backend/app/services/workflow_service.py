@@ -8,6 +8,7 @@ import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -2805,6 +2806,8 @@ async def enqueue_workflow_run(
     pinned_step_outputs: dict[str, str] | None = None,
     run_id: str | None = None,
     model: str = "",
+    transaction: AsyncSession | None = None,
+    published_revision_id: str | None = None,
 ) -> dict:
     """queued 模式入口（03-2）：写 run（queued）+ 入队后返回，不执行。
 
@@ -2817,9 +2820,19 @@ async def enqueue_workflow_run(
     """
     from app.repositories.workflow_run_repository import WorkflowRunRepository
 
-    run_id = str(run_id or f"wfr_{int(time.time() * 1000)}")
-    async with session_factory.create_session() as session:
-        workflow = await get_workflow_db(session, workflow_id, tenant_id=workspace_id) if session else get_workflow(workflow_id)
+    # Schedule admission must commit its clock advance and both rows together.
+    # A borrowed transaction is never committed or closed by this helper.
+    run_id = str(run_id or f"wfr_{uuid.uuid4().hex}")
+    async with (nullcontext(transaction) if transaction is not None else session_factory.create_session()) as session:
+        if published_revision_id is not None:
+            # Bound by the server-side publication adapter, never the editable draft or request JSON.
+            if not published_revision_id or not workflow_snapshot or workflow_snapshot.get("id") != workflow_id:
+                raise ValueError("Invalid published workflow snapshot")
+            workflow = workflow_snapshot
+        else:
+            workflow = await get_workflow_db(session, workflow_id, tenant_id=workspace_id)
+        if not workflow and invocation_source in {"schedule", "workflow_tool"}:
+            raise ValueError("Workflow not found in this workspace")
         payload = {
             "id": run_id,
             "workflowId": workflow_id,
@@ -2856,14 +2869,16 @@ async def enqueue_workflow_run(
                 "targetNodeId": target_node_id or "",
                 "pinnedStepOutputs": pinned_step_outputs or {},
                 "workflowSnapshot": workflow_snapshot or {},
+                **({"publishedRevisionId": published_revision_id} if published_revision_id else {}),
                 "invocationSource": invocation_source,
                 "actorUserId": actor_user_id,
                 "model": model,
                 "workflowId": workflow_id,
             },
         )
-        await session.commit()
-    logger.info("Workflow run enqueued: id=%s workflow=%s source=%s", run_id, workflow_id, invocation_source)
+        if transaction is None:
+            await session.commit()
+            logger.info("Workflow run enqueued: id=%s workflow=%s source=%s", run_id, workflow_id, invocation_source)
     return payload
 
 

@@ -9,9 +9,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.models.workflow import Workflow
+from app.models.workflow_run import WorkflowRun
 from app.models.workflow_schedule import WorkflowSchedule
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
@@ -99,6 +101,34 @@ class WorkflowScheduleService:
             .order_by(WorkflowSchedule.created_at.desc())
         )
         return list(result.scalars())
+
+    async def list_summaries(self, workspace_id: str, workflow_id: str) -> list[dict]:
+        """Read worker outcomes in one scoped query, without mutating the schedule history."""
+        summaries = [serialize_schedule(row) for row in await self.list(workspace_id, workflow_id)]
+        pending = {
+            item["runId"]
+            for summary in summaries
+            for item in summary["recentRuns"]
+            if item.get("runId") and item.get("status") == "queued"
+        }
+        if not pending:
+            return summaries
+        result = await self.session.execute(
+            select(WorkflowRun.id, WorkflowRun.status).where(
+                WorkflowRun.tenant_id == workspace_id,
+                WorkflowRun.workflow_id == workflow_id,
+                WorkflowRun.invocation_source == "schedule",
+                WorkflowRun.id.in_(pending),
+            )
+        )
+        statuses = dict(result.all())
+        for summary in summaries:
+            summary["lastStatus"] = statuses.get(summary["lastRunId"], summary["lastStatus"])
+            summary["recentRuns"] = [
+                {**item, "status": statuses[item["runId"]]} if item.get("runId") in statuses else item
+                for item in summary["recentRuns"]
+            ]
+        return summaries
 
     async def create(
         self, *, workspace_id: str, workflow_id: str, actor_id: str | None, data: dict
@@ -253,8 +283,70 @@ class WorkflowScheduleService:
         return synced
 
 
+def _advance_schedule(row: WorkflowSchedule, now: datetime) -> None:
+    row.next_run_at = calculate_next_run(
+        schedule_type=row.schedule_type,
+        now=now,
+        timezone=row.timezone,
+        interval_minutes=row.interval_minutes,
+        time_of_day=row.time_of_day,
+        weekdays=row.weekdays,
+    )
+
+
+def _record_schedule_run(row: WorkflowSchedule, now: datetime) -> None:
+    row.last_run_at = now
+    row.recent_runs = [
+        {"runId": row.last_run_id, "status": row.last_status, "triggeredAt": now.isoformat(), "error": row.last_error},
+        *(row.recent_runs or []),
+    ][:10]
+
+
+async def _enqueue_due_schedules(now: datetime) -> int:
+    """A failed admission leaves that occurrence due; another schedule can still proceed."""
+    due = (WorkflowSchedule.enabled.is_(True), WorkflowSchedule.next_run_at <= now)
+    async with session_factory.create_session() as scan:
+        schedule_ids = list((await scan.execute(select(WorkflowSchedule.id).where(*due))).scalars())
+    admitted = 0
+    for schedule_id in schedule_ids:
+        async with session_factory.create_session() as session:
+            try:
+                row = await session.scalar(
+                    select(WorkflowSchedule)
+                    .where(WorkflowSchedule.id == schedule_id, *due)
+                    .with_for_update(skip_locked=True)
+                )
+                if row is None:
+                    continue
+                # Different schedulers may tick at different times for the same due occurrence.
+                occurrence = row.next_run_at.astimezone(UTC).isoformat()
+                key = f"schedule:{row.workspace_id}:{row.workflow_id}:{row.id}:{occurrence}"
+                run_id = f"wfr_{uuid.uuid5(uuid.NAMESPACE_URL, key).hex}"
+                _advance_schedule(row, now)
+                result = await workflow_service.enqueue_workflow_run(
+                    row.workflow_id,
+                    "",
+                    workspace_id=row.workspace_id,
+                    actor_user_id=row.created_by,
+                    input_variables=row.inputs,
+                    invocation_source="schedule",
+                    run_id=run_id,
+                    transaction=session,
+                )
+                row.last_run_id, row.last_status, row.last_error = result["id"], result["status"], ""
+                _record_schedule_run(row, now)
+                await session.commit()
+                admitted += 1
+            except Exception:
+                await session.rollback()
+                logger.exception("Schedule admission failed; occurrence remains due: schedule_id=%s", schedule_id)
+    return admitted
+
+
 async def run_due_schedules_once(now: datetime | None = None) -> int:
     now = (now or datetime.now(UTC)).astimezone(UTC)
+    if settings.workflow_execution_mode == "queued":
+        return await _enqueue_due_schedules(now)
     claim_session = session_factory.create_session()
     try:
         rows = list(
@@ -268,14 +360,7 @@ async def run_due_schedules_once(now: datetime | None = None) -> int:
             ).scalars()
         )
         for row in rows:
-            row.next_run_at = calculate_next_run(
-                schedule_type=row.schedule_type,
-                now=now,
-                timezone=row.timezone,
-                interval_minutes=row.interval_minutes,
-                time_of_day=row.time_of_day,
-                weekdays=row.weekdays,
-            )
+            _advance_schedule(row, now)
         schedule_ids = [row.id for row in rows]
         await claim_session.commit()
     finally:
@@ -307,18 +392,7 @@ async def run_due_schedules_once(now: datetime | None = None) -> int:
                     continue
                 row.last_status, row.last_error = "failed", str(exc)[:2000]
                 logger.exception("Scheduled workflow failed: schedule_id=%s", row.id)
-            row.last_run_at = now
-            row.recent_runs = (
-                [
-                    {
-                        "runId": row.last_run_id,
-                        "status": row.last_status,
-                        "triggeredAt": now.isoformat(),
-                        "error": row.last_error,
-                    }
-                ]
-                + list(row.recent_runs or [])
-            )[:10]
+            _record_schedule_run(row, now)
             await session.commit()
         finally:
             await session.close()

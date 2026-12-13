@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.db.session_factory import session_factory
+from app.db.session_factory import close_session_safely, rollback_session_safely, session_factory
 from app.libs.logging import get_logger
 from app.models.workflow_tool import WorkflowTool
 from app.services.identity_service import append_audit_log
@@ -123,7 +123,8 @@ async def run_external_workflow_tool(
         resolved = await WorkflowToolApiKeyService(session).resolve(raw_key, workflow_app_id)
         if resolved is None:
             logger.warning(
-                "External workflow request rejected: request_id=%s workflow_app_id=%s reason=invalid_api_key_or_unavailable",
+                "External workflow request rejected: request_id=%s workflow_app_id=%s "
+                "reason=invalid_api_key_or_unavailable",
                 request_id,
                 workflow_app_id,
             )
@@ -149,7 +150,31 @@ async def run_external_workflow_tool(
                 active_revision.input_schema,
                 request,
             )
-        definition = WorkflowToolService(session).build_tool_definition(tool)
+
+        workspace_id, app_id = tool.workspace_id, tool.id
+        api_key_id, revision_id = resolved[0].id, tool.active_revision_id
+        admitted_run_id = None
+
+        async def commit_webhook_admission(run_id: str) -> None:
+            nonlocal admitted_run_id
+            # API-key use, admission and this audit entry commit together before any wait.
+            await append_audit_log(
+                session,
+                workspace_id=tool.workspace_id,
+                actor_id=None,
+                action="workflow.app_webhook_queued",
+                resource_type="workflow_app",
+                resource_id=tool.id,
+                metadata={"apiKeyId": resolved[0].id, "revisionId": tool.active_revision_id, "runId": run_id},
+            )
+            await session.commit()
+            admitted_run_id = run_id
+
+        definition = WorkflowToolService(session).build_tool_definition(
+            tool,
+            queue_surface="webhook" if invocation_source == "webhook" else None,
+            commit_admission=commit_webhook_admission if invocation_source == "webhook" else None,
+        )
         try:
             payload = definition.input_model.model_validate(body.inputs).model_dump()
         except ValidationError as exc:
@@ -169,22 +194,34 @@ async def run_external_workflow_tool(
         )
         payload["__invocation_source"] = invocation_source
         result = await definition.executor(payload, session)
-        await append_audit_log(
-            session,
-            workspace_id=tool.workspace_id,
-            actor_id=None,
-            action=getattr(request.state, "audit_action", "workflow.app_external_called"),
-            resource_type="workflow_app",
-            resource_id=tool.id,
-            metadata={
-                "workflowAppId": tool.id,
-                "apiKeyId": resolved[0].id,
-                "revisionId": tool.active_revision_id,
-                "ok": result.ok,
-                "runId": result.data.get("runId") if result.data else None,
-            },
-        )
-        await session.commit()
+        try:
+            await append_audit_log(
+                session,
+                workspace_id=workspace_id,
+                actor_id=None,
+                action=getattr(request.state, "audit_action", "workflow.app_external_called"),
+                resource_type="workflow_app",
+                resource_id=app_id,
+                metadata={
+                    "workflowAppId": app_id,
+                    "apiKeyId": api_key_id,
+                    "revisionId": revision_id,
+                    "ok": result.ok,
+                    "status": result.data.get("status") if result.data else None,
+                    "runId": result.data.get("runId") if result.data else None,
+                },
+            )
+            await session.commit()
+        except Exception:
+            if not admitted_run_id:
+                raise
+            # The admission audit is durable. A follow-up failure must not invite a duplicate POST.
+            logger.exception("Webhook outcome audit unavailable: run_id=%s", admitted_run_id)
+            await rollback_session_safely(session)
+        if invocation_source == "webhook" and result.data and result.data.get("pending"):
+            return JSONResponse(
+                status_code=202, content=jsonable_encoder(result.data), media_type="application/json; charset=utf-8"
+            )
         if not result.ok:
             logger.warning(
                 "External workflow execution failed: request_id=%s workflow_app_id=%s summary=%s data=%s",
@@ -237,4 +274,4 @@ async def run_external_workflow_tool(
             },
         ) from exc
     finally:
-        await session.close()
+        await close_session_safely(session)

@@ -33,13 +33,19 @@ import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import ClassVar
+from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
 
-from app.api.v1 import identity
+from app.api.v1 import identity, workflow_external
 from app.api.v1 import workflow as workflow_api
+from app.config import settings
+from app.core.agent.tools.registry import AgentToolRegistry
+from app.core.agent.tools.workflow import register_workflow_tools
 from app.core.nodes.registry import create_default_node_registry
 from app.models.workflow_run_queue import (
     QUEUE_STATUS_CANCELLED,
@@ -50,12 +56,14 @@ from app.models.workflow_run_queue import (
     QUEUE_STATUS_QUEUED,
     WorkflowRunQueue,
 )
+from app.models.workflow_schedule import WorkflowSchedule
 from app.repositories.workflow_run_queue_repository import (
     NOTIFY_CHANNEL,
     QueueStatusError,
     WorkflowRunQueueRepository,
 )
-from app.services import workflow_service
+from app.services import workflow_schedule_service as schedules
+from app.services import workflow_service, workflow_tool_service
 from app.services.model_service import ModelConfigService
 from tests.fixtures.workflow_approval_worker import (
     APPROVAL_SNAPSHOT,
@@ -1540,3 +1548,365 @@ class TestApprovalRoutes:
         assert response.json()["run"]["status"] == "succeeded"
         assert captured["resume_checkpoint"]["approvalId"] == "wa-in" and captured["approved_approval_id"] == "wa-in"
         assert [entry["action"] for entry in audit_log] == ["workflow.run_approval_resolved"]
+
+
+def _due_schedule(now, schedule_id="report"):
+    return WorkflowSchedule(
+        id=schedule_id, workflow_id="wf-plain", workspace_id="ws-1", created_by="u-1",
+        enabled=True, schedule_type="interval", interval_minutes=15, timezone="UTC",
+        next_run_at=now, inputs={"region": "east"}, recent_runs=[],
+    )
+
+
+def _scheduler_sessions(monkeypatch, store, *rows):
+    scan = _FakeSession(store)
+    scan.execute = AsyncMock(return_value=SimpleNamespace(scalars=lambda: [r.id for r in rows]))
+    transactions = []
+    for row in rows:
+        session = _FakeSession(store)
+        session.scalar = AsyncMock(return_value=row)
+        transactions.append(session)
+    factory = SimpleNamespace(create_session=Mock(side_effect=[scan, *transactions]))
+    monkeypatch.setattr(schedules, "session_factory", factory)
+    return transactions
+
+
+class TestQueuedTriggerSurfaces:
+    @pytest.mark.parametrize("surface", ["schedule", "workflow_tool"])
+    async def test_admission_to_worker_terminal(self, env, monkeypatch, surface):
+        """03-6: actual scheduler/tool, repos, worker and engine; only the database is simulated."""
+        monkeypatch.setattr(settings, "workflow_execution_mode", "queued")
+        lookup = AsyncMock(return_value=_PLAIN_SNAPSHOT)
+        monkeypatch.setattr(workflow_service, "get_workflow_db", lookup)
+        now = datetime.now(UTC)
+        if surface == "schedule":
+            row = _due_schedule(now)
+            (txn,) = _scheduler_sessions(monkeypatch, env, row)
+            assert await schedules.run_due_schedules_once(now) == 1
+            assert txn.committed == 1 and txn.rollbacks == 0
+            assert lookup.await_args.args[0] is txn
+            assert row.next_run_at == now + timedelta(minutes=15)
+            assert row.last_status == "queued"
+            run_id = row.last_run_id
+        else:
+            registry = AgentToolRegistry()
+            register_workflow_tools(registry)
+            result = await registry.execute(
+                "run_workflow",
+                {"workflow_id": "wf-plain", "inputText": "a" * 5000},
+                runtime_context={"workspace_id": "ws-1", "actor_user_id": "u-1"},
+            )
+            assert result.ok and result.data["status"] == "queued"
+            assert not result.data["completed"] and "output" not in result.data
+            run_id = result.data["runId"]
+        assert lookup.await_args.kwargs == {"tenant_id": "ws-1"}
+        run = env[("WorkflowRun", run_id)]
+        assert run.status == "queued" and not run.steps
+        assert run.actor_user_id == "u-1" and run.invocation_source == surface
+        (queue,) = [v for k, v in env.items() if k[0] == "WorkflowRunQueue"]
+        assert queue.run_id == run_id and queue.status == QUEUE_STATUS_QUEUED
+        assert queue.payload["actorUserId"] == "u-1" and queue.payload["invocationSource"] == surface
+        if surface == "schedule":
+            assert queue.payload["inputVariables"] == {"region": "east"}
+        else:
+            assert queue.payload["inputText"] == "a" * 5000
+        # The fake flush does not materialize the ORM's database defaults.
+        queue.attempt = queue.fencing_token = 0
+        queue.cancel_requested = queue.pause_requested = False
+        worker = _worker(monkeypatch, env)
+        assert await _claim_as(env, run_id, worker.INSTANCE_ID) == [queue]
+        await worker._execute_claimed(run_id, "ws-1", dict(queue.payload), workflow_id="wf-plain")
+        assert queue.status == QUEUE_STATUS_COMPLETED and _active_leases(env) == 0
+        assert run.status == "succeeded" and [s["nodeId"] for s in run.steps] == ["p_start", "p_a", "p_end"]
+
+    async def test_lock_recheck_and_failed_admission_do_not_skip_other_schedules(self, env, monkeypatch):
+        monkeypatch.setattr(settings, "workflow_execution_mode", "queued")
+        now = datetime.now(UTC)
+        first, second, third = [_due_schedule(now, name) for name in ("locked", "failed", "ok")]
+        locked, failed, ok = _scheduler_sessions(monkeypatch, env, first, second, third)
+        locked.scalar.return_value = None
+        submit = AsyncMock(side_effect=[RuntimeError("admission unavailable"), {"id": "new", "status": "queued"}])
+        monkeypatch.setattr(workflow_service, "enqueue_workflow_run", submit)
+        assert await schedules.run_due_schedules_once(now) == 1
+        sql = str(locked.scalar.await_args.args[0].compile(dialect=postgresql.dialect()))
+        assert "FOR UPDATE SKIP LOCKED" in sql and "next_run_at <=" in sql and "enabled IS true" in sql
+        assert locked.committed == failed.committed == 0 and failed.rollbacks == 1
+        assert ok.committed == 1 and third.last_run_id == "new"
+        assert [call.kwargs["transaction"] for call in submit.await_args_list] == [failed, ok]
+        # After a rollback, a new scheduler tick sees the original due time.
+        retry = _due_schedule(now, "failed")
+        _scheduler_sessions(monkeypatch, env, retry)
+        submit.side_effect = None
+        submit.return_value = {"id": "retry", "status": "queued"}
+        assert await schedules.run_due_schedules_once(now + timedelta(seconds=10)) == 1
+        assert submit.await_args.kwargs["run_id"] == submit.await_args_list[0].kwargs["run_id"]
+        assert submit.await_args.kwargs["run_id"] != submit.await_args_list[1].kwargs["run_id"]
+
+    async def test_schedule_view_uses_scoped_worker_status_not_submission_status(self, env, monkeypatch):
+        from app.api.v1 import workflow_schedule as api
+
+        row = _due_schedule(datetime.now(UTC))
+        row.last_run_id, row.last_status = "new", "queued"
+        row.recent_runs = [{"runId": "new", "status": "queued"}, {"runId": "old", "status": "queued"}]
+        session = _FakeSession(env)
+        session.execute = AsyncMock(side_effect=[
+            SimpleNamespace(scalars=lambda: [row]),
+            SimpleNamespace(all=lambda: [("new", "failed"), ("old", "succeeded")]),
+        ])
+        monkeypatch.setattr(api, "session_factory", SimpleNamespace(create_session=lambda: session))
+        monkeypatch.setattr(api, "current_workspace_id", lambda: "ws-1")
+        (summary,) = (await api.list_schedules("wf-plain"))["schedules"]
+        assert summary["lastStatus"] == "failed"
+        assert [item["status"] for item in summary["recentRuns"]] == ["failed", "succeeded"]
+        assert row.recent_runs[0]["status"] == "queued"  # No write on GET.
+        query = session.execute.await_args.args[0]
+        assert {"ws-1", "wf-plain", "schedule"} <= {v for v in query.compile().params.values() if isinstance(v, str)}
+
+    async def test_agent_admission_rejects_missing_workflow_and_does_not_fall_back(self, env, monkeypatch):
+        monkeypatch.setattr(settings, "workflow_execution_mode", "queued")
+        monkeypatch.setattr(workflow_service, "get_workflow_db", AsyncMock(return_value=None))
+        inline = AsyncMock()
+        monkeypatch.setattr(workflow_service, "run_workflow", inline)
+        registry = AgentToolRegistry()
+        register_workflow_tools(registry)
+        result = await registry.execute("run_workflow", {"workflow_id": "wf-plain", "workspaceId": "ws-1"})
+        assert not result.ok and not env
+        inline.assert_not_awaited()
+
+    async def test_agent_inprocess_still_returns_actual_output(self, env, monkeypatch):
+        monkeypatch.setattr(settings, "workflow_execution_mode", "inprocess")
+        inline = AsyncMock(return_value={"status": "succeeded", "output": "done"})
+        monkeypatch.setattr(workflow_service, "run_workflow", inline)
+        registry = AgentToolRegistry()
+        register_workflow_tools(registry)
+        result = await registry.execute("run_workflow", {"workflow_id": "wf-plain", "workspaceId": "ws-1"})
+        assert result.ok and result.data["output"] == "done" and not env
+        inline.assert_awaited_once()
+
+    async def test_agent_rejects_oversize_before_enqueue_instead_of_truncating(self, env, monkeypatch):
+        monkeypatch.setattr(settings, "workflow_execution_mode", "queued")
+        registry = AgentToolRegistry()
+        register_workflow_tools(registry)
+        result = await registry.execute(
+            "run_workflow", {"workflow_id": "wf-plain", "workspaceId": "ws-1", "inputText": "a" * 5001}
+        )
+        assert not result.ok and "5000" in result.summary and not env
+
+    async def test_inprocess_schedule_still_runs_inline(self, env, monkeypatch):
+        monkeypatch.setattr(settings, "workflow_execution_mode", "inprocess")
+        now = datetime.now(UTC)
+        row = _due_schedule(now)
+        scan, txn = _FakeSession(env), _FakeSession(env)
+        scan.execute = AsyncMock(return_value=SimpleNamespace(scalars=lambda: [row]))
+        txn.get = AsyncMock(return_value=row)
+        factory = SimpleNamespace(create_session=Mock(side_effect=[scan, txn]))
+        monkeypatch.setattr(schedules, "session_factory", factory)
+        monkeypatch.setattr(ModelConfigService, "get_config", AsyncMock(return_value=None))
+        inline = AsyncMock(return_value={"id": "inline", "status": "succeeded"})
+        monkeypatch.setattr(workflow_service, "run_workflow", inline)
+        assert await schedules.run_due_schedules_once(now) == 1
+        inline.assert_awaited_once()
+        assert row.last_run_id == "inline" and row.last_status == "succeeded" and not env
+
+
+def _publication(snapshot=None):
+    snapshot = snapshot or {
+        "id": "wf-pub",
+        "name": "Published",
+        "nodes": [
+            {"id": "start", "type": "start", "title": "start", "enabled": True,
+             "config": {"variables": [{"id": "topic", "type": "paragraph", "required": True}]}},
+            {"id": "hook", "type": "webhook", "title": "hook", "enabled": True, "config": {}},
+            {"id": "end", "type": "end", "title": "end", "enabled": True,
+             "config": {"outputs": [{"variable": "answer", "value": "{{start.topic}}"}]}},
+        ],
+        "edges": [{"id": "e1", "source": "start", "target": "end"},
+                  {"id": "e2", "source": "hook", "target": "end"}],
+        "settings": {},
+    }
+    revision = SimpleNamespace(
+        id="rev-pub", workflow_snapshot=snapshot,
+        source_workflow_hash=workflow_service.workflow_definition_hash(snapshot),
+        input_schema=workflow_tool_service.compile_workflow_tool_contract(snapshot)["inputSchema"],
+    )
+    return SimpleNamespace(
+        id="app-pub", active_revision_id=revision.id, workspace_id="ws-1", revisions=[revision],
+        tool_key="pub", source_workflow_id=snapshot["id"], display_name="Demo", description="test",
+    )
+
+
+def _published_setup(monkeypatch, env, tool):
+    monkeypatch.setattr(settings, "workflow_execution_mode", "queued")
+    monkeypatch.setattr(settings, "workflow_published_wait_seconds", 3)
+    monkeypatch.setattr(workflow_tool_service, "session_factory", _FakeFactory(env))
+    session = _FakeSession(env)
+    session.scalar = AsyncMock(return_value=tool)
+    monkeypatch.setattr(workflow_external, "session_factory", SimpleNamespace(create_session=lambda: session))
+    monkeypatch.setattr(
+        workflow_external.WorkflowToolApiKeyService, "resolve",
+        AsyncMock(return_value=(SimpleNamespace(id="key-id"), tool)),
+    )
+    monkeypatch.setattr(workflow_external, "append_audit_log", AsyncMock())
+    monkeypatch.setattr(ModelConfigService, "get_default_config", AsyncMock(return_value=None))
+    return session
+
+
+async def _post_webhook(query):
+    app = FastAPI()
+    app.include_router(workflow_external.router, prefix="/api/v1/external")
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        return await client.post(
+            "/api/v1/external/workflow-apps/app-pub/webhook",
+            json={"topic": query, "__invocation_source": "ignored", "actor_user_id": "ignored"},
+            headers={"x-api-key": "test-only"},
+        )
+
+
+async def _finish_publication(monkeypatch, env, queue):
+    queue.attempt = queue.fencing_token = 0
+    queue.cancel_requested = queue.pause_requested = False
+    worker = _worker(monkeypatch, env)
+    assert await _claim_as(env, queue.run_id, worker.INSTANCE_ID) == [queue]
+    await worker._execute_claimed(queue.run_id, "ws-1", dict(queue.payload), workflow_id=queue.workflow_id)
+
+
+class TestPublishedQueue:
+    @pytest.mark.parametrize("surface", ["workflow_tool", "webhook"])
+    async def test_published_entry_waits_for_selected_revision_output(self, env, monkeypatch, surface):
+        tool = _publication()
+        session = _published_setup(monkeypatch, env, tool)
+        query = "a" * 5001
+        if surface == "webhook":
+            call = asyncio.create_task(_post_webhook(query))
+        else:
+            tool.active_revision_id = "newer-revision"
+            definition = workflow_tool_service.WorkflowToolService(session).build_tool_definition(
+                tool, revision_id="rev-pub"
+            )
+            registry = AgentToolRegistry()
+            registry.register(definition)
+            call = asyncio.create_task(registry.execute(definition.name, {"topic": query}, session))
+        await _wait_until(lambda: call.done() or any(k[0] == "WorkflowRunQueue" for k in env))
+        if call.done():
+            pytest.fail(f"Returned before worker execution: {call.result()}")
+        (queue,) = [v for k, v in env.items() if k[0] == "WorkflowRunQueue"]
+        assert queue.payload["publishedRevisionId"] == "rev-pub"
+        assert queue.payload["invocationSource"] == surface and queue.payload["actorUserId"] is None
+        assert queue.payload["inputVariables"] == {"topic": query}
+        assert session.committed == (1 if surface == "webhook" else 0)
+        run = env[("WorkflowRun", queue.run_id)]
+        assert run.workflow_hash == tool.revisions[0].source_workflow_hash
+        tool.revisions[0].workflow_snapshot["nodes"].clear()
+        assert queue.payload["workflowSnapshot"]["nodes"]
+        real_run = workflow_service.run_workflow
+
+        async def invoke(*args, **kwargs):
+            assert args[1] == json.dumps({"topic": query})
+            assert workflow_tool_service._workflow_call_chain.get() == ("wf-pub",)
+            return await real_run(*args, **kwargs)
+
+        monkeypatch.setattr(workflow_service, "run_workflow", invoke)
+        await _finish_publication(monkeypatch, env, queue)
+        result = await call
+        assert run.status == "succeeded", run.output
+        if surface == "webhook":
+            assert result.status_code == 200, result.text
+            data = result.json()
+            audits = workflow_external.append_audit_log.await_args_list
+            assert [a.kwargs["action"] for a in audits] == [
+                "workflow.app_webhook_queued", "workflow.app_webhook_called"
+            ]
+            assert all(a.kwargs["metadata"]["runId"] == queue.run_id for a in audits)
+        else:
+            assert result.ok and session.committed == 0
+            data = result.data
+        assert data["revisionId"] == "rev-pub" and data["runId"] == queue.run_id
+        assert data["outputs"]["answer"] == query
+        assert _active_leases(env) == 0 and queue.status == QUEUE_STATUS_COMPLETED
+        ModelConfigService.get_default_config.assert_awaited_once_with("llm", "ws-1")
+
+    async def test_webhook_timeout_returns_202_without_replay_or_output(self, env, monkeypatch):
+        _published_setup(monkeypatch, env, _publication())
+        monkeypatch.setattr(settings, "workflow_published_wait_seconds", 0.02)
+        inline = AsyncMock()
+        monkeypatch.setattr(workflow_service, "run_workflow", inline)
+        response = await _post_webhook("request")
+        assert response.status_code == 202
+        data = response.json()
+        assert data["pending"] and data["waitTimedOut"] and "outputs" not in data
+        (queue,) = [v for k, v in env.items() if k[0] == "WorkflowRunQueue"]
+        assert data["runId"] == queue.run_id and queue.status == QUEUE_STATUS_QUEUED
+        inline.assert_not_awaited()
+
+    async def test_approval_returns_pending_not_output_or_failure(self, env, monkeypatch):
+        tool = _publication(APPROVAL_SNAPSHOT)
+        session = _published_setup(monkeypatch, env, tool)
+        definition = workflow_tool_service.WorkflowToolService(session).build_tool_definition(tool)
+        call = asyncio.create_task(definition.executor({}, session))
+        await _wait_until(lambda: call.done() or any(k[0] == "WorkflowRunQueue" for k in env))
+        (queue,) = [v for k, v in env.items() if k[0] == "WorkflowRunQueue"]
+        await _finish_publication(monkeypatch, env, queue)
+        result = await call
+        assert not result.ok and result.data["pending"] and not result.data["waitTimedOut"]
+        assert result.data["status"] == "waiting_approval" and "outputs" not in result.data
+        assert queue.wake_at is not None and _active_leases(env) == 0
+        run = env[("WorkflowRun", queue.run_id)]
+        await _approve(env, queue.run_id, run.approval_id, decision="reject")
+        outcome = await workflow_tool_service._await_published_run(
+            run_id=queue.run_id, workspace_id="ws-1", workflow_id=queue.workflow_id
+        )
+        assert outcome["status"] == "failed" and not outcome.get("pending")
+        assert queue.status == QUEUE_STATUS_CANCELLED
+
+    async def test_model_failure_never_downgrades_to_inline_or_mock(self, env, monkeypatch):
+        tool = _publication()
+        session = _published_setup(monkeypatch, env, tool)
+        ModelConfigService.get_default_config.side_effect = RuntimeError("config unavailable")
+        monkeypatch.setattr(workflow_service, "run_workflow", AsyncMock())
+        definition = workflow_tool_service.WorkflowToolService(session).build_tool_definition(tool)
+        call = asyncio.create_task(definition.executor({"topic": "test"}, session))
+        await _wait_until(lambda: call.done() or any(k[0] == "WorkflowRunQueue" for k in env))
+        (queue,) = [v for k, v in env.items() if k[0] == "WorkflowRunQueue"]
+        await _finish_publication(monkeypatch, env, queue)
+        result = await call
+        assert not result.ok and result.data["status"] == "failed"
+        workflow_service.run_workflow.assert_not_awaited()
+
+    async def test_nested_tool_does_not_reserve_second_worker_and_cycles_stop(self, env, monkeypatch):
+        tool = _publication()
+        session = _published_setup(monkeypatch, env, tool)
+        definition = workflow_tool_service.WorkflowToolService(session).build_tool_definition(tool)
+        chain = workflow_tool_service._workflow_call_chain
+
+        async def run_nested(*args, **kwargs):
+            assert chain.get() == ("parent", "wf-pub")
+            cycle = await definition.executor({}, session)
+            assert not cycle.ok and cycle.errors == ["parent", "wf-pub", "wf-pub"]
+            return {"id": "nested", "status": "succeeded", "output": "ok"}
+
+        monkeypatch.setattr(workflow_service, "run_workflow", run_nested)
+        token = chain.set(("parent",))
+        try:
+            result = await definition.executor({"topic": "value"}, session)
+            assert result.ok and chain.get() == ("parent",) and not env
+        finally:
+            chain.reset(token)
+
+    async def test_post_admission_audit_failure_does_not_invite_resubmission(self, env, monkeypatch):
+        session = _published_setup(monkeypatch, env, _publication())
+        monkeypatch.setattr(settings, "workflow_published_wait_seconds", 0.02)
+        workflow_external.append_audit_log.side_effect = [None, RuntimeError("audit unavailable")]
+        response = await _post_webhook("already admitted")
+        assert response.status_code == 202 and session.committed == 1
+        admission = workflow_external.append_audit_log.await_args_list[0]
+        assert response.json()["runId"] == admission.kwargs["metadata"]["runId"]
+        assert session.rollbacks == 1
+
+    async def test_invalid_snapshot_does_not_run_the_current_draft(self, env, monkeypatch):
+        tool = _publication()
+        session = _published_setup(monkeypatch, env, tool)
+        tool.revisions[0].workflow_snapshot["name"] = "altered"
+        definition = workflow_tool_service.WorkflowToolService(session).build_tool_definition(tool)
+        with pytest.raises(ValueError, match="snapshot"):
+            await definition.executor({"topic": "test"}, session)
+        assert not env

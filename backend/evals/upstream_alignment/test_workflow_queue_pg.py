@@ -1073,3 +1073,90 @@ async def test_restart_drill_worker_and_api_processes_resume_after_approval(queu
         assert [(step["nodeId"], step["status"]) for step in run_row.steps] == expected
 
 
+
+
+async def test_scheduled_admission_is_atomic_and_concurrent_ticks_create_one_run(queue_db, monkeypatch):
+    """Use real row locks and rollback across the schedule, run and queue tables."""
+    from sqlalchemy import func, select
+
+    from app.config import settings
+    from app.models.base import Base
+    from app.models.identity import User, Workspace
+    from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
+    from app.models.workflow_run import WorkflowRun
+    from app.models.workflow_run_queue import WorkflowRunQueue
+    from app.models.workflow_schedule import WorkflowSchedule
+    from app.repositories.workflow_run_queue_repository import WorkflowRunQueueRepository
+    from app.services import workflow_schedule_service as schedules
+
+    workspace_id = "ws-schedule-pg"
+    workflow_id = "wf-schedule-pg"
+    schedule_id = "schedule-pg"
+    due = datetime.now(UTC) - timedelta(seconds=1)
+    tables = [m.__table__ for m in (User, Workspace, Workflow, WorkflowNode, WorkflowEdge, WorkflowSchedule)]
+    monkeypatch.setattr(settings, "workflow_execution_mode", "queued")
+
+    async with _run_tables(queue_db, monkeypatch, []) as maker:
+        engine = maker.kw["bind"]
+        async with engine.begin() as connection:
+            await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables))
+        try:
+            async with maker.begin() as session:
+                session.add(Workspace(id=workspace_id, name="Schedule test", slug=workspace_id))
+                session.add(Workflow(id=workflow_id, tenant_id=workspace_id, name="Read-only fixture"))
+                await session.flush()
+                session.add(
+                    WorkflowSchedule(
+                        id=schedule_id, workspace_id=workspace_id, workflow_id=workflow_id,
+                        name="Schedule", interval_minutes=15, schedule_type="interval",
+                        timezone="UTC", next_run_at=due, inputs={"region": "east"},
+                    )
+                )
+            monkeypatch.setattr(schedules, "session_factory", _AsyncFactory(maker))
+
+            async def check_rows():
+                async with maker() as session:
+                    row = await session.get(WorkflowSchedule, schedule_id)
+                    runs = await session.scalar(
+                        select(func.count()).select_from(WorkflowRun).where(WorkflowRun.workflow_id == workflow_id)
+                    )
+                    queue = list(
+                        (await session.scalars(
+                            select(WorkflowRunQueue).where(WorkflowRunQueue.workflow_id == workflow_id)
+                        )).all()
+                    )
+                    return row, runs, queue
+
+            now = due + timedelta(seconds=1)
+            async with maker.begin() as locker:
+                await locker.scalar(
+                    select(WorkflowSchedule).where(WorkflowSchedule.id == schedule_id).with_for_update()
+                )
+                assert await asyncio.wait_for(schedules.run_due_schedules_once(now), timeout=5) == 0
+
+            enqueue = WorkflowRunQueueRepository.enqueue
+
+            async def fail_after_writes(self, **kwargs):
+                await enqueue(self, **kwargs)
+                raise RuntimeError("synthetic failure before admission commit")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(WorkflowRunQueueRepository, "enqueue", fail_after_writes)
+                assert await schedules.run_due_schedules_once(now) == 0
+            row, runs, queue = await check_rows()
+            assert row.next_run_at == due and row.last_run_id is None
+            assert runs == 0 and queue == []
+
+            first, second = await asyncio.wait_for(
+                asyncio.gather(schedules.run_due_schedules_once(now), schedules.run_due_schedules_once(now)),
+                timeout=10,
+            )
+            assert sorted((first, second)) == [0, 1]
+            row, runs, queue = await check_rows()
+            assert row.next_run_at == now + timedelta(minutes=15)
+            assert runs == 1 and len(queue) == 1
+            assert row.last_run_id == queue[0].run_id and queue[0].status == "queued"
+            assert queue[0].payload["inputVariables"] == {"region": "east"}
+        finally:
+            async with engine.begin() as connection:
+                await connection.run_sync(lambda conn: Base.metadata.drop_all(conn, tables=tables))

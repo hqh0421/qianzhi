@@ -2,21 +2,30 @@
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import json
 import re
 import uuid
+from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import load_only, selectinload
 
+from app.config import settings
 from app.core.agent.dynamic_tools.schema_builder import build_input_model
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 from app.core.nodes.utils import start_variable_key
+from app.db.session_factory import session_factory
 from app.models.workflow import Workflow
+from app.models.workflow_run import WorkflowRun
+from app.models.workflow_run_queue import QUEUE_STATUS_CANCELLED, QUEUE_STATUS_COMPLETED, QUEUE_STATUS_EXPIRED
 from app.models.workflow_tool import WorkflowTool, WorkflowToolRevision
+from app.repositories.workflow_run_queue_repository import WorkflowRunQueueRepository
 from app.services import workflow_service
 from app.services.model_service import ModelConfigService
 
@@ -120,6 +129,49 @@ def compile_workflow_tool_contract(snapshot: dict[str, Any]) -> dict[str, Any]:
         "riskSummary": {"requiresConfirmation": True, "sideEffectNodes": risky_nodes},
         "warnings": (["工作流包含可能产生外部副作用的节点，调用时必须确认。"] if risky_nodes else []),
     }
+
+
+async def _await_published_run(*, run_id: str, workspace_id: str, workflow_id: str) -> dict:
+    """Wait for a committed result, not the queue receipt. Never replay on uncertainty."""
+    pending = {"id": run_id, "status": "queued", "pending": True}
+    try:
+        async with asyncio.timeout(settings.workflow_published_wait_seconds):
+            while True:
+                # A fresh, short read sees other workers' commits. No poll connection during sleep.
+                async with session_factory.create_session() as reader:
+                    result = await reader.execute(
+                        select(WorkflowRun)
+                        .where(
+                            WorkflowRun.id == run_id,
+                            WorkflowRun.tenant_id == workspace_id,
+                            WorkflowRun.workflow_id == workflow_id,
+                        )
+                        .options(load_only(
+                            WorkflowRun.status, WorkflowRun.approval_status, WorkflowRun.output, WorkflowRun.steps
+                        ))
+                    )
+                    row = result.scalar_one_or_none()
+                    if row is None:
+                        return {**pending, "status": "unknown"}
+                    if row.status in {"waiting_approval", "paused"}:
+                        return {**pending, "status": row.status}
+                    if row.status in {"succeeded", "failed", "expired", "cancelled"}:
+                        # The engine commits the run before the worker fences and closes its lease.
+                        queue = await WorkflowRunQueueRepository(reader).get(run_id, workspace_id=workspace_id)
+                        expected = {"cancelled": QUEUE_STATUS_CANCELLED, "expired": QUEUE_STATUS_EXPIRED}
+                        # A rejected approval records a failed run and cancels the parked queue row.
+                        if row.status == "failed" and row.approval_status == "rejected":
+                            expected["failed"] = QUEUE_STATUS_CANCELLED
+                        if queue is not None and queue.status == expected.get(row.status, QUEUE_STATUS_COMPLETED):
+                            return {"id": run_id, "status": row.status, "output": row.output, "steps": row.steps}
+                        pending["status"] = "finalizing"
+                    else:
+                        pending["status"] = row.status
+                await asyncio.sleep(0.25)
+    except TimeoutError:
+        return {**pending, "waitTimedOut": True}
+    except SQLAlchemyError:
+        return {**pending, "status": "unknown"}
 
 
 class WorkflowToolService:
@@ -353,7 +405,13 @@ class WorkflowToolService:
         await self.session.flush()
 
     def build_tool_definition(
-        self, tool: WorkflowTool, *, revision_id: str | None = None, registry_name_override: str | None = None
+        self,
+        tool: WorkflowTool,
+        *,
+        revision_id: str | None = None,
+        registry_name_override: str | None = None,
+        queue_surface: Literal["workflow_tool", "webhook"] | None = "workflow_tool",
+        commit_admission: Callable[[str], Awaitable[None]] | None = None,
     ) -> AgentToolDefinition:
         selected_revision_id = revision_id or tool.active_revision_id
         revision = next((item for item in tool.revisions if item.id == selected_revision_id), None)
@@ -374,23 +432,57 @@ class WorkflowToolService:
                 return AgentToolExecutionResult(
                     ok=False, summary=f"Workflow Tool 调用深度不能超过 {MAX_WORKFLOW_TOOL_DEPTH}"
                 )
-            model_config = await ModelConfigService(session).get_default_config("llm", tool.workspace_id)
             business_args = {key: value for key, value in payload.items() if not key.startswith("__")}
-            token = _workflow_call_chain.set((*chain, workflow_id))
-            try:
-                run = await workflow_service.run_workflow(
+            input_text = json.dumps(business_args, ensure_ascii=False, default=str)
+            identity = {"workflowAppId": tool.id, "workflowToolId": tool.id, "revisionId": revision.id}
+            display_name = tool.display_name
+            workspace_id = tool.workspace_id
+            # Nested calls already run inside a worker. Never wait for another slot in the same pool.
+            if settings.workflow_execution_mode == "queued" and queue_surface and not chain:
+                snapshot = copy.deepcopy(revision.workflow_snapshot)
+                if not snapshot or workflow_definition_hash(snapshot) != revision.source_workflow_hash:
+                    raise ValueError("Published workflow snapshot does not match its revision")
+                receipt = await workflow_service.enqueue_workflow_run(
                     workflow_id,
-                    json.dumps(business_args, ensure_ascii=False, default=str),
-                    workspace_id=tool.workspace_id,
-                    model_config=model_config,
-                    session=session,
-                    workflow_snapshot=revision.workflow_snapshot,
+                    input_text,
+                    workspace_id=workspace_id,
                     input_variables=business_args,
-                    invocation_source=str(payload.get("__invocation_source") or "workflow_tool"),
-                    actor_user_id=payload.get("actor_user_id"),
+                    workflow_snapshot=snapshot,
+                    invocation_source=queue_surface,
+                    actor_user_id=None if queue_surface == "webhook" else payload.get("actor_user_id"),
+                    published_revision_id=revision.id,
+                    transaction=session if commit_admission else None,
                 )
-            finally:
-                _workflow_call_chain.reset(token)
+                if commit_admission:
+                    # Only the HTTP owner can commit its own auth/admission/audit transaction.
+                    await commit_admission(receipt["id"])
+                run = await _await_published_run(
+                    run_id=receipt["id"], workspace_id=workspace_id, workflow_id=workflow_id
+                )
+                if run.get("pending"):
+                    return AgentToolExecutionResult(
+                        ok=False,
+                        summary=f"工作流已受理，尚未确认完成（{run['status']}），请勿重复提交：{run['id']}",
+                        data={**identity, "runId": run["id"], "status": run["status"], "pending": True,
+                              "waitTimedOut": run.get("waitTimedOut", False)},
+                    )
+            else:
+                model_config = await ModelConfigService(session).get_default_config("llm", workspace_id)
+                token = _workflow_call_chain.set((*chain, workflow_id))
+                try:
+                    run = await workflow_service.run_workflow(
+                        workflow_id,
+                        input_text,
+                        workspace_id=workspace_id,
+                        model_config=model_config,
+                        session=session,
+                        workflow_snapshot=revision.workflow_snapshot,
+                        input_variables=business_args,
+                        invocation_source=str(payload.get("__invocation_source") or "workflow_tool"),
+                        actor_user_id=payload.get("actor_user_id"),
+                    )
+                finally:
+                    _workflow_call_chain.reset(token)
             outputs: dict[str, Any] = {"output": run.get("output", "")}
             for step in reversed(run.get("steps") or []):
                 if step.get("type") == "end" and isinstance(step.get("outputs"), dict):
@@ -399,11 +491,9 @@ class WorkflowToolService:
             succeeded = run.get("status") == "succeeded"
             return AgentToolExecutionResult(
                 ok=succeeded,
-                summary=f"工作流工具 {tool.display_name} 执行{'成功' if succeeded else '失败'}",
+                summary=f"工作流工具 {display_name} 执行{'成功' if succeeded else '失败'}",
                 data={
-                    "workflowAppId": tool.id,
-                    "workflowToolId": tool.id,
-                    "revisionId": revision.id,
+                    **identity,
                     "runId": run.get("id"),
                     "status": run.get("status"),
                     "outputs": outputs,

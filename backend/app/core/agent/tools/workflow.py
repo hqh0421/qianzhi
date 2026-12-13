@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.core.agent.node_catalog import build_exposed_node_catalog
 from app.core.agent.node_catalog import get_node_schema as build_node_schema_by_type
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
@@ -59,7 +60,9 @@ def _node_reference_tags(node: dict[str, Any], catalog_map: dict[str, dict[str, 
     node_type = str(node.get("type") or "")
     definition = catalog_map.get(node_type, {})
     outputs = definition.get("outputs") or []
-    base_names = [candidate for candidate in {_normalize_ref_name(node_title), _normalize_ref_name(node_id)} if candidate]
+    base_names = [
+        candidate for candidate in {_normalize_ref_name(node_title), _normalize_ref_name(node_id)} if candidate
+    ]
     tags: list[str] = []
     for output in outputs:
         port_id = str(output.get("id") or "output")
@@ -301,7 +304,11 @@ async def _get_workflow_run_options(payload: dict[str, Any], session: AsyncSessi
                 if required:
                     input_schema["required"].append(field_id)
         elif node_type == "webhook":
-            input_schema = {"type": "object", "properties": {"body": {"type": "object", "title": "Webhook 请求体"}}, "required": []}
+            input_schema = {
+                "type": "object",
+                "properties": {"body": {"type": "object", "title": "Webhook 请求体"}},
+                "required": [],
+            }
         triggers.append({
             "nodeId": node["id"],
             "type": node_type,
@@ -316,7 +323,9 @@ async def _get_workflow_run_options(payload: dict[str, Any], session: AsyncSessi
     )
 
 
-async def _get_node_upstream_references(payload: dict[str, Any], session: AsyncSession | None) -> AgentToolExecutionResult:
+async def _get_node_upstream_references(
+    payload: dict[str, Any], session: AsyncSession | None
+) -> AgentToolExecutionResult:
     workflow = await _load_workflow(session, payload["workflow_id"], payload.get("workspace_id"))
     edges = workflow.get("edges", [])
     nodes = workflow.get("nodes", [])
@@ -372,6 +381,30 @@ async def _run_workflow(payload: dict[str, Any], session: AsyncSession | None) -
             ok=False,
             summary="Running a workflow requires workspace context",
             errors=["missing workspaceId"],
+        )
+    if settings.workflow_execution_mode == "queued":
+        input_text = str(payload.get("input_text") or "")
+        if len(input_text) > 5000:
+            return AgentToolExecutionResult(ok=False, summary="排队执行的输入不能超过 5000 个字符，未提交。")
+        receipt = await workflow_service.enqueue_workflow_run(
+            str(payload["workflow_id"]),
+            input_text,
+            workspace_id=workspace_id,
+            target_node_id=payload.get("target_node_id"),
+            invocation_source="workflow_tool",
+            actor_user_id=payload.get("actor_user_id"),
+        )
+        # ok acknowledges submission only. Never synthesize an output or a completed run.
+        return AgentToolExecutionResult(
+            ok=True,
+            summary=f"Workflow queued, not completed. Check list_workflow_runs for run {receipt['id']}.",
+            data={
+                "id": receipt["id"],
+                "runId": receipt["id"],
+                "workflowId": receipt["workflowId"],
+                "status": "queued",
+                "completed": False,
+            },
         )
     result = await workflow_service.run_workflow(
         str(payload["workflow_id"]),
@@ -456,7 +489,10 @@ def register_workflow_tools(registry: AgentToolRegistry) -> None:
         AgentToolDefinition(
             name="run_workflow",
             title="运行工作流",
-            description="仅当用户明确要求运行或测试时，使用测试输入执行工作流并返回结果。",
+            description=(
+                "仅当用户明确要求运行或测试时，使用测试输入执行工作流。"
+                "queued 仅表示已排队，需查询运行记录确认结果。"
+            ),
             category="workflow",
             input_model=RunWorkflowInput,
             executor=_run_workflow,
@@ -506,7 +542,10 @@ def register_workflow_tools(registry: AgentToolRegistry) -> None:
         AgentToolDefinition(
             name="get_block_type_metadata",
             title="获取节点类型元数据",
-            description="查询指定节点类型的完整 schema，包括所有 subBlock 字段定义、输入输出端口等。用于了解某个节点类型支持哪些 config 字段。",
+            description=(
+                "查询指定节点类型的完整 schema，包括所有 subBlock 字段定义、输入输出端口等。"
+                "用于了解某个节点类型支持哪些 config 字段。"
+            ),
             category="workflow",
             input_model=GetBlockTypeMetadataInput,
             executor=_get_block_type_metadata,

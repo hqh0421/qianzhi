@@ -132,6 +132,8 @@ class Settings(BaseSettings):
     workflow_worker_heartbeat_seconds: int = Field(default=30, ge=5, le=120)
     workflow_worker_claim_batch: int = Field(default=3, ge=1, le=20)
     workflow_worker_concurrency: int = Field(default=4, ge=1, le=32)
+    # Bounded caller wait; never cancels or retries the admitted workflow.
+    workflow_published_wait_seconds: float = Field(default=30, gt=0, le=300)
     # 单条工具结果进入模型上下文的字符上限；超出留头留尾并标注省略量。
     # 0 表示关闭截断。各工具自身还有更细的 maxChars 参数，这里是全局兜底。
     agent_harness_tool_result_max_chars: int = Field(default=8000, ge=0, le=200000)

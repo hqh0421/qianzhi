@@ -177,6 +177,11 @@ Workflow App 的 Tool surface 与 Agent 的授权引用。用户智能体通过 
 
 External API 是 Workflow App 的第三种调用入口，不是把内部 `run_workflow` 直接暴露到公网。每个 API Key 绑定一个工作区和一个 Workflow App；运行时只解析该应用的 active revision，并以服务身份写入审计和运行记录。调用路径使用全局唯一且不可猜测的 `workflowAppId`，不能使用仅在工作区内唯一的 `appKey` 或 `toolKey`，从而避免跨工作区同名应用被错误路由。密钥只保存 SHA-256 哈希和前缀，原文仅在创建响应中返回一次。
 
+2026-12-13 本地实现（未发布）：当 `WORKFLOW_EXECUTION_MODE=queued`，对外 Webhook 与 Agent 顶层发布工具把所选 revision 的不可变快照与版本号持久入队；不再读取当前草稿作为执行内容。Webhook 的密钥使用、入队与受理审计同事务提交。已确认受理后，后置审计失败不会把响应改报为未受理。
+
+- `WORKFLOW_PUBLISHED_WAIT_SECONDS` 默认 30 秒（大于 0、不超过 300）。若在时限内得到了终态结果，保留原业务输出结构。未终态时，Webhook 返回 HTTP 202 及 `runId/status/pending/waitTimedOut`，没有 `outputs`；顶层工具返回明确的待处理状态。等待超时不等于运行失败，不取消、不退回同步执行，也不自动重提。
+- 当前未新增对外结果查询 API，也未承诺 Webhook 重复 POST 的幂等性。持原应用 API Key 不能调用内部运行详情作为轮询接口；按内部授权查看运行记录。普通外部 `/run`、固定流程助手及嵌套工具调用保持同步。默认 `inprocess` 不变。
+
 ## 5. 目标架构
 
 ```text

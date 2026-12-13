@@ -1,6 +1,6 @@
 # 工作流运行队列设计注记（V30-WP-03-1）
 
-> 文档版本 1.2｜对应工作包：[V30-WP-03-1](../../product/v3-AgentOS-需求拆解与排期.md)、V30-WP-03-4、V30-WP-03-5｜更新时间：2026-12-10｜上级入口：[工作流生产化 PRD](../../prd/v2/03-workflow-production.md)
+> 文档版本 1.2｜对应工作包：[V30-WP-03-1](../../product/v3-AgentOS-需求拆解与排期.md)、V30-WP-03-4、V30-WP-03-5、V30-WP-03-6（部分）｜更新时间：2026-12-13｜上级入口：[工作流生产化 PRD](../../prd/v2/03-workflow-production.md)
 
 ## 载体选型：PostgreSQL 表 + 租约/fencing
 
@@ -68,7 +68,14 @@ queued ──claim──▶ leased ──complete──▶ completed
 | 03-2 入队解耦与 worker（消费本 repo） | ✅ 骨架 2026-12-10（v3.0.2） |
 | 03-4 跨实例 lifecycle：paused + 取消/暂停/恢复 API + pg_notify 即时唤醒 + fencing 显式用例 | ✅ 2026-12-10（无迁移：paused 复用 status 列，基准入 payload JSONB） |
 | 03-5 durable approval：审批等待落库释放（wake_at）+ 批准/拒绝 + 到期过期 + 认领兜底 + 三进程重启演练 | ✅ 2026-12-10（无迁移：复用 wake_at 列与 `payload["resume"]`/`["approvedApprovalId"]`；状态机补 queued→expired） |
-| 03-6 触发面全量并入 + 回归矩阵/夜跑 | 待批次 |
+| 03-6 触发面全量并入 + 回归矩阵/夜跑 | 本地四入口已接入显式 queued 模式；完整真库矩阵、双 worker 8 小时演练和发布门禁仍待补 |
+
+## 03-6 首批接入（2026-12-13）
+
+- 定时触发先锁定并重新检查到期记录；到期时间推进、运行记录和队列写入在同一事务提交，失败不消耗本次调度。相同调度时点使用稳定的运行 ID。列表按工作区、工作流和调度来源读取 worker 写回的运行状态，不改写调度历史。
+- Agent 内置 `run_workflow` 在 queued 模式只返回排队回执（`runId`、`status: queued`、`completed: false`），不返回虚构的执行结果。超过队列当前输入限制的请求明确拒绝，不执行截断后的输入。默认 inprocess 及其同步结果契约不变。
+- 对外 Webhook 与顶层发布型 Workflow-as-Tool 使用服务端选定的发布快照及版本入队。限时内只在执行终态和队列收口均已提交后返回真实输出；待批、暂停或超时只回运行号和状态，不假报完成，不取消或重新提交任务。普通外部 /run、固定助手 /run 与嵌套调用仍同步；worker 恢复调用链，避免嵌套占满队列后互等。接口细节见[流程应用架构](WORKFLOW_AS_TOOL_ARCHITECTURE.md#46-external-api-surface)。
+- 离线回归见 `tests/test_workflow_queued_mode.py` 的 `TestQueuedTriggerSurfaces`。覆盖定时和 Agent 内置工具到 worker 终态、调度失败回滚、历史状态投影、Webhook 和发布工具到真实引擎输出，以及待批/超时、不内联重试、嵌套兼容和审计失败处理。新发布入口用数据库替身。隔离 PostgreSQL 16 另验证定时入队的真实行锁、入队失败时三表同事务回滚，以及两调度循环竞争只创建一条运行。可用明确指向临时数据库的 `QIANZHI_ALIGNMENT_POSTGRES_DSN` 运行 `evals/upstream_alignment/test_workflow_queue_pg.py`。这不替代四入口真库回归矩阵、双 worker 8 小时故障演练或发布门禁。
 
 ## 测试锚点
 
