@@ -193,7 +193,38 @@ async def _surface_tick(request: dict) -> dict:
     return {"pid": os.getpid(), "instance": worker.INSTANCE_ID, "claimed": claimed}
 
 
-ROLES = {"run": _run_worker, "approve": _approve, "surface-tick": _surface_tick}
+
+async def _recovery_tick(request: dict) -> dict:
+    """Real worker tick with process exit immediately before the first executor call."""
+    import re
+
+    from app.services import workflow_service
+    from app.workers import workflow_worker as worker
+
+    if not re.fullmatch(r"qz_wfq_[a-f0-9]{32}", request["searchPath"]):
+        raise ValueError("The recovery drill requires a dedicated queue test schema")
+    worker.session_factory = _Factory(request["_maker"])
+    worker.INSTANCE_ID = request["instance"]
+    worker._CLAIM_BATCH = 1
+    worker._CONCURRENCY = 1
+    log: dict = {}
+    worker._load_model_config = _no_model_config
+    workflow_service.create_default_node_registry = lambda: recording_registry(log)
+    if request.get("crashBeforeExecution"):
+        worker._LEASE_TTL_SECONDS = 3
+
+        async def crash_after_claim(run_id, workspace_id, payload, *, workflow_id=None):
+            if run_id != request["runId"] or workspace_id != request["workspaceId"] or workflow_id != "wf-matrix":
+                raise AssertionError("Unexpected claim in recovery fixture")
+            # run_worker_tick already committed the claim, but no node has started.
+            os._exit(74)
+
+        worker._execute_claimed = crash_after_claim
+    claimed = await worker.run_worker_tick()
+    return {"pid": os.getpid(), "claimed": claimed, "started": log.get("started", []),
+            "finished": log.get("finished", [])}
+
+ROLES = {"run": _run_worker, "approve": _approve, "surface-tick": _surface_tick, "recovery-tick": _recovery_tick}
 
 
 async def main() -> None:

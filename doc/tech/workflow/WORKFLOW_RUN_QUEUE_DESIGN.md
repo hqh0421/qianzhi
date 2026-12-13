@@ -84,3 +84,5 @@ queued ──claim──▶ leased ──complete──▶ completed
 - worker 消费（取消/暂停两实例传导、续跑不重跑、执行器接线、审批等待释放/续跑/认领兜底/重启演练·离线）与 API 路由（404/409/CSRF、批准端点 410+审计）：`tests/test_workflow_queued_mode.py`（离线）
 - 通知监听器（订阅/重连退避/静默降级）与主循环即时唤醒：`tests/test_workflow_queue_notify.py`（离线）
 - 真 PG 语义：`evals/upstream_alignment/test_workflow_queue_pg.py`（claim 竞抢/fencing 单调/租约回收/租户隔离 + 03-4：paused 迁移 CAS/两实例取消传导/恢复行锁 CAS/NOTIFY 事务性送达/真实 worker+引擎暂停恢复全链路 + 03-5：durable wait repo 语义与四类通知送达/落库释放→批准→续跑全链路/到期扫描与认领兜底/三进程重启演练——子进程入口 `tests/fixtures/workflow_approval_worker.py`）
+
+- 短故障演练：`test_worker_hard_exit_before_execution_then_recovery` 在隔离 PG16 下通过真实 worker tick 提交租约，并在任何合成节点执行前让进程硬退（退出码 74）；按数据库时钟等待实际租约到期，不直接修改行。第二个 worker 的 tick 回收并重领，旧 fencing token 收尾被拒绝，仅保留一个成功结果及两个节点步骤，第三个 tick 无可领取。此证据只覆盖执行前故障，不证明执行中或外部写入结果不明可重放。后续 8h 独立双 worker 长跑应每小时注入一次故障，记录注入点、run ID/尝试数/回执和终态，对结果不明的外部副作用先核对回执，不盲目补跑；短演练不计算为 8h。
