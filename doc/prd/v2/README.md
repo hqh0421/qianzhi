@@ -58,7 +58,7 @@ V2 PRD 固定使用连续编号。没有独立增量的模块完整继承 V1 基
 | 编号 | 模块 | V2 产品范围 | 技术入口 |
 | :--- | :--- | :--- | :--- |
 | 01 | [用户与工作区](01-user-workspace.md) | 继承 V1；增加企业组织、IAM、SSO/SCIM/MFA 和资源治理 | [用户与权限](../../tech/platform/USER_MANAGEMENT_REFERENCE.md) |
-| 02 | [超级智能体与会话](02-agent-conversation.md) | 继承 V1；按固定 Core、灵活 Profile、统一生命周期演进 | [Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md) |
+| 02 | [超级智能体与会话](02-agent-conversation.md) | 继承 V1；按固定 Core、灵活 Profile、统一生命周期演进。v3.1 增量见 §10.2 单次文本成果验收 | [Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md) |
 | 03 | [工作流生产化](03-workflow-production.md) | 版本、发布、事务、幂等、恢复和 Workflow-as-Tool | [工作流执行引擎](../../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) |
 | 04 | [知识库与 RAG](04-knowledge-rag.md) | 继承 V1；增加规模、质量、权限、版本和数据治理 | [RAG 技术实现](../../tech/knowledge/RAG_TECH_IMPLEMENTATION.md) |
 | 05 | [文件资产](05-file-assets.md) | 继承 V1；增加 DLP、扫描、权限继承和下载审计 | [文件系统](../../tech/platform/FILE_SYSTEM_IMPLEMENTATION.md) |

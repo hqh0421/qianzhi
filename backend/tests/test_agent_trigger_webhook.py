@@ -109,7 +109,7 @@ class _FakeSession:
     async def refresh(self, obj):
         return None
 
-    async def get(self, model, pk):
+    async def get(self, model, pk, **kwargs):
         return self._store.get((model.__name__, pk))
 
     async def execute(self, stmt):

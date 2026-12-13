@@ -311,7 +311,7 @@ async def handle_workspace_agent_chat(
         },
     )
 
-    await session_context.repository.add_message(
+    assistant_message = await session_context.repository.add_message(
         session_context.conversation,
         role="assistant",
         content=response_text,
@@ -358,7 +358,7 @@ async def handle_workspace_agent_chat(
             tenant_id=branch.workspace_id,
         )
 
-    return AgentChatResponse(
+    response = AgentChatResponse(
         surface=branch.surface,
         workflowId=workflow_id,
         workspaceId=branch.workspace_id,
@@ -375,3 +375,6 @@ async def handle_workspace_agent_chat(
         skillExecutions=skill_meta["skillExecutions"],
         errors=runtime_response.errors,
     )
+    if runtime_response.status == "succeeded" and (runtime_response.content or "").strip():
+        response._terminal_message_id = assistant_message.id
+    return response

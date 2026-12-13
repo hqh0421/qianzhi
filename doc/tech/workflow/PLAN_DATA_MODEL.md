@@ -1,6 +1,6 @@
 # 计划一等数据结构设计（PLAN_DATA_MODEL）
 
-> 文档版本 1.0｜状态：规范性设计（按已实现形态定稿）｜更新时间：2026-12-09｜对应 WP：V30-WP-PLAN-1｜上级入口：[v3 需求拆解与排期](../../product/v3-AgentOS-需求拆解与排期.md)、[契约冻结登记](../agent/NODE_CONTRACT_FREEZE_V3.md)、[执行引擎](WORKFLOW_EXECUTION_ENGINE.md)
+> 文档版本 1.1｜状态：规范性设计（按已实现形态定稿）｜更新时间：2026-12-13｜对应 WP：V30-WP-PLAN-1、V31-WP-02-1｜上级入口：[v3 需求拆解与排期](../../product/v3-AgentOS-需求拆解与排期.md)、[契约冻结登记](../agent/NODE_CONTRACT_FREEZE_V3.md)、[执行引擎](WORKFLOW_EXECUTION_ENGINE.md)
 
 本文是计划一等数据结构（AgentOS 阶段一核心）的设计定稿。**写作口径=按已实现形态定稿**（V30-WP-PLAN-1 拆解稿曾提出 Plan/PlanVersion/PlanPin 三实体草案；实际实现采用**单表 + `plan_revision` 版本化**，本文如实登记实现形态，三实体草案仅在第 6 节留存演进注记）。
 
@@ -107,3 +107,20 @@ native run 收尾时把 `write_todos` 的最终编排落为 draft 行（`record_
 | :--- | :--- |
 | 实现一致性核对 | 2026-12-09，本会话验收执行（对照 `agent_plan.py`/`agent_plan_service.py`/`agent_plans.py`/`agent_trigger_execution_service.py` 实现逐节核对，含真库迁移实测与 API 冒烟） |
 | 需求版本登记义务 | 本组需求尚无模块 PRD 卡号（拆解 §8.3 C1）：本文不对外宣称"已立项"，卡号归属与需求版本升版时点**待拍板**后按映射表纪律登记 |
+
+## 8. 钉住计划单次文本验收（V31-WP-02-1）
+
+对应 [02/FR-4](../../prd/v2/02-agent-conversation.md)。本节扩展运行记录，原计划版本和批准流程保持不变。
+
+- 迁移 `20261213_0078` 在 `agent_trigger_runs` 增加两个可空 JSONB 列。上线先迁移再更新读写服务。历史行默认空，不回填推测结果。回退应用时可暂留两列，降级数据库会删除成果快照与验收记录，执行前须保留必要数据。
+- 复跑取得真实最终助手消息的标识、会话与非空正文后，在成功终态保存 `delivery_snapshot`。正文按 UTF-8 计算 SHA-256。计划内容指纹与成果内容指纹分别表示执行方法和本次结果，禁止互换。取消、缺失消息、模拟占位正文均不得成为可验收成果。
+- `GET /api/v1/agent-plans/{plan_id}/runs` 保留原字段。各行新增 `delivery`。无可见成果为 null。查看要求本工作区的运行创建人具备计划读取和会话访问能力，并且对应助手消息仍在。来源被裁尾后不再投影正文。可见性变化本身不会抹除数据库快照，部署时应将快照及退回原因纳入数据留存与删除范围。
+- `POST /api/v1/agent-plans/{plan_id}/runs/{run_id}/review` 由有会话访问与自动化写入能力的运行创建人携带 CSRF 凭证提交，字段为 `decision`（accepted 或 returned）、`contentHash`（取自 delivery）和可选 `reason`（退回时去空白后必填，上限 2000 字符）。成功返回 `{delivery}`。处理人和时间来自服务端。
+- 对运行行加锁后复核来源、版本和决定。相同决定、相同规范化原因的重试返回原结果。指纹过期或冲突返回 409，不覆盖先前决定。版本线、调度与外部系统不因退回发生变化。验收记录保存在 `delivery_review`。
+- 集成测试见 [test_plan_delivery_postgres.py](../../../backend/tests/test_plan_delivery_postgres.py)。仅在显式指定临时 PostgreSQL 的 `QIANZHI_PLAN_DELIVERY_TEST_DATABASE_URL` 后运行。测试创建独立 schema，覆盖迁移、来源可见性、并发冲突和 HTTP 往返。真实登录及外部模型运行另验。
+
+### 8.1 本地验证记录（2026-12-13）
+
+- 运行、计划、会话等相关后端用例 159 通过，其中临时 PostgreSQL 集成测试 4 通过。采用相关表基线验证 0077 → 0078 → 0077 → 0078，迁移单头 0078。临时实例未安装 pgvector，未通过从 0001 建空库的完整验证。
+- 全量后端 1688 通过、18 跳过、17 失败。浏览器与网页抓取相关 4 个测试文件在未改动的 63f79036 复测，17 个失败用例名称完全相同。保留网络限制，未放宽校验。
+- [浏览器验收](../../../frontend/e2e/plan-delivery-review.spec.ts) 2 通过，使用模拟接口，覆盖确认、退回、重新加载、来源跳转、冲突与窄屏。前端类型检查、生产构建通过。真实用户登录、模型生成、调度执行与业务签收串联仍需在集成环境验证。未发布。

@@ -27,6 +27,7 @@ webhook 重复投递的去重随 FR-2b 在本入口前挂接。
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -359,8 +360,8 @@ async def _finalize_run(
     error = (execution.get("error") or "")[:2000]
     async with session_factory.create_session() as session:
         trigger = await session.get(AgentTrigger, trigger_id)
-        run = await session.get(AgentTriggerRun, run_id)
-        if run is None:
+        run = await session.get(AgentTriggerRun, run_id, with_for_update=True)
+        if run is None or run.workspace_id != workspace_id or run.trigger_id != trigger_id:
             return {"status": "failed", "runId": run_id, "reason": "record_missing"}
         if trigger is None:
             # 钉住计划形态（03 底座复用，v3.0）：trigger_id=`plan:<id>` 无 trigger
@@ -380,6 +381,8 @@ async def _finalize_run(
                 run.finished_at = datetime.now(UTC)
                 run.run_ref_type = execution.get("ref_type")
                 run.run_ref_id = execution.get("ref_id")
+                if ok:
+                    run.delivery_snapshot = execution.get("delivery_snapshot")
                 if run.started_at:
                     run.cost = {
                         **(run.cost or {}),
@@ -654,6 +657,7 @@ async def _execute_pinned_plan_target(run: AgentTriggerRun) -> dict[str, Any]:
             model_config=config,
             trusted_actor_id=run.created_by,
         )
+        await session.commit()
     response_status = (getattr(response, "status", "") or "").lower()
     approval_requests = list(getattr(response, "approval_requests", []) or [])
     if approval_requests or response_status in ("interrupted", "waiting_approval", "suspended"):
@@ -665,11 +669,21 @@ async def _execute_pinned_plan_target(run: AgentTriggerRun) -> dict[str, Any]:
             "cost": {"tool_calls": len(list(getattr(response, "tool_calls", []) or []))},
         }
     if response_status in ("succeeded", "completed", "success"):
+        content = response.content
+        message_id = response._terminal_message_id
+        delivery_snapshot = None
+        if message_id and response.conversation_id and content.strip():
+            delivery_snapshot = {
+                "content": content,
+                "contentHash": f"sha256:{hashlib.sha256(content.encode('utf-8')).hexdigest()}",
+                "messageId": message_id,
+            }
         return {
             "status": "succeeded",
             "ref_type": "agent_session",
             "ref_id": getattr(response, "conversation_id", "") or "",
             "error": "",
+            "delivery_snapshot": delivery_snapshot,
             "cost": {"tool_calls": len(list(getattr(response, "tool_calls", []) or []))},
         }
     return {
@@ -757,6 +771,7 @@ async def reap_lost_runs_once() -> int:
                         AgentTriggerRun.execution_lease_expires_at.is_not(None),
                         AgentTriggerRun.execution_lease_expires_at < now,
                     )
+                    .with_for_update(skip_locked=True)
                 )
             )
             .scalars()
@@ -1057,7 +1072,7 @@ async def cancel_run(workspace_id: str, run_id: str) -> AgentTriggerRun | None:
       停机延迟从 3s 轮询降到即时。
     """
     async with session_factory.create_session() as session:
-        run = await session.get(AgentTriggerRun, run_id)
+        run = await session.get(AgentTriggerRun, run_id, with_for_update=True)
         if run is None or run.workspace_id != workspace_id:
             return None
         if run.status in ("queued", "running"):

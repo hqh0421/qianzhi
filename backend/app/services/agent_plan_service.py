@@ -29,6 +29,7 @@ from app.models.agent_plan import (
     AgentPlan,
 )
 from app.models.agent_trigger import AgentTriggerRun
+from app.models.conversation import Conversation, ConversationMessage
 from app.services.agent_event_store import replay_agent_events
 
 logger = get_logger("service.agent_plan")
@@ -38,6 +39,10 @@ _MAX_STEPS = 8  # write_todos 契约：1-8 步
 
 class PlanStatusError(ValueError):
     """非法状态迁移（状态机即规范）。"""
+
+
+class DeliveryReviewConflictError(ValueError):
+    """The delivery cannot be reviewed with this version or decision."""
 
 
 def _normalize_steps(raw: Any) -> list[dict[str, Any]]:
@@ -320,6 +325,7 @@ def serialize_plan_run(
     *,
     plan_revision: int,
     content_hash: str,
+    delivery: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """钉住计划运行投影（agent_trigger_runs 行 trigger_type=pinned_plan）。"""
     return {
@@ -334,7 +340,103 @@ def serialize_plan_run(
         "finishedAt": run.finished_at.isoformat() if run.finished_at else None,
         "planRevision": plan_revision,
         "contentHash": content_hash,
+        "delivery": delivery,
     }
+
+
+def _visible_delivery_candidate(run: AgentTriggerRun, actor_user_id: str | None) -> bool:
+    return bool(
+        actor_user_id
+        and run.status == "succeeded"
+        and run.created_by == actor_user_id
+        and run.run_ref_type == "agent_session"
+        and run.run_ref_id
+        and run.delivery_snapshot
+    )
+
+
+async def _existing_delivery_sources(session, workspace_id: str, runs) -> set[tuple[str, str]]:
+    if not runs:
+        return set()
+    rows = await session.execute(
+        select(ConversationMessage.conversation_id, ConversationMessage.id)
+        .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
+        .where(
+            Conversation.workspace_id == workspace_id,
+            Conversation.surface == "workspace_agent",
+            ConversationMessage.role == "assistant",
+            ConversationMessage.id.in_([run.delivery_snapshot["messageId"] for run in runs]),
+        )
+    )
+    return {(conversation_id, message_id) for conversation_id, message_id in rows}
+
+
+def _serialize_delivery(
+    run: AgentTriggerRun,
+    sources: set[tuple[str, str]],
+    *,
+    can_review: bool,
+) -> dict[str, Any] | None:
+    snapshot = run.delivery_snapshot
+    if not snapshot or (run.run_ref_id, snapshot["messageId"]) not in sources:
+        return None
+    review = run.delivery_review or {}
+    return {
+        "state": review.get("state", "pending"),
+        "content": snapshot["content"],
+        "contentHash": snapshot["contentHash"],
+        "canReview": can_review and not review,
+        "reason": review.get("reason"),
+        "reviewedBy": review.get("reviewedBy"),
+        "reviewedAt": review.get("reviewedAt"),
+    }
+
+
+async def review_plan_delivery(
+    workspace_id: str,
+    plan_id: str,
+    run_id: str,
+    *,
+    actor_user_id: str | None,
+    decision: str,
+    content_hash: str,
+    reason: str | None,
+) -> dict[str, Any] | None:
+    async with session_factory.create_session() as session:
+        run = await session.scalar(
+            select(AgentTriggerRun)
+            .join(AgentPlan, AgentPlan.id == plan_id)
+            .where(
+                AgentPlan.workspace_id == workspace_id,
+                AgentTriggerRun.workspace_id == workspace_id,
+                AgentTriggerRun.id == run_id,
+                AgentTriggerRun.trigger_id == f"plan:{plan_id}",
+                AgentTriggerRun.trigger_type == "pinned_plan",
+            )
+            .with_for_update(of=AgentTriggerRun)
+        )
+        if run is None or not actor_user_id or run.created_by != actor_user_id:
+            return None
+        if not _visible_delivery_candidate(run, actor_user_id):
+            raise DeliveryReviewConflictError("本次运行没有可验收的成果")
+        sources = await _existing_delivery_sources(session, workspace_id, [run])
+        delivery = _serialize_delivery(run, sources, can_review=True)
+        if delivery is None:
+            return None
+        if delivery["contentHash"] != content_hash:
+            raise DeliveryReviewConflictError("成果版本已变化，请刷新后重试")
+        if run.delivery_review:
+            if delivery["state"] == decision and delivery["reason"] == reason:
+                return delivery
+            raise DeliveryReviewConflictError("本次成果已有验收决定")
+        run.delivery_review = {
+            "state": decision,
+            "reason": reason,
+            "reviewedBy": actor_user_id,
+            "reviewedAt": datetime.now(UTC).isoformat(),
+        }
+        await session.commit()
+        return _serialize_delivery(run, sources, can_review=True)
 
 
 async def list_plan_versions(
@@ -400,6 +502,9 @@ async def list_plan_runs(
     *,
     offset: int = 0,
     limit: int = 50,
+    actor_user_id: str | None = None,
+    can_read_delivery: bool = False,
+    can_review_delivery: bool = False,
 ) -> tuple[list[dict[str, Any]], int] | None:
     """钉住计划运行列表（PLAN-4 AC4：带 plan_version + content_hash）。
 
@@ -433,8 +538,19 @@ async def list_plan_runs(
             .scalars()
             .all()
         )
+        candidates = [
+            row for row in rows
+            if can_read_delivery and _visible_delivery_candidate(row, actor_user_id)
+        ]
+        sources = await _existing_delivery_sources(session, workspace_id, candidates)
+        deliveries = {
+            row.id: _serialize_delivery(row, sources, can_review=can_review_delivery)
+            for row in candidates
+        }
         items = [
-            serialize_plan_run(row, plan_revision=revision, content_hash=hash_)
+            serialize_plan_run(
+                row, plan_revision=revision, content_hash=hash_, delivery=deliveries.get(row.id)
+            )
             for row in rows
         ]
         return items, int(total)

@@ -224,11 +224,13 @@ export default function HomePage() {
   const currentConversationId = useCurrentConversationId()
 
   useEffect(() => {
-    const requestedConversationId = routeRecordId(window.location.pathname, 'conversations')
+    const linkedConversationId = routeRecordId(window.location.pathname, 'conversations')
+    const requestedConversationId = linkedConversationId
       || new URLSearchParams(window.location.search).get('conversationId')
     if (!requestedConversationId || requestedConversationId === currentConversationId) return
     const requestedConversation = sidebarConversations.find((item) => item.id === requestedConversationId)
     if (requestedConversation) selectSidebarConversation(requestedConversation)
+    else if (linkedConversationId) selectSidebarConversation({ id: linkedConversationId }, { reportReadError: true })
   }, [currentConversationId, selectSidebarConversation, sidebarConversations])
 
   useEffect(() => {

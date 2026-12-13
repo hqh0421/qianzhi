@@ -57,6 +57,19 @@ export interface PlanRun {
   finishedAt?: string
   planRevision: number
   contentHash: string
+  delivery?: PlanDelivery | null
+}
+
+export type PlanDeliveryDecision = 'accepted' | 'returned'
+
+export interface PlanDelivery {
+  state: 'pending' | PlanDeliveryDecision
+  content: string
+  contentHash: string
+  canReview: boolean
+  reason: string | null
+  reviewedBy: string | null
+  reviewedAt: string | null
 }
 
 export interface PlanAuditView {
@@ -83,9 +96,21 @@ export async function getPlanAudit(planId: string, limit = 200) {
   return apiGet<PlanAuditView>(`/agent-plans/${encodeURIComponent(planId)}/audit?limit=${limit}`)
 }
 
-export async function listPlanRuns(planId: string, offset = 0, limit = 50) {
+export async function listPlanRuns(planId: string, offset = 0, limit = 50, signal?: AbortSignal) {
   return apiGet<{ runs: PlanRun[]; total: number }>(
     `/agent-plans/${encodeURIComponent(planId)}/runs?offset=${offset}&limit=${limit}`,
+    { signal },
+  )
+}
+
+export async function reviewPlanDelivery(
+  planId: string,
+  runId: string,
+  review: { decision: PlanDeliveryDecision; contentHash: string; reason?: string },
+) {
+  return apiPost<{ delivery: PlanDelivery }>(
+    `/agent-plans/${encodeURIComponent(planId)}/runs/${encodeURIComponent(runId)}/review`,
+    review,
   )
 }
 

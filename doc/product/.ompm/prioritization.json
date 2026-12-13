@@ -1,0 +1,75 @@
+{
+  "as_of": "2026-12-13",
+  "status": "方向已确认，排序供评审，不占发布窗口",
+  "framework": "MoSCoW",
+  "framework_rationale": "缺少统一的真实用量与人日基线，先按交付可信度、复用收益和前置依赖排取舍。",
+  "axis": "Better",
+  "constraints": {
+    "capacity": null,
+    "timeframe": "v3.0 收口到后续候选阶段，日期随正式排期",
+    "buffer_recommendation": "20%",
+    "parallel_pilots": 1
+  },
+  "items": [
+    {
+      "rank": 1,
+      "name": "真实生产验证",
+      "category": "Must Have",
+      "rationale": "先验证交付质量与恢复能力，避免以功能数代替业务价值"
+    },
+    {
+      "rank": 2,
+      "name": "任务视图与成果验收",
+      "category": "Must Have",
+      "rationale": "用户能找回结果并决定是否可用"
+    },
+    {
+      "rank": 3,
+      "name": "计划、运行、证据关联",
+      "category": "Must Have",
+      "rationale": "使每次验收能追到实际使用的版本"
+    },
+    {
+      "rank": 4,
+      "name": "右宽工作区与成果交付",
+      "category": "Must Have",
+      "rationale": "在原任务中核对、退回和复用"
+    },
+    {
+      "rank": 5,
+      "name": "复跑约束与停止条件",
+      "category": "Must Have",
+      "rationale": "确保复用不会扩大授权或重复产生业务动作"
+    },
+    {
+      "rank": 6,
+      "name": "数字员工职责和交接",
+      "category": "Should Have",
+      "rationale": "让持续任务有明确的负责人"
+    },
+    {
+      "rank": 7,
+      "name": "工作记忆与知识纠错",
+      "category": "Should Have",
+      "rationale": "让重复工作使用最新批准的口径"
+    },
+    {
+      "rank": 8,
+      "name": "应用包与自然语言构建",
+      "category": "Should Have",
+      "rationale": "让验证过的岗位能力可以跨环境交付"
+    },
+    {
+      "rank": 9,
+      "name": "跨岗位协作",
+      "category": "Could Have",
+      "rationale": "单岗稳定后再验证交接收益"
+    },
+    {
+      "rank": 10,
+      "name": "自建插件市场与通用云电脑",
+      "category": "Won't Have",
+      "rationale": "不直接改善已验收工作的复用质量"
+    }
+  ]
+}

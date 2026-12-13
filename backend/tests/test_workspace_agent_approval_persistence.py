@@ -13,7 +13,7 @@ def test_waiting_approval_requests_are_persisted_with_assistant_message(monkeypa
     class _Repository:
         async def add_message(self, _conversation, **kwargs):
             added_messages.append(kwargs)
-            return SimpleNamespace()
+            return SimpleNamespace(id="message-assistant")
 
         async def list_messages(self, *_args, **_kwargs):
             return []
@@ -98,7 +98,7 @@ def test_native_approval_resume_rebuilds_profile_for_checkpoint_binding(monkeypa
 
     class _Repository:
         async def add_message(self, _conversation, **_kwargs):
-            return SimpleNamespace()
+            return SimpleNamespace(id="message-assistant")
 
         async def list_messages(self, *_args, **_kwargs):
             return []
@@ -165,7 +165,7 @@ def test_workspace_agent_forwards_server_trusted_actor_to_runtime(monkeypatch):
 
     class _Repository:
         async def add_message(self, _conversation, **_kwargs):
-            return SimpleNamespace()
+            return SimpleNamespace(id="message-assistant")
 
         async def list_messages(self, *_args, **_kwargs):
             return []
@@ -223,7 +223,7 @@ def test_workspace_agent_creates_and_scopes_a_new_workflow(monkeypatch):
 
     class _Repository:
         async def add_message(self, _conversation, **_kwargs):
-            return SimpleNamespace()
+            return SimpleNamespace(id="message-assistant")
 
         async def list_messages(self, *_args, **_kwargs):
             return []

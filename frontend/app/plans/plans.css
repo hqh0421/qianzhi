@@ -214,6 +214,10 @@
   gap: 8px 12px;
   min-height: 44px;
   padding: 10px 14px;
+  width: 100%;
+  border: 0;
+  text-align: left;
+  font-family: inherit;
   cursor: pointer;
   background: #fff;
 }
@@ -226,6 +230,7 @@
   color: #171717;
   font-size: 14px;
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
 
 .plansDetail {
@@ -239,6 +244,7 @@
 
 .plansDetailActions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -272,8 +278,7 @@
   gap: 8px;
 }
 
-.plansVersionRow,
-.plansRunRow {
+.plansVersionRow {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 12px;
@@ -311,24 +316,202 @@
   word-break: break-all;
 }
 
-.planRunReason {
-  flex-basis: 100%;
-  color: #b91c1c;
-  font-style: normal;
-  word-break: break-all;
+.plansVersionRow[tabindex="-1"] {
+  border-color: #4f46e5;
 }
 
-.planRunLink {
-  border: 1px solid #c7d2fe;
-  border-radius: 6px;
-  padding: 2px 8px;
-  color: #4f46e5;
-  text-decoration: none;
+.plansRunNavigation,
+.plansRunFeedback,
+.plansDeliveryActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.plansRunNavigation {
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plansRunFeedback p,
+.plansReviewError {
+  margin: 0;
+  color: var(--danger);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.plansRunEntry {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  min-width: 0;
+}
+
+.plansRunSummary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-height: 44px;
+  gap: 4px 12px;
+  padding: 8px 12px;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.plansRunSummary::-webkit-details-marker {
+  display: none;
+}
+
+.plansRunExpand {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  color: #4338ca;
+  font-size: 13px;
+}
+
+.plansRunEntry[open] .plansRunExpand svg {
+  transform: rotate(180deg);
+}
+
+.plansRunExpandOpen,
+.plansRunEntry[open] .plansRunExpandClosed {
+  display: none;
+}
+
+.plansRunEntry[open] .plansRunExpandOpen {
+  display: inline;
+}
+
+.plansRunTime,
+.plansRunOutcome {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.plansRunBody {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.plansRunFacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px 16px;
+  margin: 0;
+  font-size: 13px;
+}
+
+.plansRunFacts dt {
+  color: var(--muted);
+}
+
+.plansRunFacts dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.plansInlineButton {
+  display: inline-block;
+  padding: 0;
+  border: none;
+  background: none;
+  color: #4338ca;
+  cursor: pointer;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.plansDeliveryPanel {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  background: var(--panel-soft);
+  border-radius: 8px;
+  min-width: 0;
+}
+
+.plansDeliveryPanel h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.plansDeliveryContent {
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.plansDelivery_pending {
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.plansDelivery_accepted {
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.plansDelivery_returned {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.plansReviewDialog {
+  width: min(calc(100% - 32px), 448px);
+  max-height: calc(100dvh - 32px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 20px;
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.plansReviewDialog::backdrop {
+  background: rgb(15 23 42 / 38%);
+}
+
+.plansReviewForm {
+  display: grid;
+  gap: 16px;
+}
+
+.plansReviewLabel {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
   font-weight: 600;
 }
 
-.planRunLink:hover {
-  background: #eef2ff;
+.plansReviewLabel textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font: inherit;
+  font-weight: normal;
 }
 
 /* 计划卡片（components/plans/plan-card） */

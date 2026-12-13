@@ -126,6 +126,8 @@ class AgentTriggerRun(TimestampMixin, Base):
     )
     terminal_reason: Mapped[str] = mapped_column(Text, default="")
     cost: Mapped[dict] = mapped_column(JSONB, default=dict)  # tokens / duration_ms / tool_calls
+    delivery_snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    delivery_review: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
 
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

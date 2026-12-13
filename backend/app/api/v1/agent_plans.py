@@ -7,10 +7,10 @@ PRODUCT_DIRECTION 裁决（2026-12-04）：计划最小面 = 只读 + 批准，�
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.api.v1.identity import (
     WorkspaceContext,
@@ -20,14 +20,27 @@ from app.api.v1.identity import (
     require_workspace_capability,
 )
 from app.db.session_factory import session_factory
-from app.services import agent_plan_service
-from app.services.agent_plan_service import PlanStatusError
+from app.services import agent_plan_service, identity_service
+from app.services.agent_plan_service import DeliveryReviewConflictError, PlanStatusError
 
 router = APIRouter(tags=["agent-plans"])  # 前缀在 main.py 挂载处给（避免双前缀——v3.0.1 冒烟实测修正）
 
 
 class PinPlanRequest(BaseModel):
     schedule: dict[str, Any] = Field(default_factory=dict, description="钉住调度规格（cron/event 引用形态）")
+
+
+class ReviewPlanDeliveryRequest(BaseModel):
+    decision: Literal["accepted", "returned"]
+    content_hash: str = Field(alias="contentHash", pattern=r"^sha256:[0-9a-f]{64}$")
+    reason: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def normalize_reason(self):
+        self.reason = (self.reason or "").strip() or None
+        if self.decision == "returned" and self.reason is None:
+            raise ValueError("退回成果必须填写原因")
+        return self
 
 
 def _actor_id(context: WorkspaceContext) -> str | None:
@@ -149,23 +162,57 @@ async def retire_plan(plan_id: str, context: WorkspaceContext = Depends(current_
     return agent_plan_service.serialize_plan(plan)
 
 
-@router.get(
-    "/{plan_id}/runs",
-    dependencies=[Depends(require_workspace_capability("automation.read"))],
-)
+@router.get("/{plan_id}/runs")
 async def list_plan_runs(
     plan_id: str,
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
+    context: WorkspaceContext = Depends(require_workspace_capability("automation.read")),
 ):
     """钉住计划运行列表（PLAN-4 AC4）：运行记录带 plan_version + content_hash。"""
     result = await agent_plan_service.list_plan_runs(
-        current_workspace_id(), plan_id, offset=offset, limit=limit
+        context.workspace_id,
+        plan_id,
+        offset=offset,
+        limit=limit,
+        actor_user_id=_actor_id(context),
+        can_read_delivery=identity_service.has_capability(context.role, "workflow.run"),
+        can_review_delivery=identity_service.has_capability(context.role, "automation.write"),
     )
     if result is None:
         raise HTTPException(status_code=404, detail="Plan not found")
     items, total = result
     return {"runs": items, "total": total, "offset": offset, "limit": limit}
+
+
+@router.post(
+    "/{plan_id}/runs/{run_id}/review",
+    dependencies=[
+        Depends(require_workspace_capability("workflow.run")),
+        Depends(require_csrf_token),
+    ],
+)
+async def review_plan_delivery(
+    plan_id: str,
+    run_id: str,
+    request: ReviewPlanDeliveryRequest,
+    context: WorkspaceContext = Depends(require_workspace_capability("automation.write")),
+):
+    try:
+        delivery = await agent_plan_service.review_plan_delivery(
+            context.workspace_id,
+            plan_id,
+            run_id,
+            actor_user_id=_actor_id(context),
+            decision=request.decision,
+            content_hash=request.content_hash,
+            reason=request.reason,
+        )
+    except DeliveryReviewConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if delivery is None:
+        raise HTTPException(status_code=404, detail="Delivery not found")
+    return {"delivery": delivery}
 
 
 @router.get(

@@ -111,7 +111,7 @@ class _FakeSession:
     async def refresh(self, obj):
         return None
 
-    async def get(self, model, pk):
+    async def get(self, model, pk, **kwargs):
         return self._store.get((model.__name__, pk))
 
     async def execute(self, stmt):
@@ -446,7 +446,8 @@ class TestPinnedPlanScheduling:
         assert result["status"] == "succeeded"
         assert run.status == "succeeded" and run.run_ref_id == "c-5"
 
-    async def test_claimed_pinned_plan_runs_plan_target(self, env, monkeypatch):
+    @pytest.mark.parametrize("message_id", ["msg-pin", None])
+    async def test_claimed_pinned_plan_runs_plan_target(self, env, monkeypatch, message_id):
         """钉住 run 的执行目标 = 计划驱动的 agent 会话（risk_only，钉住不构成免审批）。"""
         run = AgentTriggerRun(
             id="rp-2", trigger_id="plan:p-1", workspace_id="ws-1", trigger_type="pinned_plan",
@@ -470,7 +471,7 @@ class TestPinnedPlanScheduling:
         async def _fake_chat(session, request, *, model_config=None, trusted_actor_id=None, **kw):
             return SimpleNamespace(
                 status="succeeded", conversation_id="c-pin", tool_calls=[1], errors=[],
-                approval_requests=[],
+                approval_requests=[], content="日报正文", _terminal_message_id=message_id,
             )
 
         async def _fake_config(self, workspace_id):
@@ -483,6 +484,12 @@ class TestPinnedPlanScheduling:
         )
         await trigger_exec.execute_claimed_run(run)
         assert run.status == "succeeded" and run.run_ref_id == "c-pin"
+        if message_id:
+            assert run.delivery_snapshot["content"] == "日报正文"
+            assert run.delivery_snapshot["messageId"] == message_id
+            assert run.delivery_snapshot["contentHash"].startswith("sha256:")
+        else:
+            assert run.delivery_snapshot is None
         assert captured["approval_mode"] == "risk_only"
         assert captured["max_steps"] == 5
         assert "已批准的计划" in captured["prompt"] and "出日报" in captured["prompt"]

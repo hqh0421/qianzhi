@@ -5,42 +5,23 @@
  * 列表 + 详情（版本线 / 运行区两区，PLAN-5）。只读 + 批准 + 钉住 + 退役。
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useAuth } from '@/components/auth/auth-boundary'
 import { ArrowLeft, ListChecks, RefreshCcw, X } from 'lucide-react'
-import { PlanCard, PLAN_STATUS_LABELS, planStepText } from '@/components/plans/plan-card'
+import { PLAN_STATUS_LABELS, planStepText } from '@/components/plans/plan-card'
+import { PlanRunResults } from '@/components/plans/plan-run-results'
 import {
   approvePlan,
   getPlanAudit,
-  listPlanRuns,
   listPlanVersions,
   listPlans,
   pinPlan,
   retirePlan,
   type AgentPlan,
-  type PlanRun,
   type PlanVersion,
 } from '@/lib/plans'
 import './plans.css'
-
-const RUN_STATUS_LABELS: Record<string, string> = {
-  queued: '排队中',
-  running: '执行中',
-  succeeded: '成功',
-  failed: '失败',
-  cancelled: '已取消',
-  interrupted: '已中断',
-  filtered: '已过滤',
-  budget_exhausted: '预算耗尽',
-  waiting_approval: '等待审批',
-}
-
-interface PlanDetail {
-  versions: PlanVersion[]
-  runs: PlanRun[]
-  total: number
-}
 
 export default function PlansPage() {
   const { user } = useAuth()
@@ -50,8 +31,12 @@ export default function PlansPage() {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [detail, setDetail] = useState<PlanDetail | null>(null)
+  const [versions, setVersions] = useState<PlanVersion[] | null>(null)
+  const [versionsError, setVersionsError] = useState('')
   const [detailTab, setDetailTab] = useState<'versions' | 'runs'>('versions')
+  const [selectedRevision, setSelectedRevision] = useState<number | null>(null)
+  const selectedVersionRef = useRef<HTMLDivElement>(null)
+  const detailRequest = useRef(0)
   const [pinning, setPinning] = useState<AgentPlan | null>(null)
   const [pinForm, setPinForm] = useState<{ scheduleType: 'daily' | 'interval'; timeOfDay: string; intervalMinutes: number }>({
     scheduleType: 'daily',
@@ -77,22 +62,36 @@ export default function PlansPage() {
     if (user) void reload()
   }, [user, reload])
 
-  const openDetail = useCallback(async (plan: AgentPlan) => {
-    setExpandedId(plan.id)
-    setDetail(null)
-    setAudit(null)
-    setDetailTab('versions')
-    setError('')
+  useEffect(() => {
+    if (detailTab === 'versions' && selectedRevision !== null) {
+      selectedVersionRef.current?.focus()
+    }
+  }, [detailTab, selectedRevision, versions])
+
+  const loadVersions = useCallback(async (planId: string) => {
+    const request = ++detailRequest.current
+    setVersions(null)
+    setVersionsError('')
     try {
-      const [versions, runs] = await Promise.all([
-        listPlanVersions(plan.id),
-        listPlanRuns(plan.id).catch(() => ({ runs: [], total: 0 })),
-      ])
-      setDetail({ versions: versions.versions ?? [], runs: runs.runs ?? [], total: runs.total ?? 0 })
+      const data = await listPlanVersions(planId)
+      if (request === detailRequest.current) setVersions(data.versions)
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载详情失败')
+      if (request === detailRequest.current) setVersionsError(err instanceof Error ? err.message : '请稍后再试。')
     }
   }, [])
+
+  function toggleDetail(plan: AgentPlan) {
+    if (expandedId === plan.id) {
+      detailRequest.current += 1
+      setExpandedId(null)
+      return
+    }
+    setExpandedId(plan.id)
+    setAudit(null)
+    setSelectedRevision(null)
+    setDetailTab('versions')
+    void loadVersions(plan.id)
+  }
 
   async function runAction(action: () => Promise<unknown>, okMessage: string) {
     setBusy(true)
@@ -109,23 +108,19 @@ export default function PlansPage() {
   }
 
   async function loadAudit(plan: AgentPlan) {
+    const request = detailRequest.current
     setError('')
     try {
       const view = await getPlanAudit(plan.id)
+      if (request !== detailRequest.current) return
       setAudit((view.events as Record<string, unknown>[]) ?? [])
       setDetailTab('versions')
     } catch (err) {
-      setError(err instanceof Error ? err.message : '加载审计失败')
+      if (request === detailRequest.current) setError(err instanceof Error ? err.message : '加载审计失败')
     }
   }
 
-  const latestByConversation = new Map<string, AgentPlan>()
-  for (const plan of plans) {
-    const key = plan.conversationId ?? plan.id
-    const current = latestByConversation.get(key)
-    if (!current || plan.planRevision > current.planRevision) latestByConversation.set(key, plan)
-  }
-  const visiblePlans = [...latestByConversation.values()].sort(
+  const visiblePlans = [...plans].sort(
     (a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''),
   )
 
@@ -142,7 +137,7 @@ export default function PlansPage() {
           <span className="plansResourceIcon"><ListChecks size={20} /></span>
           <div className="plansResourceTitleText">
             <h1>计划</h1>
-            <p>模型生成 → 批准 → 钉住定时复跑；工作流新语义 = 被钉住的计划</p>
+            <p>管理计划版本与定时运行，核对并验收每次交付。</p>
           </div>
         </div>
         <div className="plansHeaderActions">
@@ -158,7 +153,7 @@ export default function PlansPage() {
       <section className="plansListCard">
         <h2>计划列表</h2>
         {loading ? <p className="plansEmpty">正在加载计划...</p> : null}
-        {!loading && visiblePlans.length === 0 ? (
+        {!loading && !error && visiblePlans.length === 0 ? (
           <div className="plansEmpty plansEmptyBlock">
             <ListChecks size={30} />
             <strong>还没有计划</strong>
@@ -167,26 +162,20 @@ export default function PlansPage() {
         ) : null}
         {visiblePlans.map((plan) => (
           <div key={plan.id} className="plansItem">
-            <div
-              role="button"
-              tabIndex={0}
+            <button
+              type="button"
+              aria-expanded={expandedId === plan.id}
+              aria-controls={expandedId === plan.id ? `plansDetail-${plan.id}` : undefined}
               className="plansItemHeader"
-              onClick={() => (expandedId === plan.id ? setExpandedId(null) : void openDetail(plan))}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  if (expandedId === plan.id) setExpandedId(null)
-                  else void openDetail(plan)
-                }
-              }}
+              onClick={() => toggleDetail(plan)}
             >
               <strong>{plan.title || '（未命名计划）'}</strong>
               <span className={`planState planState_${plan.status}`}>{PLAN_STATUS_LABELS[plan.status]}</span>
               <span className="planMeta">v{plan.planRevision}</span>
               <span className="planMeta">{(plan.updatedAt ?? '').slice(0, 16).replace('T', ' ')}</span>
-            </div>
+            </button>
             {expandedId === plan.id ? (
-              <div className="plansDetail">
+              <div className="plansDetail" id={`plansDetail-${plan.id}`}>
                 <div className="plansDetailActions">
                   <button
                     type="button"
@@ -212,17 +201,22 @@ export default function PlansPage() {
                 <div className="plansDetailTabs">
                   <button
                     type="button"
+                    aria-pressed={detailTab === 'versions'}
                     className={detailTab === 'versions' ? 'active' : ''}
-                    onClick={() => setDetailTab('versions')}
+                    onClick={() => {
+                      setSelectedRevision(null)
+                      setDetailTab('versions')
+                    }}
                   >
-                    版本线（{detail?.versions.length ?? '…'}）
+                    版本线
                   </button>
                   <button
                     type="button"
+                    aria-pressed={detailTab === 'runs'}
                     className={detailTab === 'runs' ? 'active' : ''}
                     onClick={() => setDetailTab('runs')}
                   >
-                    运行（{detail?.total ?? '…'}）
+                    运行与成果
                   </button>
                 </div>
 
@@ -234,8 +228,22 @@ export default function PlansPage() {
                         <pre>{JSON.stringify(audit, null, 2).slice(0, 2000)}</pre>
                       </div>
                     ) : null}
-                    {(detail?.versions ?? []).map((version) => (
-                      <div key={version.id} className="plansVersionRow">
+                    {versionsError ? (
+                      <div className="plansRunFeedback">
+                        <p role="alert">版本加载失败 · {versionsError}</p>
+                        <button className="plansButton" type="button" onClick={() => void loadVersions(plan.id)}>重试</button>
+                      </div>
+                    ) : versions === null ? <p className="plansEmpty" role="status">正在加载版本…</p> : null}
+                    {versions !== null && (selectedRevision === null ? versions.length === 0 : !versions.some((version) => version.planRevision === selectedRevision)) ? (
+                      <p className="plansEmpty">{selectedRevision === null ? '暂无版本记录。' : `当前版本线未显示 v${selectedRevision}。`}</p>
+                    ) : null}
+                    {(versions ?? []).map((version) => (
+                      <div
+                        key={version.id}
+                        className="plansVersionRow"
+                        ref={version.planRevision === selectedRevision ? selectedVersionRef : undefined}
+                        tabIndex={version.planRevision === selectedRevision ? -1 : undefined}
+                      >
                         <span className={`planState planState_${version.status}`}>{PLAN_STATUS_LABELS[version.status]}</span>
                         <span className="planMeta">v{version.planRevision}</span>
                         <span className="planMeta planHash">{version.contentHash.slice(0, 22)}…</span>
@@ -247,25 +255,14 @@ export default function PlansPage() {
                     ))}
                   </div>
                 ) : (
-                  <div className="plansRuns">
-                    {(detail?.runs ?? []).length === 0 ? (
-                      <p className="plansEmpty">暂无运行——钉住后到点自动运行（03 持久队列）。</p>
-                    ) : null}
-                    {(detail?.runs ?? []).map((run) => (
-                      <div key={run.id} className="plansRunRow">
-                        <span className={`planState planRun_${run.status}`}>{RUN_STATUS_LABELS[run.status] ?? run.status}</span>
-                        <span className="planMeta">v{run.planRevision}</span>
-                        <span className="planMeta planHash">{run.contentHash.slice(0, 18)}…</span>
-                        <span className="planMeta">{(run.startedAt ?? '').slice(0, 16).replace('T', ' ')}</span>
-                        {run.terminalReason ? <em className="planRunReason">{run.terminalReason}</em> : null}
-                        {run.conversationId ? (
-                          <Link className="planRunLink" href={`/chat?conversationId=${encodeURIComponent(run.conversationId)}`}>
-                            接管会话
-                          </Link>
-                        ) : null}
-                      </div>
-                    ))}
-                  </div>
+                  <PlanRunResults
+                    key={plan.id}
+                    planId={plan.id}
+                    onShowVersions={(revision) => {
+                      setSelectedRevision(revision)
+                      setDetailTab('versions')
+                    }}
+                  />
                 )}
               </div>
             ) : null}

@@ -129,7 +129,7 @@ export function useConversationListController({ activeModule, setActiveModule }:
     }
   }, [conversations])
 
-  const selectConversation = useCallback((conversation: { id: string; surface: string }) => {
+  const selectConversation = useCallback((conversation: { id: string }, { reportReadError = false } = {}) => {
     const targetContextKey = activateConversationContext(conversation.id)
     setActiveModule('chat')
     pushWorkspaceRecordPath(conversationPath(conversation.id))
@@ -151,7 +151,8 @@ export function useConversationListController({ activeModule, setActiveModule }:
             })),
           targetContextKey,
         )
-      } catch {
+      } catch (error) {
+        if (reportReadError) showConversationListError(getErrorMessage(error, '加载运行会话失败'))
         // 保留本地快照；后台流仍可能在该会话继续写入。
       }
     })()

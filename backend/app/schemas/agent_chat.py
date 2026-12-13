@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, PrivateAttr, model_validator
 
 from app.schemas.agent_runtime import AgentCitation, AgentRuntimeToolCall
 from app.schemas.agent_session import AgentAttachmentSchema, AgentResourceRefSchema, AgentSurface
@@ -49,6 +49,7 @@ class AgentChatRequest(BaseSchema):
 
 
 class AgentChatResponse(BaseSchema):
+    _terminal_message_id: str | None = PrivateAttr(default=None)
     surface: AgentSurface
     workflow_id: str | None = Field(default=None, alias="workflowId")
     workspace_id: str | None = Field(default=None, alias="workspaceId")
