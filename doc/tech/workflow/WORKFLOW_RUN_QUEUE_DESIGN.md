@@ -86,3 +86,16 @@ queued ──claim──▶ leased ──complete──▶ completed
 - 真 PG 语义：`evals/upstream_alignment/test_workflow_queue_pg.py`（claim 竞抢/fencing 单调/租约回收/租户隔离 + 03-4：paused 迁移 CAS/两实例取消传导/恢复行锁 CAS/NOTIFY 事务性送达/真实 worker+引擎暂停恢复全链路 + 03-5：durable wait repo 语义与四类通知送达/落库释放→批准→续跑全链路/到期扫描与认领兜底/三进程重启演练——子进程入口 `tests/fixtures/workflow_approval_worker.py`）
 
 - 短故障演练：`test_worker_hard_exit_before_execution_then_recovery` 在隔离 PG16 下通过真实 worker tick 提交租约，并在任何合成节点执行前让进程硬退（退出码 74）；按数据库时钟等待实际租约到期，不直接修改行。第二个 worker 的 tick 回收并重领，旧 fencing token 收尾被拒绝，仅保留一个成功结果及两个节点步骤，第三个 tick 无可领取。此证据只覆盖执行前故障，不证明执行中或外部写入结果不明可重放。后续 8h 独立双 worker 长跑应每小时注入一次故障，记录注入点、run ID/尝试数/回执和终态，对结果不明的外部副作用先核对回执，不盲目补跑；短演练不计算为 8h。
+
+### 03-6 队列稳定性长时探针
+
+从 `backend` 目录使用项目虚拟环境（需已缓存 `postgres:16-alpine`）：
+
+```powershell
+.\.venv\Scripts\python.exe -B scripts/stability/workflow_queue_soak.py --smoke
+.\.venv\Scripts\python.exe -B scripts/stability/workflow_queue_soak.py --duration-seconds 28800 --fault-every-seconds 3600 --probe-every-seconds 120
+```
+
+脚本拒绝继承的应用/对照数据库 DSN 和 Docker 远程端点，创建带随机认证的 PostgreSQL 16 容器，仅映射 IPv4 回环随机端口，结束清理本次容器与匿名卷。每次探针使用唯一 schema，只入队合成 `start → end`，不启动真实 API、工具、外部节点或发送端。在故障探针中，第一进程提交 claim 后、执行前以 74 硬退；用数据库时钟等待实际租约过期，另一进程接管。检查终态唯一、结束节点只执行一次、旧 token 被拒、无残留租约，再用空 tick 检查无可领取任务。
+
+短检按顺序运行一次故障探针与一次无故障探针，不计作 8 小时通过。时长模式在同一个临时容器内按时运行探针，JSON 包含版本、耗时、故障数、run ID、租约等待时间、终态和清理状态。探针使用独立进程 tick，不等价于两个常驻 worker、持续并发压力、执行中断或外部写入对账；完整 03-6 AC2 验收仍待。

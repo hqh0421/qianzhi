@@ -1404,13 +1404,27 @@ async def test_four_surfaces_two_workers(queue_db, monkeypatch):
 
 async def test_worker_hard_exit_before_execution_then_recovery(queue_db, monkeypatch):
     """Isolated short crash drill: only a claim known not to have executed is replayed."""
+    await _run_recovery_probe(queue_db, monkeypatch, fault=True)
+
+
+async def test_worker_healthy_probe_for_soak(queue_db, monkeypatch):
+    """Periodic no-fault probe for the isolated soak; run using the marked harness."""
+    if os.environ.get("QIANZHI_QUEUE_SOAK_REPORT") != "1":
+        pytest.skip("Run with the isolated workflow queue soak harness")
+    await _run_recovery_probe(queue_db, monkeypatch, fault=False)
+
+
+async def _run_recovery_probe(queue_db, monkeypatch, *, fault: bool):
+    import time
+
     from sqlalchemy import func, select
 
     from app.models.workflow_run import WorkflowRun
     from app.repositories.workflow_run_queue_repository import QueueStatusError, WorkflowRunQueueRepository
     from app.repositories.workflow_run_repository import WorkflowRunRepository
 
-    run_id, workspace_id = "short-crash-drill", "ws-short-crash-drill"
+    started = time.monotonic()
+    run_id, workspace_id = f"queue-soak-{uuid.uuid4().hex}", "ws-short-crash-drill"
     snapshot = _surface_workflow()
     snapshot["nodes"] = [node for node in snapshot["nodes"] if node["id"] != "hook"]
     snapshot["edges"] = [edge for edge in snapshot["edges"] if edge["source"] != "hook"]
@@ -1429,37 +1443,43 @@ async def test_worker_hard_exit_before_execution_then_recovery(queue_db, monkeyp
             )
         base = {"url": _async_url(queue_db, "postgresql+asyncpg"), "searchPath": SCHEMA,
                 "runId": run_id, "workspaceId": workspace_id}
-        crashed = await asyncio.to_thread(
-            _spawn_approval_worker, "recovery-tick",
-            {**base, "instance": "before-execution", "crashBeforeExecution": True}, exit_code=74,
-        )
-        assert crashed is None
-        row, run = await _read_run(maker, run_id, workspace_id)
-        assert row.status == "leased" and row.lease_owner == "before-execution"
-        assert row.attempt == 1 and row.fencing_token == 1 and run.status == "queued"
-        assert not run.steps
+        lease_wait_seconds = None
+        if fault:
+            crashed = await asyncio.to_thread(
+                _spawn_approval_worker, "recovery-tick",
+                {**base, "instance": "before-execution", "crashBeforeExecution": True}, exit_code=74,
+            )
+            assert crashed is None
+            row, run = await _read_run(maker, run_id, workspace_id)
+            assert row.status == "leased" and row.lease_owner == "before-execution"
+            assert row.attempt == 1 and row.fencing_token == 1 and run.status == "queued"
+            assert not run.steps
 
-        with _connect(queue_db) as clock:
-            await _wait_until(lambda: clock.execute(
-                "SELECT lease_expires_at < clock_timestamp() FROM workflow_run_queue WHERE run_id=%s",
-                (run_id,),
-            ).fetchone()[0])
+            lease_wait_started = time.monotonic()
+            with _connect(queue_db) as clock:
+                await _wait_until(lambda: clock.execute(
+                    "SELECT lease_expires_at < clock_timestamp() FROM workflow_run_queue WHERE run_id=%s",
+                    (run_id,),
+                ).fetchone()[0])
+            lease_wait_seconds = round(time.monotonic() - lease_wait_started, 3)
         recovery = await asyncio.to_thread(
-            _spawn_approval_worker, "recovery-tick", {**base, "instance": "after-expiry"},
+            _spawn_approval_worker, "recovery-tick", {**base, "instance": "healthy-worker"},
         )
         assert recovery["claimed"] == 1
         assert recovery["started"] == recovery["finished"] == ["start", "end"]
         row, run = await _read_run(maker, run_id, workspace_id)
-        assert row.status == "completed" and row.attempt == 3 and row.fencing_token == 2
+        expected_attempt, expected_fence = (3, 2) if fault else (1, 1)
+        assert row.status == "completed" and (row.attempt, row.fencing_token) == (expected_attempt, expected_fence)
         assert row.lease_owner is None and row.lease_expires_at is None
         assert run.status == "succeeded" and json.loads(run.output)["answer"] == "recovered"
 
         async with maker() as session:
-            with pytest.raises(QueueStatusError, match="fencing"):
-                await WorkflowRunQueueRepository(session).complete(
-                    run_id, workspace_id=workspace_id, lease_owner="before-execution", fencing_token=1,
-                )
-            await session.rollback()
+            if fault:
+                with pytest.raises(QueueStatusError, match="fencing"):
+                    await WorkflowRunQueueRepository(session).complete(
+                        run_id, workspace_id=workspace_id, lease_owner="before-execution", fencing_token=1,
+                    )
+                await session.rollback()
             assert await session.scalar(select(func.count()).select_from(WorkflowRun)) == 1
             assert [step["type"] for step in run.steps] == ["start", "end"]
 
@@ -1468,4 +1488,20 @@ async def test_worker_hard_exit_before_execution_then_recovery(queue_db, monkeyp
         )
         assert drained["claimed"] == 0 and drained["started"] == []
         final_row, final_run = await _read_run(maker, run_id, workspace_id)
-        assert final_row.status == "completed" and final_row.attempt == 3 and final_run.output == run.output
+        assert final_row.status == "completed" and final_row.attempt == expected_attempt
+        assert final_row.lease_owner is None and final_row.lease_expires_at is None
+        assert final_run.output == run.output
+        if os.environ.get("QIANZHI_QUEUE_SOAK_REPORT") == "1":
+            print("@@QUEUE_SOAK@@" + json.dumps({
+                "runId": run_id,
+                "fault": "after-claim-before-execution" if fault else None,
+                "crashedExitCode": 74 if fault else None,
+                "workerPid": recovery["pid"],
+                "leaseWaitSeconds": lease_wait_seconds,
+                "elapsedSeconds": round(time.monotonic() - started, 3),
+                "terminalStatus": final_run.status,
+                "attempt": final_row.attempt,
+                "fencingToken": final_row.fencing_token,
+                "inertEndExecutions": recovery["finished"].count("end"),
+                "leasedRows": 0,
+            }), flush=True)
