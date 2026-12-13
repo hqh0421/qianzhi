@@ -169,11 +169,10 @@ class WorkflowRunQueueRepository:
         self, run_id: str, *, workspace_id: str, lease_owner: str, lease_ttl_seconds: int = DEFAULT_LEASE_TTL_SECONDS
     ) -> WorkflowRunQueue | None:
         """心跳续租（03-2 worker）：仅 lease 持有者可续（owner 校验）。"""
-        now = datetime.now(UTC)
-        row = await self._get_tenant_checked(run_id, workspace_id)
+        row = await self._get_tenant_checked(run_id, workspace_id, for_update=True)
         if row is None or row.lease_owner != lease_owner or row.status != QUEUE_STATUS_LEASED:
             return None
-        row.lease_expires_at = now + timedelta(seconds=lease_ttl_seconds)
+        row.lease_expires_at = datetime.now(UTC) + timedelta(seconds=lease_ttl_seconds)
         await self._session.flush()
         return row
 
@@ -304,11 +303,13 @@ class WorkflowRunQueueRepository:
         return row
 
     async def requeue_on_lease_expiry(
-        self, run_id: str, *, workspace_id: str, reason: str = ""
+        self, run_id: str, *, workspace_id: str, reason: str = "", now: datetime | None = None
     ) -> WorkflowRunQueue | None:
-        """租约过期回收（worker 巡检/03-3 续跑）：leased → queued（attempt+1）。"""
-        row = await self._get_tenant_checked(run_id, workspace_id)
-        if row is None:
+        """Only recycle a still-expired lease; a heartbeat or another sweep may have won."""
+        row = await self._get_tenant_checked(run_id, workspace_id, for_update=True)
+        if row is None or row.status != QUEUE_STATUS_LEASED or row.lease_expires_at is None:
+            return None
+        if row.lease_expires_at >= (now or datetime.now(UTC)):
             return None
         self._assert_transition(row, QUEUE_STATUS_QUEUED)
         row.status = QUEUE_STATUS_QUEUED
@@ -447,6 +448,7 @@ class WorkflowRunQueueRepository:
                         WorkflowRunQueue.lease_expires_at < now,
                     )
                     .limit(max(1, limit))
+                    .with_for_update(skip_locked=True)
                 )
             )
             .scalars()

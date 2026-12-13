@@ -346,6 +346,58 @@ def _scalar(queue_db, statement: str):
         return conn.execute(statement).fetchone()[0]
 
 
+@pytest.mark.parametrize("winner", ["heartbeat", "sweep"])
+async def test_expiry_scan_skips_locked_and_refreshes_stale_lease(queue_db, winner):
+    """Two PG transactions: a lock loser must neither recycle a renewal nor revive a recycled lease."""
+    pytest.importorskip("asyncpg")
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.repositories.workflow_run_queue_repository import WorkflowRunQueueRepository
+
+    _drain_pending(queue_db)
+    engine = await _async_engine(queue_db)
+    maker = async_sessionmaker(engine, expire_on_commit=False)
+    run_id = f"expiry-{uuid.uuid4().hex[:8]}"
+    ws = "ws-A"
+    now = datetime.now(UTC)
+    try:
+        async with maker() as seed:
+            repo = WorkflowRunQueueRepository(seed)
+            await repo.enqueue(run_id=run_id, workspace_id=ws, workflow_id="wf-1")
+            await repo.claim(lease_owner="w-1", now=now - timedelta(days=1))
+            await seed.commit()
+
+        async with maker() as first, maker() as second:
+            a, b = WorkflowRunQueueRepository(first), WorkflowRunQueueRepository(second)
+            stale = await b.get(run_id, workspace_id=ws)
+            assert stale.status == "leased" and stale.lease_expires_at < now
+            if winner == "heartbeat":
+                assert await a.renew_lease(run_id, workspace_id=ws, lease_owner="w-1")
+            else:
+                assert [r.run_id for r in await a.expired_leases(now=now)] == [run_id]
+            assert await asyncio.wait_for(b.expired_leases(now=now), timeout=3) == []
+            if winner == "sweep":
+                assert await a.requeue_on_lease_expiry(run_id, workspace_id=ws, now=now)
+            await first.commit()
+            assert stale.status == "leased" and stale.lease_expires_at < now
+            if winner == "sweep":
+                assert await b.renew_lease(run_id, workspace_id=ws, lease_owner="w-1") is None
+            assert await b.requeue_on_lease_expiry(run_id, workspace_id=ws, now=now) is None
+            await second.commit()
+
+        async with maker() as check:
+            row = await WorkflowRunQueueRepository(check).get(run_id, workspace_id=ws)
+            if winner == "heartbeat":
+                assert (row.status, row.lease_owner, row.attempt) == ("leased", "w-1", 1)
+                assert row.lease_expires_at > now
+            else:
+                assert (row.status, row.lease_owner, row.attempt) == ("queued", None, 2)
+                assert row.lease_expires_at is None
+    finally:
+        await engine.dispose()
+        _drain_pending(queue_db)
+
+
 async def test_repo_resume_is_row_lock_cas_under_concurrency(queue_db):
     """03-4：真实 repo——并发恢复同一 paused 行只一方成功（FOR UPDATE + 状态等值），
     attempt 恰 +1；恢复后可被重新认领且 fencing 单调、基准随行保留。"""
@@ -1158,5 +1210,191 @@ async def test_scheduled_admission_is_atomic_and_concurrent_ticks_create_one_run
             assert row.last_run_id == queue[0].run_id and queue[0].status == "queued"
             assert queue[0].payload["inputVariables"] == {"region": "east"}
         finally:
+            async with engine.begin() as connection:
+                await connection.run_sync(lambda conn: Base.metadata.drop_all(conn, tables=tables))
+
+
+def _surface_workflow() -> dict:
+    """Read-only synthetic work: four callers can verify their own output without any model."""
+    return {
+        "id": "wf-matrix", "name": "Published",
+        "nodes": [
+            {"id": "start", "type": "start", "title": "Start", "enabled": True,
+             "config": {"variables": [{"id": "topic", "type": "paragraph", "required": True}]}},
+            {"id": "hook", "type": "webhook", "title": "Hook", "enabled": True, "config": {}},
+            {"id": "end", "type": "end", "title": "End", "enabled": True,
+             "config": {"outputs": [{"variable": "answer", "value": "{{start.topic}}"}]}},
+        ],
+        "edges": [
+            {"id": "e-start", "source": "start", "target": "end"},
+            {"id": "e-hook", "source": "hook", "target": "end"},
+        ],
+    }
+
+
+async def _publish_surface_fixture(maker, workspace_id, now):
+    from app.models.identity import Workspace
+    from app.models.workflow_schedule import WorkflowSchedule
+    from app.repositories.workflow_repository import WorkflowRepository
+    from app.services.workflow_tool_api_key_service import WorkflowToolApiKeyService
+    from app.services.workflow_tool_service import WorkflowToolService
+
+    snapshot = _surface_workflow()
+    async with maker.begin() as session:
+        session.add(Workspace(id=workspace_id, name="Queue matrix", slug=workspace_id))
+        await WorkflowRepository(session).upsert_definition(snapshot, tenant_id=workspace_id)
+        service = WorkflowToolService(session)
+        preview = await service.preview(workspace_id, snapshot["id"])
+        tool = await service.publish(
+            workspace_id, snapshot["id"], tool_key="matrix", display_name="Matrix", description="Matrix",
+            actor_user_id=None, expected_source_hash=preview["sourceWorkflowHash"], api_enabled=True,
+        )
+        api_key, secret = await WorkflowToolApiKeyService(session).create(
+            workspace_id=workspace_id, workflow_tool_id=tool.id, name="Fixture", actor_user_id=None
+        )
+        session.add(WorkflowSchedule(
+            id="matrix-schedule", workspace_id=workspace_id, workflow_id=snapshot["id"],
+            name="Schedule", interval_minutes=15, schedule_type="interval", timezone="UTC",
+            next_run_at=now, inputs={"topic": "scheduled"},
+        ))
+    # Change the draft, not the publication. Only non-published callers should see the new name.
+    async with maker.begin() as session:
+        await WorkflowRepository(session).upsert_definition({**snapshot, "name": "Draft"}, tenant_id=workspace_id)
+    return tool.id, tool.active_revision_id, preview["sourceWorkflowHash"], api_key.id, secret
+
+
+async def test_four_surfaces_two_workers(queue_db, monkeypatch):
+    """03-6 AC1: real admission, two independent worker processes, results and audit. Not an 8h soak."""
+    import httpx
+    from fastapi import FastAPI
+    from sqlalchemy import func, select
+
+    from app.api.v1 import workflow_external
+    from app.config import settings
+    from app.core.agent.tools.registry import AgentToolRegistry
+    from app.core.agent.tools.workflow import register_workflow_tools
+    from app.models.base import Base
+    from app.models.identity import AuditLog, User, Workspace
+    from app.models.model_config import ModelConfig
+    from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
+    from app.models.workflow_run import WorkflowRun
+    from app.models.workflow_run_queue import WorkflowRunQueue
+    from app.models.workflow_schedule import WorkflowSchedule
+    from app.models.workflow_tool import WorkflowTool, WorkflowToolRevision
+    from app.models.workflow_tool_api_key import WorkflowToolApiKey
+    from app.services import identity_service, workflow_service, workflow_tool_service
+    from app.services import workflow_schedule_service as schedules
+
+    workspace_id = "ws-matrix"
+    now = datetime.now(UTC)
+    tables = [m.__table__ for m in (
+        User, Workspace, AuditLog, ModelConfig, Workflow, WorkflowNode, WorkflowEdge, WorkflowSchedule,
+        WorkflowTool, WorkflowToolRevision, WorkflowToolApiKey,
+    )]
+    monkeypatch.setattr(settings, "workflow_execution_mode", "queued")
+    monkeypatch.setattr(settings, "workflow_published_wait_seconds", 90)
+    monkeypatch.setattr(identity_service, "send_audit_alert", lambda **kwargs: None)
+    monkeypatch.setattr(workflow_external, "append_audit_log", identity_service.append_audit_log)
+    async with _run_tables(queue_db, monkeypatch, []) as maker:
+        engine = maker.kw["bind"]
+        async with engine.begin() as connection:
+            await connection.run_sync(lambda conn: Base.metadata.create_all(conn, tables=tables))
+        for module in (workflow_service, workflow_tool_service, workflow_external, schedules):
+            monkeypatch.setattr(module, "session_factory", _AsyncFactory(maker))
+        tasks = []
+        try:
+            tool_id, revision_id, source_hash, key_id, secret = await _publish_surface_fixture(maker, workspace_id, now)
+            app = FastAPI()
+            app.include_router(workflow_external.router, prefix="/api/v1/external")
+
+            async def webhook():
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                    return await client.post(
+                        f"/api/v1/external/workflow-apps/{tool_id}/webhook",
+                        headers={"x-api-key": secret}, json={"topic": "hooked"},
+                    )
+
+            async def published_tool():
+                async with maker() as caller:
+                    service = workflow_tool_service.WorkflowToolService(caller)
+                    tool = await service.get_by_id(workspace_id, tool_id)
+                    definition = service.build_tool_definition(tool, revision_id=revision_id)
+                    registry = AgentToolRegistry()
+                    registry.register(definition)
+                    return await registry.execute(definition.name, {"topic": "published"}, caller)
+
+            assert await schedules.run_due_schedules_once(now) == 1
+            registry = AgentToolRegistry()
+            register_workflow_tools(registry)
+            agent = await registry.execute(
+                "run_workflow", {"workflow_id": "wf-matrix", "inputText": "agent"},
+                runtime_context={"workspace_id": workspace_id},
+            )
+            assert agent.ok and agent.data["status"] == "queued" and not agent.data["completed"]
+            tasks = [asyncio.create_task(webhook()), asyncio.create_task(published_tool())]
+            async with asyncio.timeout(15):
+                while True:
+                    async with maker() as check:
+                        rows = list(await check.scalars(
+                            select(WorkflowRunQueue).where(WorkflowRunQueue.workspace_id == workspace_id)
+                        ))
+                    if len(rows) == 4:
+                        break
+                    for task in tasks:
+                        if task.done():
+                            pytest.fail(f"Caller returned before worker admission: {task.result()!r}")
+                    await asyncio.sleep(0.05)
+            assert all(r.status == "queued" and r.attempt == 0 for r in rows)
+            assert all(secret not in json.dumps(r.payload) for r in rows)
+            async with maker() as check:
+                admission = (await check.scalars(select(AuditLog))).one()
+                assert admission.action == "workflow.app_webhook_queued"
+                assert admission.metadata_["apiKeyId"] == key_id
+                assert (await check.get(WorkflowToolApiKey, key_id)).last_used_at is not None
+                schedule_id = (await check.get(WorkflowSchedule, "matrix-schedule")).last_run_id
+
+            base = {"url": _async_url(queue_db, "postgresql+asyncpg"), "searchPath": SCHEMA}
+            reports = await asyncio.gather(*(
+                asyncio.to_thread(_spawn_approval_worker, "surface-tick", {**base, "instance": f"matrix-{i}"})
+                for i in (1, 2)
+            ))
+            assert len({r["pid"] for r in reports}) == 2 and all(r["claimed"] == 2 for r in reports)
+            response, published = await asyncio.gather(*tasks)
+            assert response.status_code == 200, response.text
+            hook = response.json()
+            assert published.ok and published.data["outputs"]["answer"] == "published"
+            assert hook["outputs"]["answer"] == "hooked"
+            assert hook["revisionId"] == published.data["revisionId"] == revision_id
+            assert admission.metadata_["runId"] == hook["runId"]
+            expected = {
+                schedule_id: ("schedule", "scheduled", False),
+                agent.data["runId"]: ("workflow_tool", "agent", False),
+                hook["runId"]: ("webhook", "hooked", True),
+                published.data["runId"]: ("workflow_tool", "published", True),
+            }
+            assert len(expected) == 4 and {r.run_id for r in rows} == set(expected)
+            for run_id, (source, answer, pinned) in expected.items():
+                queued, run = await _read_run(maker, run_id, workspace_id)
+                assert queued.status == "completed" and queued.attempt == queued.fencing_token == 1
+                assert queued.lease_owner is None and queued.lease_expires_at is None
+                assert queued.payload.get("publishedRevisionId") == (revision_id if pinned else None)
+                assert run.status == "succeeded" and run.invocation_source == source
+                assert run.workflow_name == ("Published" if pinned else "Draft")
+                assert (run.workflow_hash == source_hash) == pinned
+                assert json.loads(run.output)["answer"] == answer
+                assert [step["type"] for step in run.steps].count("end") == 1
+            async with maker() as check:
+                assert await check.scalar(select(func.count()).select_from(WorkflowRun)) == 4
+                outcome = (await check.scalars(
+                    select(AuditLog).where(AuditLog.action == "workflow.app_webhook_called")
+                )).one()
+                assert outcome.metadata_["runId"] == hook["runId"] and outcome.metadata_["status"] == "succeeded"
+                summary, = await schedules.WorkflowScheduleService(check).list_summaries(workspace_id, "wf-matrix")
+                assert summary["lastRunId"] == schedule_id and summary["lastStatus"] == "succeeded"
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             async with engine.begin() as connection:
                 await connection.run_sync(lambda conn: Base.metadata.drop_all(conn, tables=tables))

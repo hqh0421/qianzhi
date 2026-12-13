@@ -292,13 +292,40 @@ class TestStateMachine:
         """租约过期回收：leased → queued 且 attempt+1（03-3 续跑依据）。"""
         await _enqueue(repo)
         await repo.claim(lease_owner="w-1", now=NOW)
-        row = await repo.requeue_on_lease_expiry("r-1", workspace_id="ws-1", reason="worker lost")
+        row = await repo.requeue_on_lease_expiry(
+            "r-1", workspace_id="ws-1", reason="worker lost", now=NOW + timedelta(days=1)
+        )
         assert row.status == QUEUE_STATUS_QUEUED
         assert row.attempt == 2
         assert "worker lost" in row.last_error
         # 重新认领令牌单调：2
         claimed = await repo.claim(lease_owner="w-2", now=NOW)
         assert claimed[0].fencing_token == 2
+
+    async def test_renewed_or_completed_lease_survives_stale_sweep(self, repo_env):
+        _, _, repo = repo_env
+        await _enqueue(repo)
+        now = datetime.now(UTC)
+        row, = await repo.claim(lease_owner="w-1", now=now - timedelta(days=1))
+        assert row.lease_expires_at < now
+        await repo.renew_lease("r-1", workspace_id="ws-1", lease_owner="w-1")
+        assert await repo.requeue_on_lease_expiry("r-1", workspace_id="ws-1", now=now) is None
+        assert row.lease_owner == "w-1" and row.attempt == 1
+        await repo.complete("r-1", workspace_id="ws-1", lease_owner="w-1", fencing_token=1)
+        assert await repo.requeue_on_lease_expiry("r-1", workspace_id="ws-1", now=now) is None
+        assert row.status == QUEUE_STATUS_COMPLETED
+
+    async def test_deadline_is_exclusive_and_only_one_sweep_requeues(self, repo_env):
+        _, _, repo = repo_env
+        await _enqueue(repo)
+        row, = await repo.claim(lease_owner="w-1", now=NOW)
+        deadline = row.lease_expires_at
+        assert await repo.requeue_on_lease_expiry("r-1", workspace_id="ws-1", now=deadline) is None
+        later = deadline + timedelta(microseconds=1)
+        assert await repo.requeue_on_lease_expiry("r-1", workspace_id="ws-1", now=later) is row
+        assert await repo.requeue_on_lease_expiry("r-1", workspace_id="ws-1", now=later) is None
+        assert await repo.renew_lease("r-1", workspace_id="ws-1", lease_owner="w-1") is None
+        assert row.status == QUEUE_STATUS_QUEUED and row.attempt == 2 and row.lease_expires_at is None
 
     async def test_wake_at_gates_claim_and_cancel_flag(self, repo_env):
         """durable wait/取消标志在 claim 候选条件中（03-5/03-4 语义锚）。"""
@@ -564,7 +591,9 @@ class TestFencingRejection:
         store, session, repo = repo_env
         await _enqueue(repo)
         await repo.claim(lease_owner="w-1", now=NOW)
-        await repo.requeue_on_lease_expiry("r-1", workspace_id="ws-1", reason="lease expired")
+        await repo.requeue_on_lease_expiry(
+            "r-1", workspace_id="ws-1", reason="lease expired", now=NOW + timedelta(days=1)
+        )
         await repo.claim(lease_owner="w-2", now=NOW)
         return store, session, repo
 

@@ -177,7 +177,23 @@ async def _approve(request: dict) -> dict:
     }
 
 
-ROLES = {"run": _run_worker, "approve": _approve}
+async def _surface_tick(request: dict) -> dict:
+    """Run one bounded batch in the queue gate's private schema (no listener or daemon)."""
+    import re
+
+    from app.workers import workflow_worker as worker
+
+    if not re.fullmatch(r"qz_wfq_[a-f0-9]{32}", request["searchPath"]):
+        raise ValueError("The surface drill requires a dedicated queue test schema")
+    worker.session_factory = _Factory(request["_maker"])
+    worker.INSTANCE_ID = request["instance"]
+    worker._CLAIM_BATCH = 2
+    worker._CONCURRENCY = 1
+    claimed = await worker.run_worker_tick()
+    return {"pid": os.getpid(), "instance": worker.INSTANCE_ID, "claimed": claimed}
+
+
+ROLES = {"run": _run_worker, "approve": _approve, "surface-tick": _surface_tick}
 
 
 async def main() -> None:

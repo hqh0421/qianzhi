@@ -43,6 +43,7 @@ queued ──claim──▶ leased ──complete──▶ completed
 - **claim**：`FOR UPDATE SKIP LOCKED` 候选 + CAS 条件更新——两连接并发认领同一 run 只有一方成功（03-1 AC3 真实 PG 验证）；
 - **fencing_token**：per run 单调递增（每次 claim = max+1）。worker 在提交终态时携带令牌，repo 层 `fencing 校验失败` 拒绝——令牌被抢占的旧 worker 不得写入（03-4 AC4；拒绝事件记 WARNING 日志，可按 `run=` 检索）；
 - **租约过期回收**：`leased` 且 `lease_expires_at < now()` → `requeue_on_lease_expiry`（attempt+1）——03-3 worker 巡检调用；
+  - 2026-12-13：过期扫描按批使用 `FOR UPDATE SKIP LOCKED`，续租与回收均在行锁下刷新状态。仅当仍为 leased 且截至时间严格早于当前时间时回收；已续租、已完成、已回收或恰好到期均跳过。日志只统计实际回收数。离线用例见 `test_workflow_run_queue.py`；隔离 Docker PostgreSQL 16 双会话验证已通过：心跳先持锁时扫描跳过、续租有效；回收先持锁时其他扫描跳过，旧心跳不能恢复租约，attempt 只加一次。见 `test_expiry_scan_skips_locked_and_refreshes_stale_lease`；本轮队列真库文件 18 项通过、离线三组 129 项通过，不能据此推断外部写入恰好一次。
 - **durable wait**（03-5，审批等待落库释放）：引擎到审批节点不在协程里阻塞——先把 run 行落 `waiting_approval`（checkpoint / approval_*），执行器返回值 `status == "waiting_approval"` 即挂起信号；worker 收到后 `set_wake_at`（fenced leased→queued + wake_at）：租约释放（活动租约数 0），checkpoint 入 `payload["resume"]`，wake_at = run 行 `approval_expires_at`（引擎缺省 15 分钟，与审批端点的过期判定同源）。claim 的候选条件含 `wake_at <= now`——等待未到期不认领，认领即消费唤醒点；
   - **批准**：`POST /runs/{id}/approval` → `clear_wake_at`（行锁 CAS：清 wake_at 立即可认领，`payload["approvedApprovalId"]` 随行，attempt+1，notify `approval_approved`）→ 任一 worker 认领 → `run_workflow(resume_checkpoint=..., approved_approval_id=...)` 命中引擎既有 `approval_granted` 判定，从审批节点续跑至终态；
   - **拒绝**：run 行 failed/rejected（与 inprocess 一致）+ `cancel_wait`（队列行 → cancelled，notify `approval_rejected`）；
@@ -68,14 +69,14 @@ queued ──claim──▶ leased ──complete──▶ completed
 | 03-2 入队解耦与 worker（消费本 repo） | ✅ 骨架 2026-12-10（v3.0.2） |
 | 03-4 跨实例 lifecycle：paused + 取消/暂停/恢复 API + pg_notify 即时唤醒 + fencing 显式用例 | ✅ 2026-12-10（无迁移：paused 复用 status 列，基准入 payload JSONB） |
 | 03-5 durable approval：审批等待落库释放（wake_at）+ 批准/拒绝 + 到期过期 + 认领兜底 + 三进程重启演练 | ✅ 2026-12-10（无迁移：复用 wake_at 列与 `payload["resume"]`/`["approvedApprovalId"]`；状态机补 queued→expired） |
-| 03-6 触发面全量并入 + 回归矩阵/夜跑 | 本地四入口已接入显式 queued 模式；完整真库矩阵、双 worker 8 小时演练和发布门禁仍待补 |
+| 03-6 触发面全量并入 + 回归矩阵/夜跑 | 四入口已在隔离 PostgreSQL 通过提交到终态验证；双 worker 8 小时故障演练、完整发布门禁仍待补 |
 
 ## 03-6 首批接入（2026-12-13）
 
 - 定时触发先锁定并重新检查到期记录；到期时间推进、运行记录和队列写入在同一事务提交，失败不消耗本次调度。相同调度时点使用稳定的运行 ID。列表按工作区、工作流和调度来源读取 worker 写回的运行状态，不改写调度历史。
 - Agent 内置 `run_workflow` 在 queued 模式只返回排队回执（`runId`、`status: queued`、`completed: false`），不返回虚构的执行结果。超过队列当前输入限制的请求明确拒绝，不执行截断后的输入。默认 inprocess 及其同步结果契约不变。
 - 对外 Webhook 与顶层发布型 Workflow-as-Tool 使用服务端选定的发布快照及版本入队。限时内只在执行终态和队列收口均已提交后返回真实输出；待批、暂停或超时只回运行号和状态，不假报完成，不取消或重新提交任务。普通外部 /run、固定助手 /run 与嵌套调用仍同步；worker 恢复调用链，避免嵌套占满队列后互等。接口细节见[流程应用架构](WORKFLOW_AS_TOOL_ARCHITECTURE.md#46-external-api-surface)。
-- 离线回归见 `tests/test_workflow_queued_mode.py` 的 `TestQueuedTriggerSurfaces`。覆盖定时和 Agent 内置工具到 worker 终态、调度失败回滚、历史状态投影、Webhook 和发布工具到真实引擎输出，以及待批/超时、不内联重试、嵌套兼容和审计失败处理。新发布入口用数据库替身。隔离 PostgreSQL 16 另验证定时入队的真实行锁、入队失败时三表同事务回滚，以及两调度循环竞争只创建一条运行。可用明确指向临时数据库的 `QIANZHI_ALIGNMENT_POSTGRES_DSN` 运行 `evals/upstream_alignment/test_workflow_queue_pg.py`。这不替代四入口真库回归矩阵、双 worker 8 小时故障演练或发布门禁。
+- 离线回归见 `tests/test_workflow_queued_mode.py` 的 `TestQueuedTriggerSurfaces`。覆盖定时和 Agent 内置工具到 worker 终态、调度失败回滚、历史状态投影、Webhook 和发布工具到真实引擎输出，以及待批/超时、不内联重试、嵌套兼容和审计失败处理。隔离 PostgreSQL 16 验证了定时入队的行锁、失败三表回滚和并发争抢。四入口分别走定时触发、Agent 内置工具、使用临时密钥的本地 ASGI Webhook、顶层发布工具，写入四条运行；两个独立 worker 进程各领取两条，四条全部成功，均只执行一次结束节点、无剩余租约，并核对发布快照与草稿隔离、Webhook 审计和定时列表。使用明确指向临时数据库的 `QIANZHI_ALIGNMENT_POSTGRES_DSN` 运行 `evals/upstream_alignment/test_workflow_queue_pg.py`。本测使用合成输入、无外部副作用，不等于双 worker 8 小时故障演练或完整发布门禁。
 
 ## 测试锚点
 

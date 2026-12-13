@@ -570,12 +570,15 @@ async def run_worker_tick() -> int:
     async with session_factory.create_session() as session:
         repo = WorkflowRunQueueRepository(session)
         expired = await repo.expired_leases(limit=20)
+        requeued = 0
         for row in expired:
-            if row.workspace_id:
-                await repo.requeue_on_lease_expiry(row.run_id, workspace_id=row.workspace_id, reason="lease expired")
+            if row.workspace_id and await repo.requeue_on_lease_expiry(
+                row.run_id, workspace_id=row.workspace_id, reason="lease expired"
+            ) is not None:
+                requeued += 1
         await session.commit()
-        if expired:
-            logger.warning("Requeued expired leases: count=%d", len(expired))
+        if requeued:
+            logger.warning("Requeued expired leases: count=%d", requeued)
 
         # 到期扫描与认领同事务：已收口 expired 的等待行不再进入本次认领候选
         swept = await _sweep_expired_approvals(session, repo)
