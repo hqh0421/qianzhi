@@ -18,6 +18,7 @@ from app.services.agent_chat_handlers.common import (
     summarize_attachments,
     summarize_resource_refs,
 )
+from app.services.agent_event_store import PinnedRunCorrelation
 from app.services.agent_session_service import resolve_agent_session
 from app.services.conversation_title_service import auto_title_after_first_turn
 from app.services.workspace_agent.payload import (
@@ -73,6 +74,7 @@ async def handle_workspace_agent_chat(
     *,
     abort_signal=None,
     trusted_actor_id: str | None = None,
+    pinned_run: PinnedRunCorrelation | None = None,
 ) -> AgentChatResponse:
     """Execute a workspace-scoped generic assistant turn."""
 
@@ -252,6 +254,7 @@ async def handle_workspace_agent_chat(
         has_attachments=bool(request.attachments),
         has_resource_refs=bool(request.resource_refs),
         trusted_actor_id=trusted_actor_id,
+        pinned_run=pinned_run,
     )
     route_decision = dict(runtime_response.structured.get("routeDecision") or {})
     if route_decision:

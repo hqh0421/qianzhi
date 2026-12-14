@@ -177,7 +177,7 @@ async def test_status_machine_approve_pin_retire(env):
     assert await plan_service.approve_plan("ws-other", plan.id) is None
 
 
-async def test_plan_audit_view_projects_events(env):
+async def test_plan_audit_view_projects_events(env, monkeypatch):
     """审计视图 = 计划版本 × 事件流投影（只读）：plan 锚 + 事件序列。"""
     plan = await plan_service.record_plan(
         workspace_id="ws-1", conversation_id="c-9", thread_id="th-9",
@@ -186,25 +186,29 @@ async def test_plan_audit_view_projects_events(env):
     env[("AgentPlan", plan.id)] = plan
 
     class _EventRow:
+        id = 12
+        run_id = "native-run"
+        detail = {"pinned_run_id": "pinned-run"}
         event_type = "tool"
         phase = "completed"
         status = "succeeded"
         name = "web_search"
         created_at = None
 
-    async def _fake_replay(session, *, workspace_id, conversation_id, after_id=0, limit=200):
-        assert conversation_id == "c-9"
-        return [_EventRow()], None, False
+    async def _fake_replay(session, *, workspace_id, plan_id, plan_revision, after_id, limit):
+        assert (workspace_id, plan_id, plan_revision, after_id, limit) == ("ws-1", plan.id, 1, 5, 2)
+        return [_EventRow()], 12, True
 
-    import app.services.agent_plan_service as svc
-
-    svc.replay_agent_events = _fake_replay
-    view = await plan_service.plan_audit_view("ws-1", plan.id)
+    monkeypatch.setattr(plan_service, "replay_pinned_plan_events", _fake_replay)
+    view = await plan_service.plan_audit_view("ws-1", plan.id, after_id=5, limit=2)
     assert view["planId"] == plan.id
     assert view["planRevision"] == 1
     assert view["steps"][0]["content"] == "一步"
     assert view["events"][0]["eventType"] == "tool", "事件流投影进审计视图"
+    assert view["events"][0]["pinnedRunId"] == "pinned-run"
+    assert view["nextCursor"] == 12 and view["hasMore"] is True
     assert await plan_service.plan_audit_view("ws-1", "missing") is None
+    assert await plan_service.plan_audit_view("ws-other", plan.id) is None
 
 
 def test_serialize_plan_shape():

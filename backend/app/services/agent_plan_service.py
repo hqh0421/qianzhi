@@ -30,7 +30,7 @@ from app.models.agent_plan import (
 )
 from app.models.agent_trigger import AgentTriggerRun
 from app.models.conversation import Conversation, ConversationMessage
-from app.services.agent_event_store import replay_agent_events
+from app.services.agent_event_store import replay_pinned_plan_events
 
 logger = get_logger("service.agent_plan")
 
@@ -236,37 +236,22 @@ async def list_plans(
         return list(rows), int(total)
 
 
-async def plan_audit_view(workspace_id: str, plan_id: str, *, limit: int = 200) -> dict | None:
-    """审计视图投影：计划版本 × 事件流（只读）。
-
-    回答「谁在何时按哪个计划版本执行了什么」——事件流按会话游标拉取，
-    plan 行提供版本锚（18/FR-10 v2.0：读路径投影，不改写路径）。
-    """
+async def plan_audit_view(
+    workspace_id: str, plan_id: str, *, after_id: int = 0, limit: int = 200,
+) -> dict | None:
+    """Read the pinned execution events for this plan version."""
     plan = await get_plan(workspace_id, plan_id)
     if plan is None:
         return None
-    events: list[dict[str, Any]] = []
-    if plan.conversation_id:
-        async with session_factory.create_session() as session:
-            replay = await replay_agent_events(
-                session,
-                workspace_id=workspace_id,
-                conversation_id=plan.conversation_id,
-                after_id=0,
-                limit=max(1, min(limit, 500)),
-            )
-        if replay is not None:
-            page, _cursor, _more = replay
-            events = [
-                {
-                    "eventType": row.event_type,
-                    "phase": row.phase,
-                    "status": row.status,
-                    "name": row.name,
-                    "createdAt": row.created_at.isoformat() if row.created_at else None,
-                }
-                for row in page
-            ]
+    async with session_factory.create_session() as session:
+        rows, next_cursor, has_more = await replay_pinned_plan_events(
+            session,
+            workspace_id=workspace_id,
+            plan_id=plan.id,
+            plan_revision=plan.plan_revision,
+            after_id=after_id,
+            limit=limit,
+        )
     return {
         "planId": plan.id,
         "planRevision": plan.plan_revision,
@@ -277,7 +262,21 @@ async def plan_audit_view(workspace_id: str, plan_id: str, *, limit: int = 200) 
         "threadId": plan.thread_id,
         "sourceRunId": plan.source_run_id,
         "createdAt": plan.created_at.isoformat() if plan.created_at else None,
-        "events": events,
+        "events": [
+            {
+                "id": row.id,
+                "runId": row.run_id,
+                "pinnedRunId": row.detail["pinned_run_id"],
+                "eventType": row.event_type,
+                "phase": row.phase,
+                "status": row.status,
+                "name": row.name,
+                "createdAt": row.created_at.isoformat() if row.created_at else None,
+            }
+            for row in rows
+        ],
+        "nextCursor": next_cursor,
+        "hasMore": has_more,
     }
 
 

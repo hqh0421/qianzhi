@@ -91,14 +91,16 @@ async def get_plan(plan_id: str):
     return agent_plan_service.serialize_plan(plan)
 
 
-@router.get(
-    "/{plan_id}/audit",
-    dependencies=[Depends(require_workspace_capability("automation.read"))],
-)
-async def plan_audit(plan_id: str, limit: int = Query(default=200, ge=1, le=500)):
-    """审计视图投影：计划版本 × 事件流（只读，18/FR-10 v2.0 数据源结论）。"""
+@router.get("/{plan_id}/audit")
+async def plan_audit(
+    plan_id: str,
+    context: WorkspaceContext = Depends(require_workspace_capability("automation.read")),
+    limit: int = Query(default=200, ge=1, le=500),
+    after: int = Query(default=0, ge=0),
+):
+    """Read pinned execution events across runs of this plan version."""
     view = await agent_plan_service.plan_audit_view(
-        current_workspace_id(), plan_id, limit=limit
+        context.workspace_id, plan_id, after_id=after, limit=limit
     )
     if view is None:
         raise HTTPException(status_code=404, detail="Plan not found")

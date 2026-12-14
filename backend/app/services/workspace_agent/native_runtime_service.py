@@ -38,7 +38,7 @@ from app.core.agent.tool_catalog import is_deferred_for_main_agent
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.schemas.agent_runtime import AgentRuntimeMessage, AgentRuntimeRunResponse
-from app.services.agent_event_store import PostgresAgentEventStore
+from app.services.agent_event_store import PinnedRunCorrelation, PostgresAgentEventStore
 from app.services.agent_native_runtime_resources import agent_native_runtime_resources
 from app.services.workspace_agent.step_budget import MAX_WORKSPACE_AGENT_STEPS
 
@@ -116,6 +116,7 @@ async def run_native_workspace_agent(
     approved_tool_call_keys: set[str],
     approval_feedback: str | None,
     execution_strategy: str,
+    pinned_run: PinnedRunCorrelation | None = None,
 ) -> AgentRuntimeRunResponse:
     """Build and execute one request-scoped Native supervisor without widening scope."""
     if not workspace_id or not conversation_id or not actor_user_id:
@@ -303,7 +304,7 @@ async def run_native_workspace_agent(
         model_config=model_config,
         progress_callback=progress_callback,
         abort_signal=abort_signal,
-        event_store=PostgresAgentEventStore(session_factory.create_session),
+        event_store=PostgresAgentEventStore(session_factory.create_session, pinned_run=pinned_run),
         # 本轮实际预算（definition 只持天花板，见上方 definition 处的说明）。
         step_budget_override=max_steps,
     )

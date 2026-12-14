@@ -68,7 +68,9 @@ draft ──approve──▶ approved ──pin──▶ pinned ──retire─�
 
 ### 3.3 与审计视图（18/FR-10 v2.0 结论）
 
-审计视图 = **计划版本 × agent_events 事件流投影**（只读）。`/api/v1/agent-plans/{id}/audit` 为只读端点；事件 detail 白名单脱敏（prompt 只存 hash+chars），动作账粒度（模型轮/工具/审批/预算/终态）齐备。关联键（`plan_id`/`plan_revision`/`pinned_run_id` 事件 detail 补入）为 18/FR-10 v2.0 登记的前置缺口，随事件契约版本化补入。
+审计视图按工作区和计划版本读取定时执行的持久运行事件。`GET /api/v1/agent-plans/{id}/audit` 需要 `automation.read`，同一个计划 ID 对应一个版本。事件包含原生运行 ID `runId` 和钉住队列运行 ID `pinnedRunId`。先请求第一页，有更多事件时把返回的 `nextCursor` 传给下一页的 `after`。
+
+调度执行从队列快照取 `plan_id`、`plan_revision` 和队列运行 ID `pinned_run_id`，写入同一次执行的每条持久事件 `detail`，并标为 `event_contract_version: 2`。来自运行事件载荷的同名字段仍经白名单过滤。历史事件及普通对话缺少可信计划关联时不进入审计结果。审批恢复的可信关联和独立审计留存仍待补齐。
 
 ## 4. 生成态接线（3b，旁路增强）
 

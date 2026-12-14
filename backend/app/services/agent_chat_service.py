@@ -16,6 +16,7 @@ from app.libs.logging import get_logger
 from app.schemas.agent_chat import AgentChatRequest, AgentChatResponse
 from app.services.agent_branch_resolver import resolve_agent_branch
 from app.services.agent_chat_handlers import build_agent_chat_handler_registry
+from app.services.agent_event_store import PinnedRunCorrelation
 from app.services.conversation_lock_service import (
     ConversationLockContext,
     ConversationLockError,
@@ -38,6 +39,7 @@ async def execute_agent_chat(
     abort_signal: AbortSignal | None = None,
     idempotency_key: str | None = None,
     trusted_actor_id: str | None = None,
+    pinned_run: PinnedRunCorrelation | None = None,
 ) -> AgentChatResponse:
     """Execute a branch-aware agent chat request."""
 
@@ -78,6 +80,8 @@ async def execute_agent_chat(
     handler = HANDLERS.get(branch.surface)
     if not handler:
         raise ValueError(f"当前 surface 暂未接入: {branch.surface}")
+    if pinned_run is not None and branch.surface != "workspace_agent":
+        raise ValueError("Pinned runs require the workspace Agent")
 
     # Acquire conversation lock to prevent concurrent execution
     try:
@@ -90,6 +94,7 @@ async def execute_agent_chat(
                 progress_callback,
                 abort_signal=abort_signal,
                 trusted_actor_id=trusted_actor_id,
+                **({"pinned_run": pinned_run} if pinned_run is not None else {}),
             )
 
             # Cache response if idempotency key provided

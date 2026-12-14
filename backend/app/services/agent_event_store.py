@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -23,11 +24,19 @@ logger = get_logger("agent.event_store")
 _CACHE_DETAIL_KEYS = ("cache_read_tokens", "cache_hit_rate", "cache_usage_reported")
 
 
+@dataclass(frozen=True)
+class PinnedRunCorrelation:
+    plan_id: str
+    plan_revision: int
+    pinned_run_id: str
+
+
 class PostgresAgentEventStore:
     """Append each event in its own short transaction via an existing session factory."""
 
-    def __init__(self, session_factory):
+    def __init__(self, session_factory, *, pinned_run: PinnedRunCorrelation | None = None):
         self._session_factory = session_factory
+        self._pinned_run = pinned_run
 
     async def append(
         self,
@@ -39,6 +48,9 @@ class PostgresAgentEventStore:
         if not context.workspace_id or not context.conversation_id or not context.actor_user_id:
             raise PermissionError("Persisted Agent events require workspace, conversation and actor")
         detail = _safe_event_detail(event)
+        if self._pinned_run is not None:
+            detail["event_contract_version"] = 2
+            detail.update(asdict(self._pinned_run))
         async with self._session_factory() as session:
             statement = (
                 insert(AgentRunEvent)
@@ -110,6 +122,33 @@ async def replay_agent_events(
     )
     if conversation_exists is None:
         return None
+    return await _read_event_page(
+        session, workspace_id, after_id, limit, AgentRunEvent.conversation_id == conversation_id
+    )
+
+
+async def replay_pinned_plan_events(
+    session: Any,
+    *,
+    workspace_id: str,
+    plan_id: str,
+    plan_revision: int,
+    after_id: int,
+    limit: int,
+) -> tuple[list[AgentRunEvent], int | None, bool]:
+    """Read events for an already authorized plan version across its pinned runs."""
+    detail = AgentRunEvent.detail
+    return await _read_event_page(
+        session, workspace_id, after_id, limit,
+        detail["plan_id"].astext == plan_id,
+        detail["plan_revision"].astext == str(plan_revision),
+        detail["pinned_run_id"].astext.is_not(None),
+    )
+
+
+async def _read_event_page(
+    session: Any, workspace_id: str, after_id: int, limit: int, *scope,
+) -> tuple[list[AgentRunEvent], int | None, bool]:
     safe_limit = max(1, min(limit, 500))
     rows = (
         (
@@ -117,8 +156,8 @@ async def replay_agent_events(
                 select(AgentRunEvent)
                 .where(
                     AgentRunEvent.workspace_id == workspace_id,
-                    AgentRunEvent.conversation_id == conversation_id,
                     AgentRunEvent.id > max(0, after_id),
+                    *scope,
                 )
                 .order_by(AgentRunEvent.id.asc())
                 .limit(safe_limit + 1)

@@ -468,7 +468,10 @@ class TestPinnedPlanScheduling:
                 self.__dict__.update(kwargs)
                 captured.update(kwargs)
 
-        async def _fake_chat(session, request, *, model_config=None, trusted_actor_id=None, **kw):
+        async def _fake_chat(session, request, *, model_config=None, trusted_actor_id=None, pinned_run):
+            assert (pinned_run.plan_id, pinned_run.plan_revision, pinned_run.pinned_run_id) == (
+                "p-1", 1, "rp-2"
+            )
             return SimpleNamespace(
                 status="succeeded", conversation_id="c-pin", tool_calls=[1], errors=[],
                 approval_requests=[], content="日报正文", _terminal_message_id=message_id,

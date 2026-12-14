@@ -628,9 +628,20 @@ async def _execute_pinned_plan_target(run: AgentTriggerRun) -> dict[str, Any]:
     """
     from app.schemas.agent_chat import AgentChatRequest
     from app.services.agent_chat_service import execute_agent_chat
+    from app.services.agent_event_store import PinnedRunCorrelation
     from app.services.model_service import ModelConfigService
 
     snapshot = dict(run.input_snapshot or {})
+    plan_id = snapshot.get("planId")
+    plan_revision = snapshot.get("planRevision")
+    if (
+        not isinstance(plan_id, str)
+        or not plan_id
+        or run.trigger_id != f"{PINNED_PLAN_TRIGGER_PREFIX}{plan_id}"
+        or type(plan_revision) is not int
+        or plan_revision < 1
+    ):
+        raise ValueError("Pinned run has an invalid plan snapshot")
     steps = snapshot.get("steps") or []
     plan_lines = [
         f"{i}. {step.get('content') if isinstance(step, dict) else step}"
@@ -656,6 +667,7 @@ async def _execute_pinned_plan_target(run: AgentTriggerRun) -> dict[str, Any]:
             request,
             model_config=config,
             trusted_actor_id=run.created_by,
+            pinned_run=PinnedRunCorrelation(plan_id, plan_revision, run.id),
         )
         await session.commit()
     response_status = (getattr(response, "status", "") or "").lower()

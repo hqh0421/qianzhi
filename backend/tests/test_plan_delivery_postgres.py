@@ -20,13 +20,16 @@ from sqlalchemy.pool import NullPool
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 from app.api.v1 import agent_plans, identity
+from app.core.agent.framework import AgentExecutionContext, NativeAgentEvent
 from app.models.agent_plan import PLAN_STATUS_PINNED, AgentPlan
+from app.models.agent_run_event import AgentRunEvent
 from app.models.agent_trigger import AgentTrigger, AgentTriggerRun
 from app.models.base import Base
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.identity import User, Workspace
 from app.services import agent_plan_service as plans
 from app.services import agent_trigger_execution_service as triggers
+from app.services.agent_event_store import PinnedRunCorrelation, PostgresAgentEventStore
 
 DATABASE_ENV = "QIANZHI_PLAN_DELIVERY_TEST_DATABASE_URL"
 WORKSPACE = "workspace-a"
@@ -40,7 +43,10 @@ CONTENT = "完整交付文本\n\n包含 Markdown 和中文。\n"
 CONTENT_HASH = f"sha256:{hashlib.sha256(CONTENT.encode()).hexdigest()}"
 RUNTIME_TABLES = [
     model.__table__
-    for model in (User, Workspace, AgentTrigger, AgentTriggerRun, AgentPlan, Conversation, ConversationMessage)
+    for model in (
+        User, Workspace, AgentTrigger, AgentTriggerRun, AgentPlan, Conversation,
+        ConversationMessage, AgentRunEvent,
+    )
 ]
 
 
@@ -297,6 +303,89 @@ async def test_pinned_delivery_review_http_round_trip(delivery_db, monkeypatch):
         context.workspace_id = OTHER_WORKSPACE
         assert (await client.get(runs_url)).status_code == 404
         assert (await client.post(review_url, json=returned, headers=headers)).status_code == 404
+
+
+async def test_plan_audit_paginates_only_events_linked_to_the_requested_plan_version(delivery_db):
+    sessions, _ = delivery_db
+    async with sessions.begin() as session:
+        session.add(User(id=ACTOR, email="actor@example.test", name="Plan owner", password_hash="test"))
+        session.add_all([
+            Conversation(id="run-conversation-2", workspace_id=WORKSPACE, key="run-2"),
+            Conversation(id="foreign-conversation", workspace_id=OTHER_WORKSPACE, key="foreign"),
+        ])
+        plan = await session.get(AgentPlan, PLAN)
+        plan.conversation_id = CONVERSATION
+
+    fixtures = [
+        (WORKSPACE, CONVERSATION, "ordinary", None),
+        (WORKSPACE, CONVERSATION, "native-1", PinnedRunCorrelation(PLAN, 1, RUN)),
+        (WORKSPACE, CONVERSATION, "wrong-plan", PinnedRunCorrelation("another-plan", 1, "other")),
+        (WORKSPACE, CONVERSATION, "wrong-version", PinnedRunCorrelation(PLAN, 2, "other-revision")),
+        (OTHER_WORKSPACE, "foreign-conversation", "wrong-tenant", PinnedRunCorrelation(PLAN, 1, RUN)),
+        (WORKSPACE, "run-conversation-2", "native-2", PinnedRunCorrelation(PLAN, 1, "run-2")),
+    ]
+    for workspace, conversation_id, run_id, pinned_run in fixtures:
+        store = PostgresAgentEventStore(sessions, pinned_run=pinned_run)
+        await store.append(
+            NativeAgentEvent(
+                type="tool",
+                phase="completed",
+                status="succeeded",
+                run_id=run_id,
+                sequence=1,
+                detail={"call_id": "call", "plan_id": PLAN, "plan_revision": 1, "pinned_run_id": "forged"},
+            ),
+            context=AgentExecutionContext(
+                workspace_id=workspace, conversation_id=conversation_id, actor_user_id=ACTOR,
+            ),
+            thread_id="thread",
+        )
+
+    async with sessions() as session:
+        for run_id, expected in [
+            ("ordinary", {"call_id": "call"}),
+            ("native-1", {
+                "call_id": "call", "plan_id": PLAN, "plan_revision": 1, "pinned_run_id": RUN,
+                "event_contract_version": 2,
+            }),
+        ]:
+            actual = await session.scalar(select(AgentRunEvent.detail).where(AgentRunEvent.run_id == run_id))
+            assert actual == expected
+
+    app = FastAPI()
+    app.include_router(agent_plans.router, prefix="/api/v1/agent-plans")
+    context = identity.WorkspaceContext(WORKSPACE, User(id=ACTOR), role="owner")
+
+    async def authenticated_context():
+        return context
+
+    app.dependency_overrides[identity.current_workspace_context] = authenticated_context
+    path = f"/api/v1/agent-plans/{PLAN}/audit"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver",
+    ) as client:
+        response = await client.get(path, params={"limit": 1})
+        assert response.status_code == 200
+        first = response.json()
+        assert first["hasMore"] is True
+        assert first["planRevision"] == 1
+        assert [(event["runId"], event["pinnedRunId"]) for event in first["events"]] == [("native-1", RUN)]
+
+        response = await client.get(path, params={"after": first["nextCursor"]})
+        assert response.status_code == 200
+        second = response.json()
+        assert second["hasMore"] is False
+        assert [(event["runId"], event["pinnedRunId"]) for event in second["events"]] == [("native-2", "run-2")]
+
+        context.workspace_id = OTHER_WORKSPACE
+        cross_workspace = await client.get(path)
+        missing = await client.get("/api/v1/agent-plans/missing/audit")
+        assert cross_workspace.status_code == missing.status_code == 404
+        assert cross_workspace.json() == missing.json()
+        context.workspace_id = WORKSPACE
+        context.role = "unauthorized"
+        assert (await client.get(path)).status_code == 403
+
 
 async def test_pinned_delivery_preserves_independent_decisions(delivery_db):
     sessions, _ = delivery_db

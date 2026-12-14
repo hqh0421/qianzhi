@@ -29,6 +29,7 @@ from app.schemas.agent_runtime import (
     AgentRuntimeRunResponse,
     AgentRuntimeToolCall,
 )
+from app.services.agent_event_store import PinnedRunCorrelation
 from app.services.workspace_agent.route_models import WorkspaceAgentRouteDecision
 from app.services.workspace_agent.routing_service import route_workspace_agent_request
 from app.services.workspace_agent.step_budget import resolve_workspace_agent_max_steps
@@ -220,16 +221,20 @@ async def run_workspace_agent_runtime(
     has_attachments: bool = False,
     has_resource_refs: bool = False,
     trusted_actor_id: str | None = None,
+    pinned_run: PinnedRunCorrelation | None = None,
 ) -> AgentRuntimeRunResponse:
     abort_signal = abort_signal or AbortSignal()
     abort_signal.set_deadline(settings.agent_run_timeout_seconds)
-    decision = route_workspace_agent_request(
-        routing_prompt if routing_prompt is not None else user_message,
-        has_attachments=has_attachments,
-        has_resource_refs=has_resource_refs,
-        has_history=bool(history_messages),
-        approval_resume=bool(approval_id),
-    )
+    if pinned_run is not None:
+        decision = WorkspaceAgentRouteDecision(reason="pinned_plan")
+    else:
+        decision = route_workspace_agent_request(
+            routing_prompt if routing_prompt is not None else user_message,
+            has_attachments=has_attachments,
+            has_resource_refs=has_resource_refs,
+            has_history=bool(history_messages),
+            approval_resume=bool(approval_id),
+        )
     await _emit_route_progress(
         progress_callback,
         {
@@ -306,6 +311,7 @@ async def run_workspace_agent_runtime(
             approved_tool_call_keys=approved_tool_call_keys or set(),
             approval_feedback=approval_feedback,
             execution_strategy=supervisor_strategy.selected,
+            pinned_run=pinned_run,
         )
     except AbortError:
         response = _aborted_response(abort_signal, model_config)
