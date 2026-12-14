@@ -1505,3 +1505,53 @@ async def _run_recovery_probe(queue_db, monkeypatch, *, fault: bool):
                 "inertEndExecutions": recovery["finished"].count("end"),
                 "leasedRows": 0,
             }), flush=True)
+
+
+async def test_guarded_http_expiry_quarantines_rows_atomically(queue_db, monkeypatch):
+    """Real PG fencing + quarantine; this exercise has no external HTTP handler."""
+    pytest.importorskip("asyncpg")
+    from app.models.workflow_run import WorkflowRun
+    from app.repositories.workflow_run_queue_repository import (
+        OUTCOME_GUARD_KEY,
+        OUTCOME_UNKNOWN_OUTPUT,
+        QueueStatusError,
+        WorkflowRunQueueRepository,
+    )
+
+    run_id, ws = f"guarded-{uuid.uuid4().hex[:8]}", "ws-A"
+    async with _run_tables(queue_db, monkeypatch, []) as maker:
+        async with maker() as seed:
+            repo = WorkflowRunQueueRepository(seed)
+            seed.add(WorkflowRun(id=run_id, tenant_id=ws, workflow_id="wf-http", status="queued"))
+            await repo.enqueue(run_id=run_id, workspace_id=ws, workflow_id="wf-http")
+            claim = (await repo.claim(lease_owner="first", lease_ttl_seconds=4))[0]
+            fence = claim.fencing_token
+            await seed.commit()
+        async with maker() as marked:
+            repo = WorkflowRunQueueRepository(marked)
+            with pytest.raises(QueueStatusError):
+                await repo.mark_http_write_dispatch(
+                    run_id, workspace_id=ws, lease_owner="first", fencing_token=fence + 1
+                )
+            await marked.rollback()
+            await repo.mark_http_write_dispatch(run_id, workspace_id=ws, lease_owner="first", fencing_token=fence)
+            await marked.commit()
+        await _wait_until(lambda: _scalar(
+            queue_db, f"SELECT lease_expires_at < clock_timestamp() FROM workflow_run_queue WHERE run_id='{run_id}'"
+        ), timeout=12)
+        async with maker() as recovery:
+            repo = WorkflowRunQueueRepository(recovery)
+            assert await repo.get(run_id, workspace_id="ws-B") is None
+            stopped = await repo.requeue_on_lease_expiry(run_id, workspace_id=ws)
+            assert stopped.status == "outcome_unknown"
+            assert stopped.payload[OUTCOME_GUARD_KEY] is True
+            assert stopped.lease_owner is None and stopped.lease_expires_at is None
+            assert await repo.claim(lease_owner="recovery") == []
+            await recovery.commit()
+        async with maker() as check:
+            repo = WorkflowRunQueueRepository(check)
+            with pytest.raises(QueueStatusError):
+                await repo.require_live_claim(run_id, workspace_id=ws, lease_owner="first", fencing_token=fence)
+            await check.rollback()
+            stored = await check.get(WorkflowRun, run_id)
+            assert (stored.status, stored.output) == ("outcome_unknown", OUTCOME_UNKNOWN_OUTPUT)

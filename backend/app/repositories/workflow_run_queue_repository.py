@@ -7,8 +7,8 @@
   （CAS）——两连接并发认领同一 run 只有一方成功（AC3）；
 * **fencing**：认领时 ``fencing_token = COALESCE(max, 0) + 1``（per run 单调
   递增），旧 worker 提交按令牌校验被拒（03-4 接入提交路径）；
-* **租约过期回收**：``leased`` 且 ``lease_expires_at < now()`` → 回 queued
-  （attempt+1），其他 worker 可重新认领；
+* **常规租约过期回收**：``leased`` 且 ``lease_expires_at < now()`` → 回 queued
+  （attempt+1），其他 worker 可重新认领；已越过 HTTP 写边界的运行进入 outcome_unknown。
 * **租户隔离**：除入队外全部读写带 ``workspace_id`` 条件（AC4——租户 B
   不能读取/续租/取消租户 A 的队列记录）；
 * **paused（03-4）**：``request_pause`` 对 queued 行直接暂停（无 worker 消费）、
@@ -36,11 +36,13 @@ from typing import Any
 from sqlalchemy import func, select, text
 
 from app.libs.logging import get_logger
+from app.models.workflow_run import WorkflowRun
 from app.models.workflow_run_queue import (
     QUEUE_STATUS_CANCELLED,
     QUEUE_STATUS_COMPLETED,
     QUEUE_STATUS_EXPIRED,
     QUEUE_STATUS_LEASED,
+    QUEUE_STATUS_OUTCOME_UNKNOWN,
     QUEUE_STATUS_PAUSED,
     QUEUE_STATUS_QUEUED,
     QUEUE_STATUS_TRANSITIONS,
@@ -55,6 +57,8 @@ DEFAULT_CLAIM_BATCH = 5
 
 #: 队列生命周期通知通道（03-4）：worker LISTEN 本通道，收到即唤醒认领循环。
 NOTIFY_CHANNEL = "workflow_queue_lifecycle"
+OUTCOME_GUARD_KEY = "directHttpWriteMayHaveRun"
+OUTCOME_UNKNOWN_OUTPUT = "该运行的外部请求结果未知。请按运行 ID 核对外部回执；系统不会自动重放。"
 
 
 class QueueStatusError(ValueError):
@@ -302,15 +306,72 @@ class WorkflowRunQueueRepository:
         await self._session.flush()
         return row
 
+    async def require_live_claim(
+        self, run_id: str, *, workspace_id: str, lease_owner: str, fencing_token: int
+    ) -> WorkflowRunQueue:
+        """Lock and refresh the exact claim before dispatch or terminal persistence."""
+        row = await self._get_tenant_checked(run_id, workspace_id, for_update=True)
+        if row is None:
+            raise QueueRecordMissingError("工作流运行记录不存在。")
+        self._assert_fencing(row, fencing_token)
+        if (
+            row.status != QUEUE_STATUS_LEASED or row.lease_owner != lease_owner
+            or row.lease_expires_at is None or row.lease_expires_at <= datetime.now(UTC)
+        ):
+            raise QueueStatusError("当前租约已失效，不执行该操作。")
+        return row
+
+    async def mark_http_write_dispatch(
+        self, run_id: str, *, workspace_id: str, lease_owner: str, fencing_token: int
+    ) -> None:
+        row = await self.require_live_claim(
+            run_id, workspace_id=workspace_id, lease_owner=lease_owner, fencing_token=fencing_token
+        )
+        if row.cancel_requested or row.pause_requested:
+            raise QueueStatusError("运行已有暂停或取消请求，不执行外部请求。")
+        row.payload = {**(row.payload or {}), OUTCOME_GUARD_KEY: True}
+        await self._session.flush()
+
+    async def quarantine_guarded_claim(
+        self, run_id: str, *, workspace_id: str, lease_owner: str, fencing_token: int
+    ) -> bool:
+        row = await self._get_tenant_checked(run_id, workspace_id, for_update=True)
+        if row is None or not (row.payload or {}).get(OUTCOME_GUARD_KEY):
+            return False
+        self._assert_fencing(row, fencing_token)
+        if row.status == QUEUE_STATUS_OUTCOME_UNKNOWN:
+            return True
+        if row.status != QUEUE_STATUS_LEASED or row.lease_owner != lease_owner:
+            raise QueueStatusError("当前租约已失效，不重复收口。")
+        await self._quarantine_http_outcome(row)
+        return True
+
+    async def _quarantine_http_outcome(self, row: WorkflowRunQueue) -> None:
+        self._assert_transition(row, QUEUE_STATUS_OUTCOME_UNKNOWN)
+        row.status = QUEUE_STATUS_OUTCOME_UNKNOWN
+        row.lease_owner = None
+        row.lease_expires_at = None
+        row.last_error = OUTCOME_UNKNOWN_OUTPUT
+        run = (await self._session.execute(select(WorkflowRun).where(
+            WorkflowRun.id == row.run_id, WorkflowRun.tenant_id == row.workspace_id
+        ))).scalar_one_or_none()
+        if run is not None:
+            run.status = QUEUE_STATUS_OUTCOME_UNKNOWN
+            run.output = OUTCOME_UNKNOWN_OUTPUT
+        await self._session.flush()
+
     async def requeue_on_lease_expiry(
         self, run_id: str, *, workspace_id: str, reason: str = "", now: datetime | None = None
     ) -> WorkflowRunQueue | None:
-        """Only recycle a still-expired lease; a heartbeat or another sweep may have won."""
+        """Settle only a still-expired lease; requeue only when no HTTP write was marked."""
         row = await self._get_tenant_checked(run_id, workspace_id, for_update=True)
         if row is None or row.status != QUEUE_STATUS_LEASED or row.lease_expires_at is None:
             return None
         if row.lease_expires_at >= (now or datetime.now(UTC)):
             return None
+        if (row.payload or {}).get(OUTCOME_GUARD_KEY):
+            await self._quarantine_http_outcome(row)
+            return row
         self._assert_transition(row, QUEUE_STATUS_QUEUED)
         row.status = QUEUE_STATUS_QUEUED
         row.lease_owner = None

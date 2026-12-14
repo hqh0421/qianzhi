@@ -153,6 +153,9 @@ async def _await_published_run(*, run_id: str, workspace_id: str, workflow_id: s
                     row = result.scalar_one_or_none()
                     if row is None:
                         return {**pending, "status": "unknown"}
+                    if row.status == "outcome_unknown":
+                        # Quarantine writes both rows atomically; never expose old steps as a receipt.
+                        return {**pending, "status": row.status}
                     if row.status in {"waiting_approval", "paused"}:
                         return {**pending, "status": row.status}
                     if row.status in {"succeeded", "failed", "expired", "cancelled"}:
@@ -462,7 +465,11 @@ class WorkflowToolService:
                 if run.get("pending"):
                     return AgentToolExecutionResult(
                         ok=False,
-                        summary=f"工作流已受理，尚未确认完成（{run['status']}），请勿重复提交：{run['id']}",
+                        summary=(
+                            f"工作流外部请求结果未知，请按运行 ID 核对回执，不要重复提交：{run['id']}"
+                            if run["status"] == "outcome_unknown"
+                            else f"工作流已受理，尚未确认完成（{run['status']}），请勿重复提交：{run['id']}"
+                        ),
                         data={**identity, "runId": run["id"], "status": run["status"], "pending": True,
                               "waitTimedOut": run.get("waitTimedOut", False)},
                     )

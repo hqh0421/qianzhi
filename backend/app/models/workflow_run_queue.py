@@ -48,6 +48,7 @@ QUEUE_STATUS_COMPLETED = "completed"
 QUEUE_STATUS_CANCELLED = "cancelled"
 QUEUE_STATUS_EXPIRED = "expired"
 QUEUE_STATUS_PAUSED = "paused"
+QUEUE_STATUS_OUTCOME_UNKNOWN = "outcome_unknown"
 
 #: 状态机即规范：非法迁移在 repo 层拒绝（AC2）。
 QUEUE_STATUS_TRANSITIONS: dict[str, tuple[str, ...]] = {
@@ -59,6 +60,7 @@ QUEUE_STATUS_TRANSITIONS: dict[str, tuple[str, ...]] = {
     ),
     QUEUE_STATUS_LEASED: (
         QUEUE_STATUS_COMPLETED,
+        QUEUE_STATUS_OUTCOME_UNKNOWN,
         QUEUE_STATUS_CANCELLED,
         QUEUE_STATUS_EXPIRED,
         QUEUE_STATUS_QUEUED,  # 租约过期回收
@@ -66,6 +68,7 @@ QUEUE_STATUS_TRANSITIONS: dict[str, tuple[str, ...]] = {
     ),
     QUEUE_STATUS_PAUSED: (QUEUE_STATUS_QUEUED,),  # 恢复即重新入队
     QUEUE_STATUS_COMPLETED: (),
+    QUEUE_STATUS_OUTCOME_UNKNOWN: (),
     QUEUE_STATUS_CANCELLED: (),
     QUEUE_STATUS_EXPIRED: (),
 }

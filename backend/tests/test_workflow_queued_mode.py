@@ -28,6 +28,7 @@ tests/test_workflow_queue_notify.py。
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import time
 from datetime import UTC, datetime, timedelta
@@ -46,12 +47,15 @@ from app.api.v1 import workflow as workflow_api
 from app.config import settings
 from app.core.agent.tools.registry import AgentToolRegistry
 from app.core.agent.tools.workflow import register_workflow_tools
+from app.core.nodes.base import NodeExecutionResult
+from app.core.nodes.handlers._api import ApiNodeHandler
 from app.core.nodes.registry import create_default_node_registry
 from app.models.workflow_run_queue import (
     QUEUE_STATUS_CANCELLED,
     QUEUE_STATUS_COMPLETED,
     QUEUE_STATUS_EXPIRED,
     QUEUE_STATUS_LEASED,
+    QUEUE_STATUS_OUTCOME_UNKNOWN,
     QUEUE_STATUS_PAUSED,
     QUEUE_STATUS_QUEUED,
     WorkflowRunQueue,
@@ -59,6 +63,9 @@ from app.models.workflow_run_queue import (
 from app.models.workflow_schedule import WorkflowSchedule
 from app.repositories.workflow_run_queue_repository import (
     NOTIFY_CHANNEL,
+    OUTCOME_GUARD_KEY,
+    OUTCOME_UNKNOWN_OUTPUT,
+    QueueRecordMissingError,
     QueueStatusError,
     WorkflowRunQueueRepository,
 )
@@ -1910,3 +1917,154 @@ class TestPublishedQueue:
         with pytest.raises(ValueError, match="snapshot"):
             await definition.executor({"topic": "test"}, session)
         assert not env
+
+
+def _synthetic_http_run(store: dict, *, method: str = "POST"):
+    snapshot = copy.deepcopy(_SNAPSHOT)
+    node = next(node for node in snapshot["nodes"] if node["id"] == "step_a")
+    node["type"] = "api"
+    node["config"] = {
+        "method": method, "url": "https://fixture.invalid/write",
+        "retryCount": 3, "retries": 3, "retryNonIdempotent": True, "retryDelayMs": 0,
+    }
+    payload = {"inputText": "fixture", "workflowId": "wf-resume", "workflowSnapshot": snapshot}
+    row = _queue_row("wfr-http-fixture", owner="wfworker-A", payload=payload)
+    run = _run_row(row.run_id)
+    _seed(store, row, run)
+    return row, run
+
+
+class TestQueuedHttpOutcomeUnknown:
+    async def test_expiry_quarantines_inflight_write_and_discards_late_result(self, env, monkeypatch):
+        row, run = _synthetic_http_run(env)
+        worker = _worker(monkeypatch, env, instance="wfworker-A")
+        monkeypatch.setattr(workflow_service, "_workflow_action_approval", AsyncMock(return_value=None))
+        calls = []
+        entered = asyncio.Event()
+        unblock = asyncio.Event()
+
+        async def fixture(*args):
+            # Only the existing handler is exercised, not its real transport.
+            assert row.payload.get(OUTCOME_GUARD_KEY) is True
+            assert args[-1].disallow_http_replay
+            calls.append("synthetic write applied")
+            entered.set()
+            await unblock.wait()
+            return NodeExecutionResult(status="succeeded", output="late receipt")
+
+        monkeypatch.setattr(ApiNodeHandler, "_do_request", fixture)
+        work = asyncio.create_task(worker._execute_claimed(
+            row.run_id, "ws-1", dict(row.payload), workflow_id="wf-resume", expected_fence=1
+        ))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=2)
+            row.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            session = _FakeFactory(env).create_session()
+            repo = WorkflowRunQueueRepository(session)
+            assert await repo.requeue_on_lease_expiry(row.run_id, workspace_id="another") is None
+            assert await repo.requeue_on_lease_expiry(row.run_id, workspace_id="ws-1") is row
+            assert await repo.claim(lease_owner="wfworker-B") == []
+            assert row.status == run.status == QUEUE_STATUS_OUTCOME_UNKNOWN
+            assert row.lease_owner is None and row.lease_expires_at is None
+            assert run.output == OUTCOME_UNKNOWN_OUTPUT
+            with pytest.raises(QueueStatusError):
+                await repo.resume(row.run_id, workspace_id="ws-1")
+            with pytest.raises(ValueError, match="结果未知"):
+                await workflow_service.retry_workflow_run(
+                    session=session, run_id=row.run_id, workspace_id="ws-1", actor_user_id="u-1"
+                )
+        finally:
+            unblock.set()
+            await asyncio.wait_for(work, timeout=4)
+        assert calls == ["synthetic write applied"]
+        assert run.status == QUEUE_STATUS_OUTCOME_UNKNOWN
+        assert "late receipt" not in run.output and "fixture.invalid" not in run.output
+        monkeypatch.setattr(workflow_tool_service, "session_factory", _FakeFactory(env))
+        view = await workflow_tool_service._await_published_run(
+            run_id=row.run_id, workspace_id="ws-1", workflow_id=run.workflow_id
+        )
+        assert view == {"id": row.run_id, "status": QUEUE_STATUS_OUTCOME_UNKNOWN, "pending": True}
+
+    async def test_uncertain_http_error_is_not_retried_by_handler_or_engine(self, env, monkeypatch):
+        row, run = _synthetic_http_run(env, method="PUT")
+        worker = _worker(monkeypatch, env, instance="wfworker-A")
+        monkeypatch.setattr(workflow_service, "_workflow_action_approval", AsyncMock(return_value=None))
+        calls = []
+
+        async def fixture(*args):
+            calls.append("sent")
+            raise httpx.ReadTimeout("synthetic receipt was lost")
+
+        monkeypatch.setattr(ApiNodeHandler, "_do_request", fixture)
+        await worker._execute_claimed(
+            row.run_id, "ws-1", dict(row.payload), workflow_id="wf-resume", expected_fence=1
+        )
+        assert calls == ["sent"]
+        assert row.status == run.status == QUEUE_STATUS_OUTCOME_UNKNOWN
+        assert run.output == OUTCOME_UNKNOWN_OUTPUT
+
+    async def test_stale_fence_and_wrong_tenant_cannot_mark_dispatch(self, env, monkeypatch):
+        row, _ = _synthetic_http_run(env)
+        worker = _worker(monkeypatch, env, instance="wfworker-A")
+        transport = AsyncMock()
+        monkeypatch.setattr(ApiNodeHandler, "_do_request", transport)
+        repo = WorkflowRunQueueRepository(_FakeFactory(env).create_session())
+        with pytest.raises(QueueRecordMissingError):
+            await repo.mark_http_write_dispatch(
+                row.run_id, workspace_id="another", lease_owner="wfworker-A", fencing_token=1
+            )
+        row.fencing_token = 2
+        with pytest.raises(QueueStatusError):
+            await repo.mark_http_write_dispatch(
+                row.run_id, workspace_id="ws-1", lease_owner="wfworker-A", fencing_token=1
+            )
+        await worker._execute_claimed(
+            row.run_id, "ws-1", dict(row.payload), workflow_id="wf-resume", expected_fence=1
+        )
+        row.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        with pytest.raises(QueueStatusError):
+            await repo.mark_http_write_dispatch(
+                row.run_id, workspace_id="ws-1", lease_owner="wfworker-A", fencing_token=2
+            )
+        assert OUTCOME_GUARD_KEY not in row.payload
+        transport.assert_not_called()
+
+    async def test_successful_http_write_completes_but_get_does_not_set_guard(self, env, monkeypatch):
+        worker = _worker(monkeypatch, env, instance="wfworker-A")
+        monkeypatch.setattr(workflow_service, "_workflow_action_approval", AsyncMock(return_value=None))
+        seen = []
+
+        async def fixture(*args):
+            seen.append(args[-1].disallow_http_replay)
+            return NodeExecutionResult(status="succeeded", output="synthetic success", outputs={"result": "ok"})
+
+        monkeypatch.setattr(ApiNodeHandler, "_do_request", fixture)
+        for method, expected in (("POST", True), ("GET", False)):
+            row, run = _synthetic_http_run(env, method=method)
+            await worker._execute_claimed(
+                row.run_id, "ws-1", dict(row.payload), workflow_id="wf-resume", expected_fence=1
+            )
+            assert row.status == QUEUE_STATUS_COMPLETED and run.status == "succeeded"
+            assert bool(row.payload.get(OUTCOME_GUARD_KEY)) is expected
+        assert seen == [True, False]
+
+    async def test_guarded_redirect_is_not_followed(self, env, monkeypatch):
+        row, run = _synthetic_http_run(env)
+        worker = _worker(monkeypatch, env, instance="wfworker-A")
+        monkeypatch.setattr(workflow_service, "_workflow_action_approval", AsyncMock(return_value=None))
+        requests = []
+        http_client = httpx.AsyncClient
+
+        def transport(request):
+            requests.append(request.url.path)
+            return httpx.Response(307, headers={"location": "/would-duplicate"})
+
+        def with_fixture_transport(**options):
+            return http_client(transport=httpx.MockTransport(transport), **options)
+
+        monkeypatch.setattr(httpx, "AsyncClient", with_fixture_transport)
+        await worker._execute_claimed(
+            row.run_id, "ws-1", dict(row.payload), workflow_id="wf-resume", expected_fence=1
+        )
+        assert requests == ["/write"]
+        assert row.status == run.status == QUEUE_STATUS_OUTCOME_UNKNOWN

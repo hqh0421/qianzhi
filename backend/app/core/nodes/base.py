@@ -21,6 +21,7 @@ class NodeExecutionContext:
     inputs: dict[str, Any] = field(default_factory=dict)
     model_config: Any = None
     session: Any = None
+    disallow_http_replay: bool = False
 
 
 @dataclass

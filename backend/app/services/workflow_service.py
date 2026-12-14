@@ -9,7 +9,8 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
-from dataclasses import dataclass
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -28,6 +29,7 @@ from app.models.workflow_run_queue import (
     QUEUE_STATUS_CANCELLED,
     QUEUE_STATUS_EXPIRED,
     QUEUE_STATUS_LEASED,
+    QUEUE_STATUS_OUTCOME_UNKNOWN,
     QUEUE_STATUS_PAUSED,
     QUEUE_STATUS_QUEUED,
     WorkflowRunQueue,
@@ -35,6 +37,8 @@ from app.models.workflow_run_queue import (
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.workflow_repository import WorkflowRepository
 from app.repositories.workflow_run_queue_repository import (
+    OUTCOME_GUARD_KEY,
+    OUTCOME_UNKNOWN_OUTPUT,
     QueueRecordMissingError,
     QueueStatusError,
     WorkflowRunQueueRepository,
@@ -124,7 +128,25 @@ def take_active_run_snapshot(run_id: str) -> dict:
 
 
 #: 运行行的终态（终态不被取消/暂停回写覆盖）
-_RUN_TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled", "expired"})
+_RUN_TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled", "expired", QUEUE_STATUS_OUTCOME_UNKNOWN})
+
+
+@dataclass
+class QueuedHttpWriteGuard:
+    """Worker-local bridge to the durable guard; keyed to the top-level run."""
+    run_id: str
+    mark_dispatch: Callable[[], Awaitable[None]]
+    lock_result: Callable[[], Awaitable[None]]
+    crossed: bool = False
+
+
+_QUEUED_HTTP_GUARD: ContextVar[QueuedHttpWriteGuard | None] = ContextVar("queued_http_guard", default=None)
+
+
+async def _lock_guarded_result(run_id: str) -> None:
+    guard = _QUEUED_HTTP_GUARD.get()
+    if guard is not None and guard.crossed and guard.run_id == run_id:
+        await guard.lock_result()
 
 
 def build_resume_checkpoint(
@@ -1442,6 +1464,11 @@ async def retry_workflow_run(
     run = await repository.get(run_id, tenant_id=workspace_id)
     if run is None:
         raise ValueError("工作流运行记录不存在。")
+    queued = await WorkflowRunQueueRepository(session).get(run_id, workspace_id=workspace_id)
+    if run.status == QUEUE_STATUS_OUTCOME_UNKNOWN or (
+        queued is not None and (queued.payload or {}).get(OUTCOME_GUARD_KEY)
+    ):
+        raise ValueError(OUTCOME_UNKNOWN_OUTPUT)
     if run.status not in {"failed", "cancelled", "expired"}:
         raise ValueError("只有失败、已取消或已过期的运行可以重试。")
     from app.services.model_service import ModelConfigService
@@ -1790,7 +1817,19 @@ async def _run_workflow_with_slot(
             },
         )
         timeout_seconds = _node_timeout_seconds(node)
-        retry_count = _node_retry_count(node)
+        guard = _QUEUED_HTTP_GUARD.get()
+        guarded_http = (
+            guard is not None and guard.run_id == run_id and node["type"] == "api"
+            and str((node.get("config") or {}).get("method", "GET")).upper() not in {"GET", "HEAD", "OPTIONS"}
+        )
+        if guarded_http:
+            assert guard is not None
+            # This commit is deliberately before the handler, never an asynchronous event callback.
+            await guard.mark_dispatch()
+            guard.crossed = True
+            # Suppress retries in both layers, plus HTTP redirects which could re-send the write.
+            context = replace(context, disallow_http_replay=True)
+        retry_count = 0 if guarded_http else _node_retry_count(node)
         retry_delay_ms = _node_retry_delay_ms(node)
         attempt_count = retry_count + 1
         last_error = ""
@@ -1856,6 +1895,9 @@ async def _run_workflow_with_slot(
                 )
                 if retry_delay_ms > 0:
                     await asyncio.sleep(retry_delay_ms / 1000)
+        if guarded_http and node_result.status != "succeeded":
+            # A timeout or provider error does not prove the side effect did not occur.
+            raise QueueStatusError(OUTCOME_UNKNOWN_OUTPUT)
         agent_approval_requests = (
             node_result.outputs.get("approvalRequests") if isinstance(node_result.outputs, dict) else None
         )
@@ -2022,6 +2064,7 @@ async def _run_workflow_with_slot(
         "artifacts": collect_workflow_run_artifacts(steps),
     }
     if session:
+        await _lock_guarded_result(run_id)
         repository = WorkflowRunRepository(session)
         existing = await repository.get(run_id, tenant_id=workspace_id)
         if existing:
@@ -2183,6 +2226,7 @@ async def _pause_workflow_for_approval(
         },
         "checkpoint": checkpoint,
     }
+    await _lock_guarded_result(run_id)
     repository = WorkflowRunRepository(session)
     existing = await repository.get(run_id, tenant_id=workspace_id)
     if existing:

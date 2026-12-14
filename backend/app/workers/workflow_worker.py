@@ -54,6 +54,7 @@ from app.config import settings
 from app.db.session_factory import session_factory
 from app.libs.logging import get_logger
 from app.repositories.workflow_run_queue_repository import (
+    OUTCOME_GUARD_KEY,
     QueueStatusError,
     WorkflowRunQueueRepository,
 )
@@ -224,6 +225,26 @@ async def _invoke_executor(claim: _Claim, resume_checkpoint: dict | None) -> dic
         else:
             input_text = str(claim.payload.get("inputText") or "")
             model_config = await _load_model_config(session, claim.workspace_id)
+
+        async def mark_dispatch() -> None:
+            async with session_factory.create_session() as guard_session:
+                await WorkflowRunQueueRepository(guard_session).mark_http_write_dispatch(
+                    claim.run_id, workspace_id=claim.workspace_id,
+                    lease_owner=claim.lease_owner, fencing_token=claim.fencing_token,
+                )
+                await guard_session.commit()
+
+        async def lock_result() -> None:
+            await WorkflowRunQueueRepository(session).require_live_claim(
+                claim.run_id, workspace_id=claim.workspace_id,
+                lease_owner=claim.lease_owner, fencing_token=claim.fencing_token,
+            )
+
+        guard = workflow_service.QueuedHttpWriteGuard(
+            claim.run_id, mark_dispatch, lock_result,
+            crossed=bool(claim.payload.get(OUTCOME_GUARD_KEY)),
+        )
+        guard_token = workflow_service._QUEUED_HTTP_GUARD.set(guard)
         token = _workflow_call_chain.set((claim.workflow_id,))
         try:
             result = await workflow_service.run_workflow(
@@ -244,6 +265,7 @@ async def _invoke_executor(claim: _Claim, resume_checkpoint: dict | None) -> dic
             )
         finally:
             _workflow_call_chain.reset(token)
+            workflow_service._QUEUED_HTTP_GUARD.reset(guard_token)
         # 引擎尾部 update-or-create 只 flush 不提交（API 路径同样由调用方 commit）
         await session.commit()
         return result
@@ -422,6 +444,13 @@ async def _finalize(
     from app.services import workflow_service
 
     try:
+        if outcome in {"failed", "paused", "cancelled"} and await repo.quarantine_guarded_claim(
+            claim.run_id, workspace_id=claim.workspace_id,
+            lease_owner=claim.lease_owner, fencing_token=claim.fencing_token,
+        ):
+            workflow_service.take_active_run_snapshot(claim.run_id)
+            await session.commit()
+            return
         if outcome in ("waiting_approval", "approval_expired"):
             outcome = await _resolve_approval_wait(session, repo, claim)
         if outcome == "paused":
@@ -451,7 +480,10 @@ async def _finalize(
         await session.rollback()
 
 
-async def _execute_claimed(run_id: str, workspace_id: str, payload: dict, *, workflow_id: str | None = None) -> None:
+async def _execute_claimed(
+    run_id: str, workspace_id: str, payload: dict, *,
+    workflow_id: str | None = None, expected_fence: int | None = None,
+) -> None:
     """执行单个已认领 run：heartbeat + 取消/暂停 watcher + 既有执行器 + fencing 收口。
 
     审批等待（03-5）：执行器返回挂起信号（``status == "waiting_approval"``）不记 completed，
@@ -463,7 +495,10 @@ async def _execute_claimed(run_id: str, workspace_id: str, payload: dict, *, wor
     async with session_factory.create_session() as session:
         repo = WorkflowRunQueueRepository(session)
         row = await repo.get(run_id, workspace_id=workspace_id)
-        if row is None or row.status != "leased":
+        if row is None or row.status != "leased" or (
+            expected_fence is not None
+            and (row.fencing_token != expected_fence or row.lease_owner != INSTANCE_ID)
+        ):
             logger.info("Run skipped (not leased): run=%s status=%s", run_id, row.status if row else "?")
             return
         claim = _Claim(
@@ -572,10 +607,12 @@ async def run_worker_tick() -> int:
         expired = await repo.expired_leases(limit=20)
         requeued = 0
         for row in expired:
-            if row.workspace_id and await repo.requeue_on_lease_expiry(
-                row.run_id, workspace_id=row.workspace_id, reason="lease expired"
-            ) is not None:
-                requeued += 1
+            if row.workspace_id:
+                settled = await repo.requeue_on_lease_expiry(
+                    row.run_id, workspace_id=row.workspace_id, reason="lease expired"
+                )
+                if settled is not None and settled.status == "queued":
+                    requeued += 1
         await session.commit()
         if requeued:
             logger.warning("Requeued expired leases: count=%d", requeued)
@@ -596,7 +633,8 @@ async def run_worker_tick() -> int:
     async def _bounded(row) -> None:
         async with semaphore:
             await _execute_claimed(
-                row.run_id, row.workspace_id, dict(row.payload or {}), workflow_id=row.workflow_id
+                row.run_id, row.workspace_id, dict(row.payload or {}),
+                workflow_id=row.workflow_id, expected_fence=row.fencing_token,
             )
 
     await asyncio.gather(*(_bounded(row) for row in claimed))

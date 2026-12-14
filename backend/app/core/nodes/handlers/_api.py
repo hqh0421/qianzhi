@@ -87,7 +87,7 @@ class ApiNodeHandler(BaseNodeHandler):
         timeout_seconds = timeout_raw / 1000.0 if timeout_raw > 600 else timeout_raw
 
         # Retry
-        max_retries = int(config.get("retries", 0))
+        max_retries = 0 if context.disallow_http_replay else int(config.get("retries", 0))
         retry_delay_ms = float(config.get("retryDelayMs", 500))
         retry_max_delay_ms = float(config.get("retryMaxDelayMs", 30000))
         retry_non_idempotent = coerce_bool(config.get("retryNonIdempotent", False), False)
@@ -125,7 +125,9 @@ class ApiNodeHandler(BaseNodeHandler):
     async def _do_request(self, method, url, headers, body, form_data, cookies, auth, timeout_seconds, config, context):
         import httpx
 
-        async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=True, auth=auth) as client:
+        async with httpx.AsyncClient(
+            timeout=timeout_seconds, follow_redirects=not context.disallow_http_replay, auth=auth
+        ) as client:
             request_kwargs = {"method": method, "url": url, "headers": headers}
             if cookies:
                 request_kwargs["cookies"] = cookies
@@ -156,6 +158,8 @@ class ApiNodeHandler(BaseNodeHandler):
                             headers.setdefault("Content-Type", "text/plain; charset=utf-8")
 
             response = await client.request(**request_kwargs)
+            if context.disallow_http_replay and not response.is_success:
+                return NodeExecutionResult(status="failed", error="外部写请求未收到成功响应。")
 
             content_length = response.headers.get("content-length")
             if content_length and int(content_length) > self.MAX_RESPONSE_BODY_BYTES:
