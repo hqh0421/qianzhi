@@ -12,6 +12,7 @@ from app.api.v1.identity import (
 )
 from app.config import settings
 from app.db.session_factory import session_factory
+from app.libs.encryption import mask_header_map
 from app.libs.logging import get_logger
 from app.repositories.workspace_skill_repository import WorkspaceSkillRepository
 from app.schemas.agent_registry import (
@@ -58,6 +59,43 @@ def _skill_response(item) -> WorkspaceSkillSchema:
     execution = get_skill_execution_config(item)
     return WorkspaceSkillSchema.model_validate(item).model_copy(
         update={"execution": execution, "executable": bool(execution)}
+    )
+
+
+def _mcp_server_response(item) -> WorkspaceMcpServerSchema:
+    """Serialize MCP server with non-safelisted headers masked (never mutates ORM)."""
+    return WorkspaceMcpServerSchema.model_validate(
+        {
+            "id": item.id,
+            "workspaceId": item.workspace_id,
+            "name": item.name,
+            "description": item.description or "",
+            "endpoint": item.endpoint or "",
+            "headers": mask_header_map(item.headers or {}),
+            "enabled": bool(item.enabled),
+        }
+    )
+
+
+def _mcp_tool_response(item) -> WorkspaceMcpToolSchema:
+    """Serialize MCP tool with config.headers masked (never mutates ORM)."""
+    config = dict(item.config or {})
+    if isinstance(config.get("headers"), dict):
+        config["headers"] = mask_header_map(config.get("headers"))
+    return WorkspaceMcpToolSchema.model_validate(
+        {
+            "id": item.id,
+            "serverId": item.server_id,
+            "workspaceId": item.workspace_id,
+            "name": item.name,
+            "title": item.title or "",
+            "description": item.description or "",
+            "toolName": item.tool_name or "",
+            "inputSchema": dict(item.input_schema or {}),
+            "config": config,
+            "enabled": bool(item.enabled),
+            "exposed": bool(item.exposed),
+        }
     )
 
 
@@ -580,7 +618,7 @@ async def list_workspace_mcp_servers(context: WorkspaceContext = Depends(current
     session = session_factory.create_session()
     try:
         return [
-            WorkspaceMcpServerSchema.model_validate(item)
+            _mcp_server_response(item)
             for item in await WorkspaceMcpService(session).list_servers(context.workspace_id)
         ]
     finally:
@@ -599,7 +637,10 @@ async def upsert_workspace_mcp_server(
         payload["workspace_id"] = context.workspace_id
         record = await WorkspaceMcpService(session).save_server(payload)
         await session.commit()
-        return WorkspaceMcpServerSchema.model_validate(record)
+        return _mcp_server_response(record)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception:
         await session.rollback()
         logger.exception("Upsert workspace MCP server failed")
@@ -632,7 +673,7 @@ async def list_workspace_mcp_tools(context: WorkspaceContext = Depends(current_w
     session = session_factory.create_session()
     try:
         items = await WorkspaceMcpService(session).list_tools(context.workspace_id)
-        return [WorkspaceMcpToolSchema.model_validate(tool) for tool, _server in items]
+        return [_mcp_tool_response(tool) for tool, _server in items]
     finally:
         await session.close()
 
@@ -653,7 +694,10 @@ async def upsert_workspace_mcp_tool(
         payload["workspace_id"] = context.workspace_id
         record = await WorkspaceMcpService(session).save_tool(payload)
         await session.commit()
-        return WorkspaceMcpToolSchema.model_validate(record)
+        return _mcp_tool_response(record)
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception:
         await session.rollback()
         logger.exception("Upsert workspace MCP tool failed")
@@ -707,7 +751,7 @@ async def set_workspace_mcp_server_enabled(
             metadata={"serverName": record.name},
         )
         await session.commit()
-        return WorkspaceMcpServerSchema.model_validate(record)
+        return _mcp_server_response(record)
     except HTTPException:
         await session.rollback()
         raise
@@ -745,7 +789,7 @@ async def set_workspace_mcp_tool_enabled(
             metadata={"toolName": record.name, "serverId": record.server_id},
         )
         await session.commit()
-        return WorkspaceMcpToolSchema.model_validate(record)
+        return _mcp_tool_response(record)
     except HTTPException:
         await session.rollback()
         raise
@@ -775,7 +819,16 @@ async def discover_mcp_tools(
 
     endpoint = body.get("endpoint")
     command = body.get("command")
-    headers = body.get("headers")
+    raw_headers = body.get("headers")
+    headers = (
+        {
+            str(k): str(v)
+            for k, v in raw_headers.items()
+            if str(k).lower() not in {"x-qianzhi-workspace-id", "x-qianzhi-actor-id"} and v is not None
+        }
+        if isinstance(raw_headers, dict)
+        else raw_headers
+    )
     env = body.get("env")
     cwd = body.get("cwd")
 

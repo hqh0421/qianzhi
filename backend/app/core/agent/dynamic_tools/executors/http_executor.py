@@ -7,8 +7,9 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 import httpx
 
 from app.config import settings
+from app.core.agent.dynamic_tools.executors.mcp_executor import _render_headers_safely
 from app.core.agent.tools.registry import AgentToolExecutionResult
-from app.libs.outbound_url import validate_outbound_url
+from app.libs.outbound_url import request_with_response_limit, validate_outbound_url
 
 _MAX_REDIRECTS = 5
 
@@ -32,7 +33,7 @@ async def execute_http_tool(tool_config: dict[str, Any], payload: dict[str, Any]
     if not url:
         return AgentToolExecutionResult(ok=False, summary="动态 HTTP 工具缺少 URL", errors=["config.url is required"])
 
-    headers = _render_value(tool_config.get("headers") or {}, payload)
+    headers = _render_headers_safely(tool_config.get("headers") or {}, payload)
     query = _render_value(tool_config.get("query") or {}, payload)
     body_template = tool_config.get("body")
     body = _render_value(body_template, payload) if body_template not in (None, "") else payload
@@ -45,7 +46,15 @@ async def execute_http_tool(tool_config: dict[str, Any], payload: dict[str, Any]
         )
         async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=False, trust_env=False) as client:
             for redirect_count in range(_MAX_REDIRECTS + 1):
-                response = await client.request(method, current_url, headers=headers, params=query, json=body)
+                response = await request_with_response_limit(
+                    client,
+                    method,
+                    current_url,
+                    max_bytes=settings.integration_max_response_bytes,
+                    headers=headers,
+                    params=query,
+                    json=body,
+                )
                 if not response.is_redirect:
                     break
                 location = response.headers.get("location", "")

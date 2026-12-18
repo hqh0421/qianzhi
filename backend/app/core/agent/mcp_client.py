@@ -28,7 +28,7 @@ import httpx
 
 from app.config import settings
 from app.libs.logging import get_logger
-from app.libs.outbound_url import validate_outbound_url
+from app.libs.outbound_url import OutboundUrlError, request_with_response_limit, validate_outbound_url
 
 # public scope 的进程内工具缓存：键 = 传输类型+端点/命令，值 = (到期时钟, 工具列表)
 _PUBLIC_TOOLS_CACHE: dict[str, tuple[float, list[Any]]] = {}
@@ -219,8 +219,11 @@ class HttpMcpTransport(McpTransport):
                 allow_private_network=settings.integration_allow_private_network,
             )
             for redirect_count in range(_MAX_HTTP_REDIRECTS + 1):
-                response = await self._client.post(
+                response = await request_with_response_limit(
+                    self._client,
+                    "POST",
                     current_endpoint,
+                    max_bytes=settings.integration_max_response_bytes,
                     headers=headers,
                     json=request,
                 )
@@ -233,6 +236,8 @@ class HttpMcpTransport(McpTransport):
                     urljoin(str(response.url), location),
                     allow_private_network=settings.integration_allow_private_network,
                 )
+        except OutboundUrlError as exc:
+            raise McpError(str(exc)) from exc
         except httpx.TimeoutException as exc:
             raise McpError(f"MCP HTTP timeout after {self._timeout}s: {self._endpoint}") from exc
         except httpx.RequestError as exc:

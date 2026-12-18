@@ -169,8 +169,12 @@ class Settings(BaseSettings):
 
     # 外部 Skill/MCP 接入默认只允许公网 HTTPS；私网接入需由部署者显式开启。
     integration_allow_private_network: bool = False
+    integration_max_response_bytes: int = 2 * 1024 * 1024
     skill_import_max_bytes: int = 20 * 1024 * 1024
+    skill_load_require_verified: bool = True
+    agent_allow_full_access: bool = False
     mcp_stdio_enabled: bool = False
+    mcp_propagate_caller_context: bool = True
 
     # skill filePath 能力的本地文件根目录(绝对路径)。留空 = 禁用该能力。
     # 安全要求: 不得为文件系统根目录;文件按 <root>/<workspace_id>/ 隔离。

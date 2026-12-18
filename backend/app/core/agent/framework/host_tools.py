@@ -15,9 +15,10 @@ from typing import Any
 from pydantic import BaseModel, create_model
 
 from app.core.agent.abort import AbortError
+from app.core.agent.dynamic_tools.executors.mcp_executor import trusted_caller_scope
 from app.core.agent.engine import HostTool, execution_identity, request_approval
 from app.core.agent.framework.contracts import AgentDefinition, AgentExecutionContext, NativeAgentEvent
-from app.core.agent.tool_safety import requires_confirmation
+from app.core.agent.tool_safety import requires_confirmation, resolve_effective_approval_mode
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolRegistry
 
 RESERVED = frozenset(
@@ -162,6 +163,7 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
         if "require_approval" in rules or requires_confirmation(
             definition.name,
             arguments,
+            approval_mode=resolve_effective_approval_mode("risk_only"),
             definition=definition,
         ):
             key = digest([host.thread_id, host.binding, qianzhi_call_id, definition.name, arguments])
@@ -209,31 +211,35 @@ def adapt_tool(definition: AgentToolDefinition, registry: AgentToolRegistry) -> 
                     "conversationId": host.context.conversation_id,
                     "trusted_actor_id": host.context.actor_user_id,
                 }
-                if host.persistence_lease is None:
-                    result = await registry.execute(
-                        definition.name,
-                        arguments,
-                        session=host.context.session,
-                        runtime_context=context_payload,
-                    )
-                elif host.context.session_factory is None:
-                    result = await registry.execute(definition.name, arguments, runtime_context=context_payload)
-                else:
-                    # Durable contract: every call owns a fresh session. The business transaction
-                    # commits before the ledger records the result, so a recorded outcome can never be
-                    # rolled back afterwards. A failed call rolls back its own flushes; the failure
-                    # result itself is still recorded by the ledger.
-                    async with host.context.session_factory() as session:
+                with trusted_caller_scope(
+                    workspace_id=host.context.workspace_id,
+                    actor_id=host.context.actor_user_id,
+                ):
+                    if host.persistence_lease is None:
                         result = await registry.execute(
                             definition.name,
                             arguments,
-                            session=session,
+                            session=host.context.session,
                             runtime_context=context_payload,
                         )
-                        if result.ok:
-                            await session.commit()
-                        else:
-                            await session.rollback()
+                    elif host.context.session_factory is None:
+                        result = await registry.execute(definition.name, arguments, runtime_context=context_payload)
+                    else:
+                        # Durable contract: every call owns a fresh session. The business transaction
+                        # commits before the ledger records the result, so a recorded outcome can never be
+                        # rolled back afterwards. A failed call rolls back its own flushes; the failure
+                        # result itself is still recorded by the ledger.
+                        async with host.context.session_factory() as session:
+                            result = await registry.execute(
+                                definition.name,
+                                arguments,
+                                session=session,
+                                runtime_context=context_payload,
+                            )
+                            if result.ok:
+                                await session.commit()
+                            else:
+                                await session.rollback()
                 await host.emit(
                     "tool",
                     "completed",

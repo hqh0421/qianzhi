@@ -12,6 +12,7 @@ from app.services.agent_profiles.super_agent_profile import (
     build_default_super_agent_tool_configs,
 )
 
+
 class AgentNodeHandler:
     node_type = "agent"
 
@@ -62,6 +63,7 @@ class AgentNodeHandler:
             workspace_id=context.workspace_id,
             session=context.session,
             approval_mode="full_access" if context.workflow_approval_granted else "risk_only",
+            allow_full_access=bool(context.workflow_approval_granted),
             resume_snapshot=context.inputs.get("agentResumeSnapshot") if isinstance(context.inputs.get("agentResumeSnapshot"), dict) else None,
             approved_tool_call_keys={str(context.inputs.get("approvedAgentToolKey"))}
             if context.workflow_approval_granted and context.inputs.get("approvedAgentToolKey") else None,

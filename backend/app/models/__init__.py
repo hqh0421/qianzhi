@@ -4,7 +4,6 @@ from app.models.agent_runtime_state import AgentRuntimeState
 from app.models.agent_trigger import AgentTrigger, AgentTriggerRun
 from app.models.business_delivery_receipt import BusinessDeliveryReceipt
 from app.models.conversation import Conversation, ConversationMessage
-from app.models.workspace_directory_binding import WorkspaceDirectoryBinding
 from app.models.data_table import DataTable, DataTableRow
 from app.models.dynamic_tool import DynamicTool
 from app.models.embedding_cache import EmbeddingCache
@@ -45,6 +44,7 @@ from app.models.model_marketplace import (
     ModelMarketplaceProvider,
     ModelMarketplaceSync,
 )
+from app.models.oidc_binding_ticket import OidcBindingTicket
 from app.models.rpa_browser_task import RpaBrowserCheckpoint, RpaBrowserStep, RpaBrowserTask
 from app.models.workflow import Workflow, WorkflowEdge, WorkflowNode
 from app.models.workflow_checkpoint import WorkflowCheckpoint
@@ -53,6 +53,7 @@ from app.models.workflow_schedule import WorkflowSchedule
 from app.models.workflow_tool import WorkflowTool, WorkflowToolRevision
 from app.models.workflow_tool_api_key import WorkflowToolApiKey
 from app.models.workspace_agent import WorkspaceAgent, WorkspaceAgentBinding, WorkspaceAgentRevision
+from app.models.workspace_directory_binding import WorkspaceDirectoryBinding
 from app.models.workspace_file import WorkspaceFile
 from app.models.workspace_mcp import WorkspaceMcpServer, WorkspaceMcpTool
 from app.models.workspace_skill import WorkspaceSkill
@@ -100,6 +101,7 @@ __all__ = [
     "IntegrationReleaseOperation",
     "ModelConfig",
     "ModelProviderConfig",
+    "OidcBindingTicket",
     "ModelMarketplaceModel",
     "ModelMarketplaceProvider",
     "ModelMarketplaceSync",

@@ -8,6 +8,7 @@ from uuid import uuid4
 from pydantic import Field, create_model
 from sqlalchemy import select
 
+from app.config import settings
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult
 from app.core.file_system.service import FileService
 from app.libs.logging import get_logger
@@ -387,6 +388,13 @@ class WorkspaceSkillService:
                     ok=False,
                     summary=f"Skill 不存在: {requested_name}",
                     errors=[f'skill "{requested_name}" not found'],
+                )
+            if settings.skill_load_require_verified and skill.trust_status != "verified":
+                return AgentToolExecutionResult(
+                    ok=False,
+                    summary=f"Skill 尚未通过信任审核，禁止加载指令: {skill.name}",
+                    errors=["skill_trust_not_verified"],
+                    data={"skillName": skill.name, "trustStatus": skill.trust_status},
                 )
 
             package = None
@@ -917,6 +925,13 @@ class WorkspaceSkillService:
                     ok=False,
                     summary=f"Skill 不存在或未启用: {skill_name}",
                     errors=[f'skill "{skill_name}" not found or disabled'],
+                )
+            if settings.skill_load_require_verified and skill.trust_status != "verified":
+                return AgentToolExecutionResult(
+                    ok=False,
+                    summary=f"Skill 尚未通过信任审核，禁止查看指令与源码: {skill.name}",
+                    errors=["skill_trust_not_verified"],
+                    data={"skillName": skill.name, "trustStatus": skill.trust_status},
                 )
             package = None
             if skill.package_object_key:

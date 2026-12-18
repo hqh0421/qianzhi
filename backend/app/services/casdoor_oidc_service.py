@@ -4,22 +4,24 @@
 identity_service 与 auth 路由完成——Casdoor 故障只影响新登录，
 已签发会话（AuthSession）不受影响（统一登录改造方案 §0）。
 
-绑定票据：进程内字典（5 分钟 TTL、一次性），仅够试点与单实例使用；
-多实例/公网部署前必须换 Redis 或落库。
+绑定票据：经 PostgreSQL ``oidc_binding_tickets`` 表持久化存储（SHA-256 哈希、
+5 分钟 TTL、原子单次消费），支持多实例与重启恢复（12/4.1b）。
 """
 
 from __future__ import annotations
 
+import hashlib
 import secrets
-import time
-from typing import Any
+from datetime import datetime, timedelta, timezone
 
 import httpx
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.models.oidc_binding_ticket import OidcBindingTicket
 
 _TICKET_TTL_SECONDS = 300
-_BINDING_TICKETS: dict[str, dict[str, Any]] = {}
 
 
 class CasdoorOidcError(ValueError):
@@ -82,18 +84,42 @@ async def exchange_and_fetch_profile(code: str, code_verifier: str, redirect_uri
     }
 
 
-def create_binding_ticket(profile: dict[str, str]) -> str:
+def _hash_ticket(ticket: str) -> str:
+    return hashlib.sha256(ticket.encode("utf-8")).hexdigest()
+
+
+async def create_binding_ticket(session: AsyncSession, profile: dict[str, str]) -> str:
+    """Persist a single-use binding ticket hash in PostgreSQL and clean expired rows."""
+    now = datetime.now(timezone.utc)
+    await session.execute(delete(OidcBindingTicket).where(OidcBindingTicket.expires_at < now))
     ticket = secrets.token_urlsafe(24)
-    _BINDING_TICKETS[ticket] = {"profile": profile, "expires_at": time.monotonic() + _TICKET_TTL_SECONDS}
-    # 顺手清理过期票据，防字典无界增长
-    now = time.monotonic()
-    for key in [k for k, v in _BINDING_TICKETS.items() if v["expires_at"] < now]:
-        _BINDING_TICKETS.pop(key, None)
+    session.add(
+        OidcBindingTicket(
+            ticket_hash=_hash_ticket(ticket),
+            profile=dict(profile),
+            expires_at=now + timedelta(seconds=_TICKET_TTL_SECONDS),
+        )
+    )
+    await session.flush()
     return ticket
 
 
-def consume_binding_ticket(ticket: str) -> dict[str, str] | None:
-    hit = _BINDING_TICKETS.pop(ticket, None)
-    if not hit or hit["expires_at"] < time.monotonic():
+async def consume_binding_ticket(session: AsyncSession, ticket: str) -> dict[str, str] | None:
+    """Atomically consume a valid, unexpired binding ticket once."""
+    normalized = str(ticket or "").strip()
+    if not normalized:
         return None
-    return hit["profile"]
+    now = datetime.now(timezone.utc)
+    stmt = (
+        delete(OidcBindingTicket)
+        .where(
+            OidcBindingTicket.ticket_hash == _hash_ticket(normalized),
+            OidcBindingTicket.expires_at >= now,
+        )
+        .returning(OidcBindingTicket.profile)
+    )
+    result = await session.execute(stmt)
+    profile = result.scalar_one_or_none()
+    if not isinstance(profile, dict):
+        return None
+    return {str(k): str(v) for k, v in profile.items()}

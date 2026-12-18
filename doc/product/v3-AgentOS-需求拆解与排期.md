@@ -324,7 +324,7 @@ WP 共 27 个：03 组 6、PLAN 组 6、H03/H04 组 4、18 组 4、FRZ 组 2、C
 | C5 | 总纲“版本域”节：v2 = 阶段一+二承载代、收口判据 = 计划一等数据结构完成、原 v3.0 工作流生产化前移并入 v2；映射表 v3.0 行（同为 2026-12-04 裁决）：v3.0 = 阶段一·语义基座且含 03 三项；v2 封板（v2.11.0）实际未含计划数据结构与 03 三项 | 按映射表 v3.0 行拆解（2026-12-08 用户指示） | 总纲版本域节与 v2 封板登记的表述回写（v2 收口判据在封板时未达成，需说明归属） |
 | C6 | “存量只读兼容”无精确定义（存量流程可否继续运行、可否编辑参数、可否新增冻结节点） | 缺省（保守）：可打开、可读、可按原样运行；禁止新增冻结节点；存量冻结节点参数可编辑 | 是否收紧为完全只读或放宽 |
 | C7 | 组合 Creator 面向终端用户/个人；既有 MCP server 接入为工作区级资源且需 `integration.manage` 能力 | v3.0 不改权限，复用工作区级接入面 | 是否开放个人级 server 接入（涉及 SSRF/凭据/配额安全面）或向普通成员开放该能力 |
-| C8 | 计划级批准与步骤级围栏的关系未裁决：批准的计划执行时 risk_only 挂起是否免除；既有 workflow 语义为“批准后 Agent 节点 full_access”（`_agent.py`） | 缺省（保守）：计划批准不免除 risk_only 步骤挂起（围栏永驻） | 对齐既有“批准即 full_access”还是维持保守 |
+| C8 | 计划级批准与步骤级围栏的关系未裁决：批准的计划执行时 risk_only 挂起是否免除；既有 workflow 语义为“批准后 Agent 节点 full_access”（`_agent.py`） | 缺省（保守）：计划批准不免除 risk_only 步骤挂起（围栏永驻）；**已通过 V30Z-SEC-3 收口** | 对齐既有“批准即 full_access”还是维持保守 |
 | C9 | 会话裁尾对“计划”这一新产物类型的影响未定义（[PRD 02](../prd/v2/02-agent-conversation.md) §10.1 产物回退分级只列文件/工作流/RPA 三类） | v3.0 只登记现状行为（V30-WP-02-1 AC4），不实现处置 | 计划归入可逆/留痕/不可逆哪一级 |
 | C10 | [PRD 02](../prd/v2/02-agent-conversation.md) §10.1“产物清单卡片 UI 归模块 20 二期工作区”，映射表 v3.1 行未列 | 暂并入 V31-WP-20-1 产物 tab | 是否计入 v3.1 覆盖需求号 |
 
@@ -362,9 +362,24 @@ WP 共 27 个：03 组 6、PLAN 组 6、H03/H04 组 4、18 组 4、FRZ 组 2、C
 | 03-6 AC2 双 Worker 8 小时故障演练 | 验收 | 长时探针已入库；完整演练待执行 | 2027-02-15～02-26 独立专项，先执行单次恢复回归，长时验收随后排入独立环境 | 回填 03-6 AC2 |
 | 18/FR-6 两夜 soak、多实例负载与 24 小时长稳 | 验收 | 测试工具链已在，待独立环境 | 2027-02-15～02-26 独立专项，环境未到位则重排并保留待验收状态；若客户负载提前增长，在扩大流量前提早验证 | 回填 18/FR-6 |
 | OTLP exporter 接生产采集 | 执行 | 映射层默认关闭，生产接线未做 | 随生产部署 | — |
-| 12/4.1b 绑定票据落库 / Redis | 代码 | `casdoor_oidc_service.py` 进程内字典（5 分钟 TTL）；该卡边界条款，多实例 / 公网部署前必须完成 | v3.0 收口批次内 | v3.0.z（范围补全随 patch 携带，先登记后构建） |
+| 12/4.1b 绑定票据落库 / Redis | 代码 | 登记为 **`V30Z-SEC-5`**：`casdoor_oidc_service.py` 进程内字典迁至 PG `oidc_binding_tickets` 表（SHA-256 哈希 + 原子消费），多实例 / 公网部署前必须完成 | v3.0.z 安全收口门禁专项 | v3.0.z（范围补全随 patch 携带，先登记后构建） |
+| v3.0.z 安全收口门禁专项（V30Z-SEC-1~5） | 代码 | 补齐 MCP/DynamicTool 凭据加密脱敏与 SSRF、未认证 Skill 加载门禁、full_access 部署开关收口、可信上下文透传与响应体积上限、OIDC 票据落库（见 §9.2.1） | 2026-12-18 专项 | v3.0.z（先登记后开发，独立聪明模型验收） |
 | 16/FR-15 发布后监控告警与回滚 | 代码 | 未开发（模块 16 期二） | v3.3 | v3.3（V32-WP-16-4） |
 | 配置策略 C1 / C5 / C6 | 代码 | C1 P0、C5 P1、C6 P1 未完成（[配置策略](../tech/platform/CONFIGURATION_STRATEGY.md)排期表），无需求卡 | 补卡后定 | 【待拍板】归属模块；补卡前不进版本 |
+
+#### 9.2.1 v3.0.z 安全收口门禁专项（2026-12-18 增补）
+
+> 依据代码级安全审计：既有代码已具备 `mcp_stdio_enabled=False` 拦截、`validate_outbound_url` SSRF 防护、`WorkspaceSkillRunnerService` 脚本执行 `trust_status=="verified"` 门禁与 `approval_key` 参数绑定确认；本节登记排期尚未覆盖的 5 项 P0 安全收口项（补丁归属 `v3.0.z`，不占 minor 位）。
+
+| WP | 内容 | 交付物 | 验收项 | 依赖 | 状态 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| V30Z-SEC-1 | MCP / DynamicTool 凭据加密落库与接口脱敏 + DynamicTool/MCP 写入侧 SSRF 校验：非安全白名单 header 与 `auth_config` 敏感字段经 `encrypt_secret` 密文存储、掩码回写保留原密文、API 响应脱敏（不修改 ORM 实例）；`save_tool` 写入侧校验 HTTP/MCP URL（含模板占位符安全校验，禁协议/主机名占位符） | `app/libs/encryption.py`、`app/libs/outbound_url.py`、`workspace_mcp_service.py`、`agent_registry.py`、`dynamic_tools/service.py`、`api/v1/agent.py` | **AC1**〔单测〕配置 `API_ENCRYPTION_KEY` 后落库值为 `enc:v1:` 密文；掩码 `"••••"` 回写不覆盖原密文<br>**AC2**〔单测〕GET/POST MCP server/tool 与 DynamicTool 目录均返回掩码，运行时解密合并发往下游<br>**AC3**〔单测〕DynamicTool/MCP 写入侧拦截私网 IP、内联账密与模板 URL 绕过 | 无 | 已验收（2026-12-18） |
+| V30Z-SEC-2 | 未认证 Skill 提示词与源码查看门禁：新增 `skill_load_require_verified: bool = True`，默认拒绝 `load_user_skill`（含 `resource_path`）与 `inspect_workspace_skill` 访问 `trust_status != "verified"` 的 Skill 正文与文件，阻断未审核 Skill 的 Prompt Injection | `app/config.py`、`workspace_skill_service.py` | **AC1**〔单测〕默认 `skill_load_require_verified=True` 时 `unverified` Skill 在 `load_user_skill` 与 `inspect_workspace_skill` 均返回 `skill_trust_not_verified`；`verified` 放行；开关关闭时放行 | 无 | 已验收（2026-12-18） |
+| V30Z-SEC-3 | 部署级 `full_access` 开关收口：新增 `agent_allow_full_access: bool = False`，通过 `resolve_effective_approval_mode` 在 `AgentRuntime`、`subagent` 与 `host_tools` 入口将未授权的 `full_access` 强制降级为 `risk_only`；保持 `requires_confirmation` 纯函数语义与工作流已批准节点行为；确认钉住计划维持 C8 保守口径 | `app/config.py`、`tool_safety.py`、`runtime.py`、`subagent.py`、`host_tools.py`、`nodes/handlers/_agent.py` | **AC1**〔单测〕`agent_allow_full_access=False` 时 `resolve_effective_approval_mode("full_access")=="risk_only"`，且 `AgentRuntime` 与 `run_subagent` 对 `file_delete` 挂起确认，正常 `approval_state_id` 恢复校验不旁路<br>**AC2**〔单测〕`test_agent_v1_guardrails.py` 与 `test_workflow_human_approval.py` 全绿 | 无 | 已验收（2026-12-18） |
+| V30Z-SEC-4 | 可信调用者上下文透传与流式外部响应体积上限：新增 `mcp_propagate_caller_context: bool = True` 与 `integration_max_response_bytes: int = 2097152`；在 `runtime`、`subagent` 与 `host_tools` 注入 `trusted_caller_scope`，MCP/HTTP 出站与 `/mcp/discover` 剥离伪造 `X-Qianzhi-Workspace-Id` / `X-Qianzhi-Actor-Id` 后注入服务端可信值，且禁止 LLM 参数渲染进 `Authorization` / `X-Qianzhi-*`；MCP/HTTP 响应经 `request_with_response_limit` 流式读取并在超限时立刻中止 | `app/config.py`、`app/libs/outbound_url.py`、`mcp_executor.py`、`mcp_client.py`、`http_executor.py`、`workspace_mcp_service.py`、`dynamic_tools/service.py`、`runtime.py`、`subagent.py`、`host_tools.py`、`agent_registry.py` | **AC1**〔单测〕外部伪造 `X-Qianzhi-*` 头被剥离并替换为可信值；模板变量不注入敏感 header<br>**AC2**〔单测〕无 `Content-Length` 的分块超大 MCP/HTTP 响应在流式读取超限块时立刻中止并报错 | 无 | 已验收（2026-12-18） |
+| V30Z-SEC-5 | Casdoor OIDC 绑定票据持久化落库（原 §9.2 `12/4.1b`）：移除内存字典 `_BINDING_TICKETS`，新增 `oidc_binding_tickets` 表（`ticket_hash` SHA-256 主键、`profile` JSONB、`expires_at`），实现原子单次消费与过期清理 | `app/models/__init__.py`、`app/models/oidc_binding_ticket.py`、迁移 `20261218_0080`、`casdoor_oidc_service.py`、`api/v1/identity.py` | **AC1**〔迁移〕`alembic heads` 恰 1 行（`20261218_0080`）<br>**AC2**〔单测/集成〕DB 仅存 `ticket_hash`；`consume_binding_ticket` 校验哈希与过期时间，单次成功、二次/错误/过期返回 `None` | 无 | 已验收（2026-12-18） |
+
+> **v3.0.z 安全收口专项验收证据（2026-12-18）**：高阶模型独立只读对抗验收首轮 `VERDICT: FAIL`（检出 5 项阻塞缺陷）→ 全部修复并复测 → 二轮复验 **`VERDICT: PASS`**。实测门禁：`alembic heads` 唯一头 `20261218_0080`；开发侧 12 文件回归 `72 passed`、独立验收官 21 文件回归 `117 passed`（0 failed）；`event_loop_guard.py` clean；修改新增行 `ruff check` clean（注：未在真实 PG 库执行在线 `upgrade/downgrade` 演练，且若干存量文件已有 E501/F401 历史告警与直接工具端点 `agent.py`/`_tool.py` 缺 `actor_id` 留待后续顺手补齐）。
 
 ### 9.3 待排期候选池（未排期，不占窗口）
 

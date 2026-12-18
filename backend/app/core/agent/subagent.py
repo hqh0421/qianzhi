@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.core.agent.abort import AbortError, AbortSignal, await_with_abort
 from app.core.agent.db_transaction import release_transaction_before_external_wait
+from app.core.agent.dynamic_tools.executors.mcp_executor import trusted_caller_scope
 from app.core.agent.framework.lifecycle import active_lifecycle, model_request, model_response, subagent_lifecycle
 from app.core.agent.plan_runtime import (
     PlanRuntimeState,
@@ -51,7 +52,7 @@ from app.core.agent.subagent_tooling import (
     load_subagent_tool_detail,
     search_subagent_tools,
 )
-from app.core.agent.tool_safety import approval_key, requires_confirmation
+from app.core.agent.tool_safety import approval_key, requires_confirmation, resolve_effective_approval_mode
 from app.core.agent.tools.registry import AgentToolExecutionResult, AgentToolRegistry
 from app.core.model.single_call import call_model_once
 from app.core.nodes import create_default_node_registry
@@ -236,6 +237,7 @@ async def run_subagent(
     initial_block_id_mapping: dict[str, str] | None = None,
     approved_tool_call_keys: set[str] | None = None,
     approval_mode: str = "risk_only",
+    allow_full_access: bool | None = None,
     resume_snapshot: dict[str, Any] | None = None,
     preapproved_tool_names: set[str] | None = None,
 ) -> SubAgentResult:
@@ -247,6 +249,10 @@ async def run_subagent(
     """
     span_id = f"sub-{uuid.uuid4().hex[:12]}"
     span_start = time.time()
+    effective_approval_mode = resolve_effective_approval_mode(
+        approval_mode,
+        allow_full_access=allow_full_access,
+    )
 
     # 确定实际使用的 max_steps
     effective_max_steps = (
@@ -572,7 +578,7 @@ async def run_subagent(
                         tc["name"],
                         tc["arguments"],
                         dry_run=dry_run,
-                        approval_mode=approval_mode,
+                        approval_mode=effective_approval_mode,
                         definition=tool_registry.get(tc["name"]),
                     )
                     and tc["name"] not in trusted_tool_names
@@ -715,16 +721,20 @@ async def run_subagent(
                                 runtime_context["current_workflow"] = current_workflow_preview
                             if current_block_id_mapping:
                                 runtime_context["block_id_mapping"] = current_block_id_mapping
-                        result = await await_with_abort(
-                            tool_registry.execute(
-                                tool_name,
-                                arguments,
-                                session=session,
-                                runtime_context=runtime_context,
-                            ),
-                            abort_signal,
-                            context=f"subagent_tool:{definition.name}:{tool_name}",
-                        )
+                        with trusted_caller_scope(
+                            workspace_id=workspace_id,
+                            actor_id=actor_user_id,
+                        ):
+                            result = await await_with_abort(
+                                tool_registry.execute(
+                                    tool_name,
+                                    arguments,
+                                    session=session,
+                                    runtime_context=runtime_context,
+                                ),
+                                abort_signal,
+                                context=f"subagent_tool:{definition.name}:{tool_name}",
+                            )
                 except AbortError:
                     raise
                 except Exception as exc:

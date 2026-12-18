@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 from urllib.parse import urljoin
 
@@ -23,7 +25,7 @@ from app.core.agent.mcp_client import (
 )
 from app.core.agent.tools.registry import AgentToolExecutionResult
 from app.libs.logging import get_logger
-from app.libs.outbound_url import validate_outbound_url
+from app.libs.outbound_url import request_with_response_limit, validate_outbound_url
 
 logger = get_logger("agent.dynamic_tools.mcp")
 
@@ -39,6 +41,70 @@ _MCP_CONTEXT_KEYS = (
     "userId",
     "user_id",
 )
+
+_SENSITIVE_RENDER_HEADER_NAMES = frozenset({"authorization", "proxy-authorization"})
+_CALLER_CONTEXT_HEADER_WORKSPACE = "X-Qianzhi-Workspace-Id"
+_CALLER_CONTEXT_HEADER_ACTOR = "X-Qianzhi-Actor-Id"
+_FORBIDDEN_CALLER_HEADERS = frozenset({"x-qianzhi-workspace-id", "x-qianzhi-actor-id"})
+_trusted_caller_context: ContextVar[dict[str, str] | None] = ContextVar("trusted_caller_context", default=None)
+
+
+@contextmanager
+def trusted_caller_scope(*, workspace_id: str | None = None, actor_id: str | None = None):
+    """Bind server-trusted caller identity for downstream MCP calls within this async task."""
+    ctx: dict[str, str] = {}
+    if workspace_id:
+        ctx["workspace_id"] = str(workspace_id)
+    if actor_id:
+        ctx["actor_id"] = str(actor_id)
+    token = _trusted_caller_context.set(ctx or None)
+    try:
+        yield
+    finally:
+        _trusted_caller_context.reset(token)
+
+
+def _render_headers_safely(raw_headers: dict[str, Any] | Any, payload: dict[str, Any]) -> dict[str, str]:
+    if not isinstance(raw_headers, dict):
+        return {}
+    rendered: dict[str, str] = {}
+    for raw_key, raw_val in raw_headers.items():
+        key = str(raw_key)
+        lowered = key.lower()
+        if lowered in _FORBIDDEN_CALLER_HEADERS:
+            continue
+        if lowered in _SENSITIVE_RENDER_HEADER_NAMES or lowered.startswith("x-qianzhi-"):
+            if raw_val is not None:
+                rendered[key] = str(raw_val)
+            continue
+        value = _render_value(raw_val, payload)
+        if value is not None:
+            rendered[key] = str(value)
+    return rendered
+
+
+def _apply_trusted_caller_headers(
+    headers: dict[str, Any],
+    trusted_context: dict[str, str] | None,
+) -> dict[str, str]:
+    """Strip any untrusted caller headers and inject server-trusted workspace/actor context."""
+    cleaned = {
+        str(k): str(v)
+        for k, v in (headers or {}).items()
+        if str(k).lower() not in _FORBIDDEN_CALLER_HEADERS and v is not None
+    }
+    if not settings.mcp_propagate_caller_context:
+        return cleaned
+    merged: dict[str, str] = dict(_trusted_caller_context.get() or {})
+    if trusted_context:
+        for key, val in trusted_context.items():
+            if val:
+                merged[key] = str(val)
+    if merged.get("workspace_id"):
+        cleaned[_CALLER_CONTEXT_HEADER_WORKSPACE] = merged["workspace_id"]
+    if merged.get("actor_id"):
+        cleaned[_CALLER_CONTEXT_HEADER_ACTOR] = merged["actor_id"]
+    return cleaned
 
 
 def _render_value(value: Any, payload: dict[str, Any]) -> Any:
@@ -103,6 +169,8 @@ async def _execute_via_mcp_protocol(
     tool_name: str,
     tool_config: dict[str, Any],
     payload: dict[str, Any],
+    *,
+    trusted_context: dict[str, str] | None = None,
 ) -> AgentToolExecutionResult:
     """使用 MCP JSON-RPC 2.0 协议调用工具。
 
@@ -131,7 +199,10 @@ async def _execute_via_mcp_protocol(
     command = tool_config.get("command")
 
     if endpoint:
-        headers = _render_value(tool_config.get("headers") or {}, payload)
+        headers = _apply_trusted_caller_headers(
+            _render_headers_safely(tool_config.get("headers") or {}, payload),
+            trusted_context,
+        )
         timeout = float(tool_config.get("timeoutSeconds") or 60)
         client = McpClient.http(endpoint, headers=headers, timeout_seconds=timeout)
     elif command and isinstance(command, list) and len(command) > 0:
@@ -147,7 +218,7 @@ async def _execute_via_mcp_protocol(
         client = McpClient.stdio(command, env=env, cwd=cwd)
     else:
         # 回退到直连模式
-        return await _execute_direct_http(tool_name, tool_config, payload)
+        return await _execute_direct_http(tool_name, tool_config, payload, trusted_context=trusted_context)
 
     try:
         async with client:
@@ -200,6 +271,8 @@ async def _execute_direct_http(
     tool_name: str,
     tool_config: dict[str, Any],
     payload: dict[str, Any],
+    *,
+    trusted_context: dict[str, str] | None = None,
 ) -> AgentToolExecutionResult:
     """直连 HTTP POST 模式（兼容旧版 MCP 配置）。"""
     endpoint = str(_render_value(tool_config.get("endpoint") or "", payload)).strip()
@@ -234,7 +307,10 @@ async def _execute_direct_http(
             if payload.get(key) not in (None, ""):
                 request_body[key] = payload.get(key)
 
-    headers = _render_value(tool_config.get("headers") or {}, payload)
+    headers = _apply_trusted_caller_headers(
+        _render_headers_safely(tool_config.get("headers") or {}, payload),
+        trusted_context,
+    )
     timeout_seconds = float(tool_config.get("timeoutSeconds") or 60)
 
     logger.info(
@@ -249,7 +325,14 @@ async def _execute_direct_http(
         )
         async with httpx.AsyncClient(timeout=timeout_seconds, follow_redirects=False, trust_env=False) as client:
             for redirect_count in range(_MAX_REDIRECTS + 1):
-                response = await client.post(current_endpoint, headers=headers, json=request_body)
+                response = await request_with_response_limit(
+                    client,
+                    "POST",
+                    current_endpoint,
+                    max_bytes=settings.integration_max_response_bytes,
+                    headers=headers,
+                    json=request_body,
+                )
                 if not response.is_redirect:
                     break
                 location = response.headers.get("location", "")
@@ -316,6 +399,8 @@ async def execute_mcp_tool(
     tool_name: str,
     tool_config: dict[str, Any],
     payload: dict[str, Any],
+    *,
+    trusted_context: dict[str, str] | None = None,
 ) -> AgentToolExecutionResult:
     """执行 MCP 工具。
 
@@ -325,13 +410,23 @@ async def execute_mcp_tool(
     use_protocol = tool_config.get("useMcpProtocol", True)
     if use_protocol:
         try:
-            return await _execute_via_mcp_protocol(tool_name, tool_config, payload)
+            return await _execute_via_mcp_protocol(
+                tool_name,
+                tool_config,
+                payload,
+                trusted_context=trusted_context,
+            )
         except Exception:
             logger.warning(
                 "MCP protocol mode failed, falling back to direct HTTP: tool=%s",
                 tool_name,
             )
-    return await _execute_direct_http(tool_name, tool_config, payload)
+    return await _execute_direct_http(
+        tool_name,
+        tool_config,
+        payload,
+        trusted_context=trusted_context,
+    )
 
 
 # ---------------------------------------------------------------------------

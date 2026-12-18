@@ -346,8 +346,13 @@ async def oidc_callback(
             user = created
     if user is None:
         # 未绑定且未开自动建档（或邮箱撞车）：前端引导密码确认绑定，绝不按 email 自动关联
-        return {"needs_binding": True, "ticket": casdoor_oidc.create_binding_ticket(profile),
-                "display_name": profile["name"] or profile["username"]}
+        ticket = await casdoor_oidc.create_binding_ticket(session, profile)
+        await session.commit()
+        return {
+            "needs_binding": True,
+            "ticket": ticket,
+            "display_name": profile["name"] or profile["username"],
+        }
     if not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="账号已禁用")
     return await _issue_auth_reply(request, response, session, user)
@@ -363,7 +368,8 @@ async def oidc_bind(
     """绑定确认：本地账号密码校验通过后落 casdoor_sub 并签发本地会话。"""
     if not casdoor_oidc.enabled():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="统一登录未配置")
-    profile = casdoor_oidc.consume_binding_ticket(body.ticket)
+    profile = await casdoor_oidc.consume_binding_ticket(session, body.ticket)
+    await session.commit()
     if not profile:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="绑定票据无效或已过期，请重新发起统一登录")
     user = await identity_service.bind_casdoor_user(session, profile, body.email, body.password)

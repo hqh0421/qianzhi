@@ -25,6 +25,7 @@ from app.core.agent.acceptance import cognitive_review, validate_subagent_result
 from app.core.agent.agents import create_default_subagent_registry
 from app.core.agent.copilot_payload import build_openai_tool_schemas
 from app.core.agent.db_transaction import release_transaction_before_external_wait
+from app.core.agent.dynamic_tools.executors.mcp_executor import trusted_caller_scope
 from app.core.agent.dynamic_tools.registry_provider import load_agent_tool_registry
 from app.core.agent.framework.lifecycle import active_lifecycle, model_request, model_response, runtime_lifecycle
 from app.core.agent.model_policy import load_agent_model_policy, resolve_role_model
@@ -46,7 +47,7 @@ from app.core.agent.subagent import (
 )
 from app.core.agent.subagent_strategy import render_current_plan_step, render_subagent_execution_plan
 from app.core.agent.tool_catalog import is_deferred_for_main_agent
-from app.core.agent.tool_safety import approval_key, requires_confirmation
+from app.core.agent.tool_safety import approval_key, requires_confirmation, resolve_effective_approval_mode
 from app.core.agent.tools.discovery import DISCOVERY_TOOL_NAMES, get_main_agent_upfront_tool_names
 from app.core.agent.tools.registry import AgentToolDefinition, AgentToolExecutionResult, AgentToolRegistry
 from app.core.model.openai_provider import create_provider
@@ -934,6 +935,10 @@ class AgentRuntime:
                     lifecycle.restore(resume_extra.get("agentLifecycle"))
             else:
                 raise ValueError("没有可恢复的运行状态；请显式发起新任务。")
+
+        effective_approval_mode = resolve_effective_approval_mode(request.approval_mode)
+        if effective_approval_mode != request.approval_mode:
+            request = request.model_copy(update={"approval_mode": effective_approval_mode})
 
         if lifecycle:
             messages = await lifecycle.before(messages)
@@ -1895,16 +1900,20 @@ class AgentRuntime:
                                     runtime_context["current_workflow"] = current_workflow_preview
                                 if current_block_id_mapping:
                                     runtime_context["block_id_mapping"] = current_block_id_mapping
-                            result = await await_with_abort(
-                                registry.execute(
-                                    name,
-                                    arguments,
-                                    session=active_session,
-                                    runtime_context=runtime_context,
-                                ),
-                                abort_signal,
-                                context=f"tool:{name}",
-                            )
+                            with trusted_caller_scope(
+                                workspace_id=request.workspace_id,
+                                actor_id=trusted_actor_id,
+                            ):
+                                result = await await_with_abort(
+                                    registry.execute(
+                                        name,
+                                        arguments,
+                                        session=active_session,
+                                        runtime_context=runtime_context,
+                                    ),
+                                    abort_signal,
+                                    context=f"tool:{name}",
+                                )
                             result_dict = result.to_dict()
                             if result.ok and name in {
                                 "load_user_skill",

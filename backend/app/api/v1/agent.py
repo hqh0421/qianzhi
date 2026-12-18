@@ -304,6 +304,9 @@ async def upsert_dynamic_tool(
     except HTTPException:
         await session.rollback()
         raise
+    except ValueError as exc:
+        await session.rollback()
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception:
         await session.rollback()
         logger.exception("Upsert dynamic tool failed")

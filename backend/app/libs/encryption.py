@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
@@ -61,3 +62,132 @@ def mask_secret(value: str | None) -> str:
 
 def is_masked_secret(value: str | None) -> bool:
     return (value or "").strip() == MASKED_VALUE_PREFIX
+
+
+_SAFE_PLAINTEXT_HEADER_NAMES = frozenset({"content-type", "accept", "accept-language", "user-agent"})
+_SENSITIVE_DICT_KEY_MARKERS = ("secret", "token", "password", "key", "auth")
+
+
+def _lookup_existing_value(existing: dict[str, Any] | None, key: str) -> Any:
+    if not isinstance(existing, dict):
+        return None
+    if key in existing:
+        return existing[key]
+    lowered = key.lower()
+    for existing_key, existing_val in existing.items():
+        if str(existing_key).lower() == lowered:
+            return existing_val
+    return None
+
+
+def _is_sensitive_dict_key(key: str) -> bool:
+    lowered = str(key or "").lower()
+    return any(marker in lowered for marker in _SENSITIVE_DICT_KEY_MARKERS)
+
+
+def encrypt_header_map(
+    headers: dict[str, Any] | None,
+    *,
+    existing: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Encrypt non-safelisted header values and preserve existing secrets when masked."""
+    if not isinstance(headers, dict):
+        return {}
+    encrypted: dict[str, Any] = {}
+    for raw_key, raw_val in headers.items():
+        key = str(raw_key)
+        if not isinstance(raw_val, str):
+            encrypted[key] = raw_val
+            continue
+        if key.lower() in _SAFE_PLAINTEXT_HEADER_NAMES:
+            encrypted[key] = raw_val
+            continue
+        if is_masked_secret(raw_val):
+            prev = _lookup_existing_value(existing, key)
+            encrypted[key] = prev if isinstance(prev, str) and prev else raw_val
+            continue
+        encrypted[key] = encrypt_secret(raw_val)
+    return encrypted
+
+
+def decrypt_header_map(headers: dict[str, Any] | None) -> dict[str, Any]:
+    """Decrypt encrypted header values while preserving legacy plaintext rows."""
+    if not isinstance(headers, dict):
+        return {}
+    decrypted: dict[str, Any] = {}
+    for raw_key, raw_val in headers.items():
+        key = str(raw_key)
+        if isinstance(raw_val, str) and raw_val.startswith(ENCRYPTED_VALUE_PREFIX):
+            decrypted[key] = decrypt_secret(raw_val)
+        else:
+            decrypted[key] = raw_val
+    return decrypted
+
+
+def mask_header_map(headers: dict[str, Any] | None) -> dict[str, Any]:
+    """Mask non-safelisted header values before returning over HTTP APIs."""
+    if not isinstance(headers, dict):
+        return {}
+    masked: dict[str, Any] = {}
+    for raw_key, raw_val in headers.items():
+        key = str(raw_key)
+        if key.lower() in _SAFE_PLAINTEXT_HEADER_NAMES:
+            masked[key] = raw_val
+        elif isinstance(raw_val, str):
+            masked[key] = mask_secret(raw_val) if raw_val else ""
+        else:
+            masked[key] = MASKED_VALUE_PREFIX if raw_val else raw_val
+    return masked
+
+
+def encrypt_secret_dict(
+    data: dict[str, Any] | None,
+    *,
+    existing: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Encrypt secret-like fields in a shallow config/auth dict."""
+    if not isinstance(data, dict):
+        return {}
+    encrypted: dict[str, Any] = {}
+    for raw_key, raw_val in data.items():
+        key = str(raw_key)
+        if isinstance(raw_val, str) and _is_sensitive_dict_key(key):
+            if is_masked_secret(raw_val):
+                prev = _lookup_existing_value(existing, key)
+                encrypted[key] = prev if isinstance(prev, str) and prev else raw_val
+            else:
+                encrypted[key] = encrypt_secret(raw_val)
+        else:
+            encrypted[key] = raw_val
+    return encrypted
+
+
+def decrypt_secret_dict(data: dict[str, Any] | None) -> dict[str, Any]:
+    """Decrypt enc:v1: values in a shallow config/auth dict."""
+    if not isinstance(data, dict):
+        return {}
+    decrypted: dict[str, Any] = {}
+    for raw_key, raw_val in data.items():
+        key = str(raw_key)
+        if isinstance(raw_val, str) and raw_val.startswith(ENCRYPTED_VALUE_PREFIX):
+            decrypted[key] = decrypt_secret(raw_val)
+        else:
+            decrypted[key] = raw_val
+    return decrypted
+
+
+def mask_secret_dict(data: dict[str, Any] | None) -> dict[str, Any]:
+    """Mask secret-like fields in a shallow config/auth dict for API responses."""
+    if not isinstance(data, dict):
+        return {}
+    masked: dict[str, Any] = {}
+    for raw_key, raw_val in data.items():
+        key = str(raw_key)
+        if _is_sensitive_dict_key(key):
+            if isinstance(raw_val, str):
+                masked[key] = mask_secret(raw_val) if raw_val else ""
+            else:
+                masked[key] = MASKED_VALUE_PREFIX if raw_val else raw_val
+        else:
+            masked[key] = raw_val
+    return masked

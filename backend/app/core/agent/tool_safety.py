@@ -6,7 +6,13 @@ import hashlib
 import json
 from typing import Any
 
+from app.config import settings
 from app.core.agent.tools.registry import AgentToolExecutionResult
+from app.libs.logging import get_logger
+
+logger = get_logger("agent.tool_safety")
+
+VALID_APPROVAL_MODES = frozenset({"risk_only", "ask_every_time", "full_access"})
 
 CONFIRMATION_REQUIRED_TOOLS = frozenset(
     {
@@ -44,6 +50,26 @@ _ALWAYS_CONFIRMATION_TOOL_PREFIXES = (
     "dingtalk_send_group_message_",
     "dingtalk_create_todo_",
 )
+
+
+def resolve_effective_approval_mode(
+    requested_mode: str | None,
+    *,
+    allow_full_access: bool | None = None,
+) -> str:
+    """Resolve the effective approval mode under deployment policy.
+
+    When ``agent_allow_full_access`` is disabled (default), any request for
+    ``full_access`` is downgraded to ``risk_only``.
+    """
+    normalized = str(requested_mode or "risk_only").strip()
+    if normalized not in VALID_APPROVAL_MODES:
+        return "risk_only"
+    allowed = settings.agent_allow_full_access if allow_full_access is None else allow_full_access
+    if normalized == "full_access" and not allowed:
+        logger.warning("approval_mode=full_access blocked by deployment policy; downgrading to risk_only")
+        return "risk_only"
+    return normalized
 
 
 def approval_key(tool_name: str, arguments: dict[str, Any]) -> str:
