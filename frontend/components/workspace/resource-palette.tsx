@@ -124,7 +124,9 @@ export function ResourcePalette({
       }
     }
     function handleEsc(e: KeyboardEvent) {
-      if (e.key === 'Escape') onClose()
+      if (e.key !== 'Escape') return
+      if (panelRef.current?.contains(document.activeElement)) e.preventDefault()
+      onClose()
     }
     document.addEventListener('mousedown', handleClick)
     document.addEventListener('keydown', handleEsc)
@@ -377,7 +379,8 @@ export function ResourcePalette({
           <Search size={16} />
           <input
             type="text"
-            placeholder="查找文件资源"
+            aria-label="搜索可用资源"
+            placeholder="搜索资源"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             autoFocus
@@ -396,6 +399,7 @@ export function ResourcePalette({
             <div key={category.id} className="resourceRowWrap">
               <button
                 className={`resourceCategoryHeader ${activeCategoryId === category.id ? 'active' : ''}`}
+                aria-expanded={!query && activeCategoryId === category.id}
                 onClick={() => {
                   setActiveCategoryId(category.id)
                   if (category.id !== 'files') resetFileFolders()

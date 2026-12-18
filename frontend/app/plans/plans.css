@@ -235,7 +235,7 @@
 
 .plansDetail {
   border-top: 1px solid #f1f5f9;
-  background: #fafbff;
+  background: var(--panel);
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -362,6 +362,15 @@
   border-radius: 8px;
 }
 
+.plansRunSummary:hover {
+  background: var(--panel-soft);
+}
+
+.plansRunSummary:focus-visible {
+  outline: 2px solid #4f46e5;
+  outline-offset: -2px;
+}
+
 .plansRunSummary::-webkit-details-marker {
   display: none;
 }
@@ -401,8 +410,7 @@
 .plansRunBody {
   display: grid;
   gap: 12px;
-  padding: 12px;
-  border-top: 1px solid var(--line);
+  padding: 4px 12px 12px;
 }
 
 .plansRunFacts {
