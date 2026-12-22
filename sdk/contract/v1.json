@@ -1,0 +1,154 @@
+{
+  "baseline": "Qianzhi v3 a1d7834b",
+  "version": "v1",
+  "auth": {
+    "baseUrl": "https://sdk.test.invalid",
+    "accessToken": "synthetic-token",
+    "workspaceId": "workspace-demo"
+  },
+  "chat": {
+    "path": "/api/v1/agents/chat",
+    "prompt": "请查看合成库存",
+    "options": {
+      "conversationId": "conversation-demo",
+      "maxSteps": 7
+    },
+    "body": {
+      "surface": "workspace_agent",
+      "prompt": "请查看合成库存",
+      "conversationId": "conversation-demo",
+      "maxSteps": 7,
+      "approvalMode": "risk_only"
+    },
+    "response": {
+      "result": {
+        "surface": "workspace_agent",
+        "conversationId": "conversation-demo",
+        "status": "waiting_approval",
+        "content": "合成：库存 5",
+        "toolCalls": [],
+        "citations": [],
+        "approvalRequests": [
+          {
+            "approvalId": "approval-demo",
+            "approvalKey": "opaque-key-from-server"
+          }
+        ],
+        "errors": []
+      }
+    }
+  },
+  "stream": {
+    "path": "/api/v1/agents/chat/stream",
+    "frames": [
+      {
+        "type": "reasoning",
+        "data": {
+          "text": "synthetic private frame"
+        }
+      },
+      {
+        "type": "activity",
+        "data": {
+          "detail": "synthetic analysis"
+        }
+      },
+      {
+        "type": "route:decided",
+        "data": {
+          "executionMode": "supervisor",
+          "targetAgent": null
+        }
+      },
+      {
+        "type": "chunk",
+        "data": {
+          "text": "合成：库存 5"
+        }
+      },
+      {
+        "type": "chunk:demote",
+        "data": {
+          "chars": 2
+        }
+      },
+      {
+        "type": "approval:required",
+        "data": {
+          "approvalId": "approval-demo",
+          "approvalKeys": [
+            "opaque-key-from-server"
+          ]
+        }
+      },
+      {
+        "type": "done",
+        "data": {
+          "conversationId": "conversation-demo",
+          "surface": "workspace_agent",
+          "status": "waiting_approval"
+        }
+      }
+    ],
+    "expectedTypes": [
+      "route:decided",
+      "chunk",
+      "chunk:demote",
+      "approval:required",
+      "done"
+    ]
+  },
+  "events": {
+    "path": "/api/v1/agents/events",
+    "conversationId": "a&b 编码",
+    "after": 10,
+    "limit": 2,
+    "response": {
+      "events": [
+        {
+          "id": 12,
+          "runId": "run",
+          "sequence": 1,
+          "type": "tool",
+          "status": "completed",
+          "detail": {
+            "ok": true
+          }
+        },
+        {
+          "id": 14,
+          "runId": "run",
+          "sequence": 2,
+          "type": "run",
+          "status": "completed",
+          "detail": {}
+        }
+      ],
+      "nextCursor": 14,
+      "hasMore": true
+    }
+  },
+  "registry": {
+    "agentId": "agent-demo",
+    "path": "/api/v1/agents/registry/workspace-agents/agent-demo/run",
+    "body": {
+      "prompt": "请查看合成库存",
+      "conversationId": "conversation-demo"
+    },
+    "response": {
+      "agentId": "agent-demo",
+      "revision": 3,
+      "conversationId": "conversation-demo",
+      "status": "approval_required",
+      "content": "合成：库存 5",
+      "toolCalls": [],
+      "approvalRequests": [
+        {
+          "approvalKey": "opaque"
+        }
+      ],
+      "errors": [],
+      "resumeSnapshot": null
+    }
+  }
+}
