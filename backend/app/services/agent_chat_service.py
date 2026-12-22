@@ -21,13 +21,23 @@ from app.services.conversation_lock_service import (
     ConversationLockContext,
     ConversationLockError,
 )
-from app.services.idempotency_service import (
-    cache_response,
-    get_cached_response,
-)
 
 logger = get_logger("service.agent_chat")
 HANDLERS = build_agent_chat_handler_registry()
+
+CHAT_IDEMPOTENCY_UNSUPPORTED = "chat_idempotency_unsupported"
+
+
+def validate_chat_idempotency_key(idempotency_key: str | None) -> None:
+    """Reject client replay keys until the chat transaction has a durable ledger.
+
+    The former process-local cache was not scoped to an authenticated actor,
+    workspace or request fingerprint; it also stored the result before commit.
+    Ignoring a provided key would let a caller silently execute a retry twice.
+    Explicit rejection is therefore required at all chat entrypoints.
+    """
+    if idempotency_key is not None:
+        raise ValueError(CHAT_IDEMPOTENCY_UNSUPPORTED)
 
 
 async def execute_agent_chat(
@@ -43,15 +53,8 @@ async def execute_agent_chat(
 ) -> AgentChatResponse:
     """Execute a branch-aware agent chat request."""
 
-    # Check idempotency cache
-    if idempotency_key:
-        cached = await get_cached_response(idempotency_key)
-        if cached:
-            logger.info(
-                "Agent chat returned from idempotency cache: key=%s",
-                idempotency_key,
-            )
-            return AgentChatResponse.model_validate(cached)
+    # Defense in depth for non-HTTP callers: no untrusted cache replay.
+    validate_chat_idempotency_key(idempotency_key)
 
     branch = resolve_agent_branch(
         surface=request.surface,
@@ -68,13 +71,12 @@ async def execute_agent_chat(
         conversation_id = f"temp_{uuid.uuid4()}"
 
     logger.info(
-        "Agent chat start: surface=%s scopeType=%s scopeId=%s conversation=%s maxSteps=%d idempotencyKey=%s",
+        "Agent chat start: surface=%s scopeType=%s scopeId=%s conversation=%s maxSteps=%d",
         branch.surface,
         branch.scope_type,
         branch.scope_id or "-",
         conversation_id,
         request.max_steps,
-        idempotency_key or "-",
     )
 
     handler = HANDLERS.get(branch.surface)
@@ -96,10 +98,6 @@ async def execute_agent_chat(
                 trusted_actor_id=trusted_actor_id,
                 **({"pinned_run": pinned_run} if pinned_run is not None else {}),
             )
-
-            # Cache response if idempotency key provided
-            if idempotency_key and response.status == "succeeded":
-                await cache_response(idempotency_key, response.model_dump(by_alias=True))
 
             return response
     except ConversationLockError as e:

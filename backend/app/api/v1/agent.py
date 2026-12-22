@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import time
+from typing import Annotated
 
 import anyio
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -449,24 +450,43 @@ async def resume_agent_runtime(
         await session.close()
 
 
+def _reject_unsupported_chat_replay(key: str | None) -> None:
+    """Reject even the streaming request before creating a session or sending SSE."""
+    try:
+        agent_chat_service.validate_chat_idempotency_key(key)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "code": agent_chat_service.CHAT_IDEMPOTENCY_UNSUPPORTED,
+                "retryable": False,
+                "message": (
+                    "Chat request replay keys are currently unsupported. "
+                    "Do not automatically retry without the header. "
+                    "Reconcile any prior attempt before sending a new request."
+                ),
+            },
+        ) from exc
+
+
 @router.post("/chat", response_model=AgentChatWrapper)
 async def run_agent_chat(
     body: AgentChatRequest,
-    x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
+    x_idempotency_key: Annotated[str | None, Header(alias="X-Idempotency-Key")] = None,
     context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
+    _reject_unsupported_chat_replay(x_idempotency_key)
     body = body.model_copy(update={"workspace_id": current_workspace_id()})
     logger.info(
         "POST /agents/chat surface=%s workflow=%s workspace=%s conversation=%s "
-        "attachments=%d resources=%d idempotencyKey=%s",
+        "attachments=%d resources=%d",
         body.surface,
         body.workflow_id or "-",
         body.workspace_id or "-",
         body.conversation_id or "-",
         len(body.attachments),
         len(body.resource_refs),
-        x_idempotency_key or "-",
     )
     config = None
     session = session_factory.create_session()
@@ -502,25 +522,25 @@ async def run_agent_chat(
 @router.post("/chat/stream")
 async def run_agent_chat_stream(
     body: AgentChatRequest,
-    x_idempotency_key: str | None = Header(None, alias="X-Idempotency-Key"),
+    x_idempotency_key: Annotated[str | None, Header(alias="X-Idempotency-Key")] = None,
     context: WorkspaceContext = Depends(require_workspace_capability("workflow.run")),
     _csrf: None = Depends(require_csrf_token),
 ):
     """Stream a generic agent chat response over SSE and persist the same turn."""
+    _reject_unsupported_chat_replay(x_idempotency_key)
     workspace_id = current_workspace_id()
     body = body.model_copy(update={"workspace_id": workspace_id})
 
     async def event_stream():
         logger.info(
             "POST /agents/chat/stream surface=%s workflow=%s workspace=%s conversation=%s "
-            "attachments=%d resources=%d idempotencyKey=%s",
+            "attachments=%d resources=%d",
             body.surface,
             body.workflow_id or "-",
             body.workspace_id or "-",
             body.conversation_id or "-",
             len(body.attachments),
             len(body.resource_refs),
-            x_idempotency_key or "-",
         )
         session = session_factory.create_session()
         abort_signal = AbortSignal()

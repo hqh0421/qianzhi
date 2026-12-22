@@ -6,14 +6,14 @@
 
 ## 1. 概述
 
-千智会话系统提供通用的多轮对话管理能力，支持多种 Agent 场景（工作流 Copilot、工作区助手、文件助手、知识库助手）的会话隔离、消息持久化、并发控制、自动标题生成和幂等去重。
+千智会话系统提供通用的多轮对话管理能力，支持多种 Agent 场景（工作流 Copilot、工作区助手、文件助手、知识库助手）的会话隔离、消息持久化、并发控制、自动标题生成和输入约束校验。
 
 核心能力：
 - 多 surface 会话隔离（`workflow_copilot` / `workspace_agent` / `file_agent` / `knowledge_agent`）
 - 会话与消息持久化（PostgreSQL）
 - 会话级并发锁（防止同一会话并发执行）
 - 自动标题生成（首轮对话后 LLM 生成）
-- 幂等去重（基于 idempotency key）
+- Chat 请求重放键暂不支持（显式拒绝；见第 8 节）
 - 上下文压缩（长对话摘要）
 - Agent Session 解析（统一入口 → Branch → Conversation）
 - 工作区强隔离（所有会话必须具有非空 `workspace_id`）
@@ -33,7 +33,6 @@
     → conversation_lock_service.py (acquire lock)
     → handler (workflow_copilot / workspace_agent / ...)
     → conversation_title_service.py (auto title)
-    → idempotency_service.py (cache response)
 ```
 
 ## 3. 数据模型
@@ -134,14 +133,14 @@ async with ConversationLockContext(conversation_id):
 - 生成方式：LLM 调用（优先）→ 规则 fallback（提取用户 prompt 首句）
 - 标题限制：6-16 汉字最佳，最多 24 字符
 
-## 8. 幂等去重
+## 8. Chat 请求幂等边界（2026-12-22 P0 安全收口）
 
-`backend/app/services/idempotency_service.py`
+旧进程内响应缓存仅使用客户端提供的键，未绑定已认证操作者、工作区、请求内容或当次授权检查，且在外层事务提交前缓存。该缓存已移除，防止跨租户/用户返回其他请求内容和返回未提交结果。
 
-- 基于 `idempotency_key` 的内存缓存
-- 首次请求：执行并缓存结果（5 分钟 TTL）
-- 重复请求：直接返回缓存结果
-- 支持 SHA-256 去重模式（用于工作流运行）
+- `POST /api/v1/agents/chat` 与 `POST /api/v1/agents/chat/stream` 显式携带 `X-Idempotency-Key`（含空值）均在创建模型/会话执行前返回 HTTP 400，错误 `detail.code=chat_idempotency_unsupported`、`detail.retryable=false`；SSE 也返回普通 HTTP 错误，不开启流。
+- 未携带该头的现有调用路径保持原有工作区认证、会话检查、锁和事务语义。不自动重试可能执行副作用的请求；网络中断后先查询状态、回执及人工确认，不应自动移除头重发。
+- 该版本不声称 Chat 请求具备持久幂等或 exactly-once。后续恢复该契约须证明：认证 workspace/actor + endpoint/请求指纹绑定、同键异载荷冲突、当前对象权限重新校验、跨实例唯一约束与并行认领、业务结果/回执提交后可读、未知结果不盲目重发，以及明确保留与过期策略。
+- 其它独立的工具副作用账本、工作流执行及集成动作幂等机制不受此次收口影响；其各自保证不得外推为整个 Chat 请求的 exactly-once。
 
 ## 9. 上下文压缩
 
@@ -282,7 +281,7 @@ Agent 公共对话入口另见[Native LangGraph 适配](NATIVE_GRAPH_RUNTIME.md#
 - `backend/app/services/agent_branch_resolver.py` — Branch 解析
 - `backend/app/services/conversation_lock_service.py` — 并发锁
 - `backend/app/services/conversation_title_service.py` — 标题生成
-- `backend/app/services/idempotency_service.py` — 幂等去重
+- `backend/app/services/agent_chat_service.py` — Chat 重放键拒绝和分发
 - `backend/app/services/context_compression_service.py` — 上下文压缩
 - `backend/app/schemas/conversation.py` — Pydantic 模式
 - `backend/app/schemas/agent_session.py` — Agent Session 模式
