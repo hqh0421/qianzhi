@@ -243,6 +243,8 @@ async def run_workspace_agent_runtime(
             "targetAgent": decision.target_agent,
             "reason": decision.reason,
             "confidence": decision.confidence,
+            "confidenceKind": "heuristic",
+            "constraintSignals": decision.constraint_signals,
         },
     )
     specialist_meta: dict[str, Any] = {}
@@ -258,6 +260,14 @@ async def run_workspace_agent_runtime(
             abort_signal=abort_signal,
         )
         if fast_response is not None:
+            evidence = decision.public_evidence(
+                execution_mode="specialist",
+                needs_review=bool(specialist_meta.get("needsSupervisorReview", True)),
+            )
+            fast_response.structured = {
+                **fast_response.structured,
+                "intentDecision": evidence.model_dump(by_alias=True),
+            }
             return fast_response
         await _emit_route_progress(
             progress_callback,
@@ -337,7 +347,16 @@ async def run_workspace_agent_runtime(
         "escalatedFrom": decision.target_agent if specialist_meta else None,
         "escalationReason": specialist_meta.get("escalationReason"),
     }
-    response.structured = {**response.structured, "routeDecision": route_meta}
+    evidence = decision.public_evidence(
+        execution_mode="supervisor",
+        needs_review=True,
+        escalation_reason=specialist_meta.get("escalationReason"),
+    )
+    response.structured = {
+        **response.structured,
+        "routeDecision": route_meta,
+        "intentDecision": evidence.model_dump(by_alias=True),
+    }
     specialist_call = specialist_meta.get("specialistToolCall")
     if isinstance(specialist_call, AgentRuntimeToolCall):
         response.tool_calls = [specialist_call, *response.tool_calls]

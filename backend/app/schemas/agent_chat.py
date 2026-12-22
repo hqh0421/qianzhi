@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import Field, PrivateAttr, model_validator
 
+from app.schemas.agent_intent import AgentIntentDecision
 from app.schemas.agent_runtime import AgentCitation, AgentRuntimeToolCall
 from app.schemas.agent_session import AgentAttachmentSchema, AgentResourceRefSchema, AgentSurface
 from app.schemas.model import BaseSchema
@@ -66,4 +67,5 @@ class AgentChatResponse(BaseSchema):
     selected_skill: str | None = Field(default=None, alias="selectedSkill")
     loaded_skills: list[str] = Field(default_factory=list, alias="loadedSkills")
     skill_executions: list[dict[str, Any]] = Field(default_factory=list, alias="skillExecutions")
+    intent_decision: AgentIntentDecision | None = Field(default=None, alias="intentDecision")
     errors: list[str] = Field(default_factory=list)

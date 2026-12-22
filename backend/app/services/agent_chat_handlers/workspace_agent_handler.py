@@ -112,7 +112,7 @@ async def handle_workspace_agent_chat(
         )
         if saved_state:
             workflow_id = saved_state.workflow_id
-    if workflow_intent.action == "create":
+    if workflow_intent.action == "create" and not is_approval_resume:
         saved_workflow = await workflow_service.save_workflow_db(
             session,
             workflow_service.create_blank_workflow(request.prompt),
@@ -259,6 +259,9 @@ async def handle_workspace_agent_chat(
     route_decision = dict(runtime_response.structured.get("routeDecision") or {})
     if route_decision:
         context_meta = {**context_meta, "routeDecision": route_decision}
+    intent_decision = runtime_response.structured.get("intentDecision")
+    if intent_decision is not None:
+        context_meta = {**context_meta, "intentDecision": intent_decision}
     response_text = runtime_response.content or build_workspace_agent_mock_response(
         request.prompt,
         branch.workspace_id,
@@ -376,6 +379,7 @@ async def handle_workspace_agent_chat(
         selectedSkill=skill_meta["selectedSkill"],
         loadedSkills=skill_meta["loadedSkills"],
         skillExecutions=skill_meta["skillExecutions"],
+        intentDecision=intent_decision,
         errors=runtime_response.errors,
     )
     if runtime_response.status == "succeeded" and (runtime_response.content or "").strip():
