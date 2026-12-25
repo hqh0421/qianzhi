@@ -32,9 +32,6 @@ FastAPI、Celery Worker、Next.js、Skill Runner 和 RPA Worker。主要地址�
 数据库迁移由一次性 `migrations` 容器执行。Backend、迁移与 Celery 共用
 `qianzhi-backend:dev`；Web 使用 `qianzhi-web:dev`。脚本只预检 Docker Compose v2。
 
-Backend 与 Web 源码修改由容器自动热重载，不需要重新构建镜像。Skill Runner 与 RPA Worker
-挂载业务源码，但不启用内部 watcher，修改后执行：
-
 Skill Runner 与 RPA Worker 在开发 Compose 中挂载业务源码，但不启用容器内热重载。修改
 `backend/runtimes/skill_runner/qianzhi_skill_runner/` 或 `backend/runtimes/rpa_worker/server.mjs` 后执行：
 
@@ -154,24 +151,34 @@ web、backend、worker 三个容器（`--no-deps`，不动 db/redis 等基础服
 任一步失败立即中止；仅用于增量更新，首次部署仍按 docker/README.md 全量启动。
 注意 rpa-worker、steel-browser 不在本脚本更新范围内，需要时参照脚本内注释追加。
 
-## 内部脚本
-
-`dev-celery-worker.ps1` 由 `dev.ps1` 调用，不作为独立用户入口。
-
-## 文档治理脚本
-
-以下 `.mjs` 文件是使用 Node.js ES Module 格式编写的文档维护工具，不是产品运行代码或烟测脚本：
+## 质量门禁与端到端脚本
 
 | 脚本 | 用途 |
 | :--- | :--- |
-| `standardize-docs.mjs` | 维护 `doc/tech` 模块目录、修复迁移后的文档引用，并为 `doc/` 下文档补齐统一版本元数据 |
-| `check-markdown-links.mjs` | 扫描 `doc/` 下 Markdown 本地链接，发现不存在的目标时返回失败状态 |
+| `ci-gate.sh` | 后端 CI 质量门禁：Alembic 单 head、全量 `pytest`、增量 `ruff`、镜像依赖闭包检查与事件循环守卫（输出落盘 `output/ci-gate-last-run.txt`） |
+| `event_loop_guard.py` | AST 静态扫描 `backend/app` 的 `async` 函数体内同步阻塞调用（`time.sleep` / `subprocess.*` / `requests.*`），由 `ci-gate.sh` 调用 |
+| `e2e_kernel_scenarios.py` | 对已启动栈执行自研 Agent 内核端到端多场景验证（S1–S5），输出 JSON 报告 |
+| `seed_mingjian_dataset.py` | 将 `backend/evals/scenarios/` 下的评测任务集同步到明鉴（MingJian/Opik）Dataset |
+
+```bash
+bash scripts/ci-gate.sh
+```
+
+```powershell
+python scripts/event_loop_guard.py backend/app
+python scripts/seed_mingjian_dataset.py --dry-run
+```
+
+## 文档治理脚本
+
+| 脚本 | 用途 |
+| :--- | :--- |
+| `check-markdown-links.mjs` | 扫描 `doc/` 下 Markdown 本地链接与文档元数据，发现不存在的目标时返回失败状态 |
 
 统一执行入口：
 
 ```powershell
-pnpm docs:standardize
 pnpm docs:check
 ```
 
-历史 RPA 基础设施和产品层登录烟测脚本已在验收完成后删除。后续持续回归由自动化测试和部署验收门禁承接。
+历史诊断脚本、一次性烟测脚本与已下线场景脚本已清理；后续持续回归统一收敛至 `backend/tests/`、`ci-gate.sh` 与 `accept-v1.ps1`。

@@ -9,14 +9,9 @@ Coverage:
 - _detect_operation_conflicts: 操作冲突检测
 """
 
-import sys
 import unittest
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
 from app.core.workflow.lint import lint_workflow, workflow_diff
-
 
 # ── 辅助函数：构建测试用工作流 dict ────────────────────────────
 

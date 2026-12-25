@@ -10,16 +10,14 @@
 
 运行:
     cd backend
-    python -m pytest ../tests/test_skill_executor.py -v
+    python -m pytest tests/test_skill_executor.py -v
 """
 
 from __future__ import annotations
 
-import tempfile
-from pathlib import Path
-
 import pytest
 
+from app.config import settings
 from app.core.agent.dynamic_tools.executors.skill_executor import (
     _load_skill_content,
     _normalize_skill_entry,
@@ -29,7 +27,51 @@ from app.core.agent.dynamic_tools.executors.skill_executor import (
     extract_skill_params,
     parse_frontmatter,
 )
-from app.core.agent.tools.registry import AgentToolExecutionResult
+
+
+@pytest.fixture
+def sample_skill_content():
+    """返回一个带 frontmatter 和参数占位符的 skill 内容。"""
+    return """---
+name: code-reviewer
+description: 代码审查助手
+version: 1.0
+---
+
+# {{role}} 审查指南
+
+你是一个专业的代码审查助手，请按照以下规范审查代码：
+
+## 审查重点
+- 语言: {{language}}
+- 重点检查: {{focus_areas}}
+
+## 审查步骤
+1. 检查代码结构和命名规范
+2. 检查潜在的 bug 和安全问题
+3. 检查性能优化机会
+4. 给出改进建议
+
+## 输出格式
+请以 markdown 格式输出审查结果，包含:
+- 严重程度 (🔴 高 / 🟡 中 / 🟢 低)
+- 文件位置和行号
+- 问题描述和修复建议
+"""
+
+
+@pytest.fixture
+def sample_skill_without_frontmatter():
+    """返回一个没有 frontmatter 的 skill 内容。"""
+    return """你是一个 {{assistant_role}}。
+
+你的任务是帮助用户 {{task_description}}。
+
+请遵循以下规则:
+1. {{rule_1}}
+2. {{rule_2}}
+3. {{rule_3}}
+"""
 
 
 # ---------------------------------------------------------------------------
@@ -228,25 +270,19 @@ class TestLoadSkillContent:
         assert source == "inline"
         assert metadata["name"] == "test"
 
-    def test_load_file_path(self):
+    def test_load_file_path(self, tmp_path, monkeypatch):
         """测试从文件路径加载 skill。文件需在 workspace 内。"""
-        # 在项目根目录下创建临时文件
-        workspace_root = Path(__file__).resolve().parents[1]
-        skill_file = workspace_root / ".tmp" / "test_skill_load.md"
-        skill_file.parent.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setattr(settings, "workspace_files_root", str(tmp_path))
+        skill_file = tmp_path / "test_skill_load.md"
+        skill_file.write_text("---\nname: file-skill\n---\nFile content: {{param}}", encoding="utf-8")
 
-        try:
-            skill_file.write_text("---\nname: file-skill\n---\nFile content: {{param}}", encoding="utf-8")
-
-            content, source, metadata = _load_skill_content(
-                {"filePath": str(skill_file)},
-                {"param": "test_value"},
-            )
-            # _load_skill_content 返回原始内容（文件路径不会经过 render_value）
-            assert "{{param}}" in content
-            assert metadata["name"] == "file-skill"
-        finally:
-            skill_file.unlink(missing_ok=True)
+        content, source, metadata = _load_skill_content(
+            {"filePath": "test_skill_load.md"},
+            {"param": "test_value"},
+        )
+        # _load_skill_content 返回原始内容（文件路径不会经过 render_value）
+        assert "{{param}}" in content
+        assert metadata["name"] == "file-skill"
 
     def test_load_no_content_or_file(self):
         with pytest.raises(ValueError, match="content or filePath"):

@@ -9,7 +9,6 @@
     "lint": "pnpm --filter @qianzhi/frontend lint",
     "type-check": "pnpm --filter @qianzhi/frontend type-check",
     "docs:check": "node scripts/check-markdown-links.mjs",
-    "docs:standardize": "node scripts/standardize-docs.mjs && node scripts/check-markdown-links.mjs",
     "accept:v1": "powershell -ExecutionPolicy Bypass -File scripts/accept-v1.ps1"
   }
 }

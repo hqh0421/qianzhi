@@ -8,12 +8,7 @@ Coverage:
 - EditWorkflowInput schema: operations 校验
 """
 
-import sys
 import unittest
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
-
 
 # ── Agent Branch 路由测试 ──────────────────────────────────────
 
@@ -102,32 +97,36 @@ class AgentChatRequestSchemaTest(unittest.TestCase):
 
     def test_prompt_is_required(self):
         """prompt 字段为必填。"""
-        from app.schemas.agent_chat import AgentChatRequest
         from pydantic import ValidationError
+
+        from app.schemas.agent_chat import AgentChatRequest
 
         with self.assertRaises(ValidationError):
             AgentChatRequest()
 
     def test_prompt_min_length(self):
         """prompt 最小长度为 1。"""
-        from app.schemas.agent_chat import AgentChatRequest
         from pydantic import ValidationError
+
+        from app.schemas.agent_chat import AgentChatRequest
 
         with self.assertRaises(ValidationError):
             AgentChatRequest(prompt="")
 
     def test_prompt_max_length(self):
         """prompt 最大长度为 5000。"""
-        from app.schemas.agent_chat import AgentChatRequest
         from pydantic import ValidationError
+
+        from app.schemas.agent_chat import AgentChatRequest
 
         with self.assertRaises(ValidationError):
             AgentChatRequest(prompt="x" * 5001)
 
     def test_max_steps_range(self):
         """maxSteps 应在 1-20 范围内。"""
-        from app.schemas.agent_chat import AgentChatRequest
         from pydantic import ValidationError
+
+        from app.schemas.agent_chat import AgentChatRequest
 
         with self.assertRaises(ValidationError):
             AgentChatRequest(prompt="test", maxSteps=0)
@@ -196,8 +195,9 @@ class WorkflowGenerateRequestSchemaTest(unittest.TestCase):
 
     def test_prompt_required(self):
         """prompt 字段为必填。"""
-        from app.schemas.workflow import WorkflowGenerateRequest
         from pydantic import ValidationError
+
+        from app.schemas.workflow import WorkflowGenerateRequest
 
         with self.assertRaises(ValidationError):
             WorkflowGenerateRequest()
@@ -226,16 +226,18 @@ class EditWorkflowOperationSchemaTest(unittest.TestCase):
 
     def test_invalid_operation_type_rejected(self):
         """无效操作类型应被拒绝。"""
-        from app.core.agent.tools.edit_workflow.schemas import EditWorkflowOperation
         from pydantic import ValidationError
+
+        from app.core.agent.tools.edit_workflow.schemas import EditWorkflowOperation
 
         with self.assertRaises(ValidationError):
             EditWorkflowOperation(operation_type="invalid_type", block_id="test")
 
     def test_model_cannot_call_connection_or_validation_operations(self):
         """Sim 对齐：连线和校验没有独立模型操作。"""
-        from app.core.agent.tools.edit_workflow.schemas import EditWorkflowOperation
         from pydantic import ValidationError
+
+        from app.core.agent.tools.edit_workflow.schemas import EditWorkflowOperation
 
         for operation_type in ("connect", "disconnect", "validate"):
             with self.assertRaises(ValidationError):
@@ -244,15 +246,18 @@ class EditWorkflowOperationSchemaTest(unittest.TestCase):
     def test_flat_tool_schema_hides_connection_and_validation_operations(self):
         from app.core.agent.tools.edit_workflow.schemas import EDIT_WORKFLOW_FLAT_SCHEMA
 
-        operation_enum = EDIT_WORKFLOW_FLAT_SCHEMA["properties"]["operations"]["items"]["properties"]["operation_type"]["enum"]
+        operation_enum = (
+            EDIT_WORKFLOW_FLAT_SCHEMA["properties"]["operations"]["items"]["properties"]["operation_type"]["enum"]
+        )
         self.assertNotIn("connect", operation_enum)
         self.assertNotIn("disconnect", operation_enum)
         self.assertNotIn("validate", operation_enum)
 
     def test_block_id_required(self):
         """block_id 为必填字段。"""
-        from app.core.agent.tools.edit_workflow.schemas import EditWorkflowOperation
         from pydantic import ValidationError
+
+        from app.core.agent.tools.edit_workflow.schemas import EditWorkflowOperation
 
         with self.assertRaises(ValidationError):
             EditWorkflowOperation(operation_type="add")
@@ -459,8 +464,9 @@ class EditWorkflowInputSchemaTest(unittest.TestCase):
 
     def test_operations_required(self):
         """operations 字段为必填。"""
-        from app.core.agent.tools.edit_workflow.schemas import EditWorkflowInput
         from pydantic import ValidationError
+
+        from app.core.agent.tools.edit_workflow.schemas import EditWorkflowInput
 
         with self.assertRaises(ValidationError):
             EditWorkflowInput(workflow_id="wf_test")

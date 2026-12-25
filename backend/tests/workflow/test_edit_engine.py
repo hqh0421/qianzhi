@@ -17,12 +17,7 @@ Coverage:
 - _normalize_condition_config: 条件配置对齐
 """
 
-import sys
 import unittest
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
-
 
 # ── 辅助函数 ────────────────────────────────────────────────────
 
@@ -377,8 +372,16 @@ class ApplyOperationsTest(unittest.TestCase):
         ops = [
             # 先添加节点
             self.Op(operation_type="edit", block_id="start", params={"connections": {"source": ["llm_a"]}}),
-            self.Op(operation_type="add", block_id="llm_a", params={"type": "llm", "name": "节点A", "connections": {"source": ["llm_b"]}}),
-            self.Op(operation_type="add", block_id="llm_b", params={"type": "llm", "name": "节点B", "connections": {"source": ["end"]}}),
+            self.Op(
+                operation_type="add",
+                block_id="llm_a",
+                params={"type": "llm", "name": "节点A", "connections": {"source": ["llm_b"]}},
+            ),
+            self.Op(
+                operation_type="add",
+                block_id="llm_b",
+                params={"type": "llm", "name": "节点B", "connections": {"source": ["end"]}},
+            ),
         ]
         result = self.apply(workflow, ops)
         wf = result["workflow"]
@@ -472,7 +475,11 @@ class NormalizeBlockIdsTest(unittest.TestCase):
     def test_update_references_in_params(self):
         """params 中对旧 ID 的引用应被更新。"""
         ops = [
-            self.Op(operation_type="add", block_id="node_a", params={"type": "llm", "name": "节点A", "connections": {"source": ["node_b"]}}),
+            self.Op(
+                operation_type="add",
+                block_id="node_a",
+                params={"type": "llm", "name": "节点A", "connections": {"source": ["node_b"]}},
+            ),
             self.Op(operation_type="add", block_id="node_b", params={"type": "llm", "name": "节点B"}),
         ]
         normalized, mapping = self.normalize(ops, "wf_test")

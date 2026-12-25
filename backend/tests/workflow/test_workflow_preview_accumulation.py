@@ -42,7 +42,8 @@ def _base_workflow() -> dict:
 @pytest.mark.asyncio
 async def test_dry_run_edits_accumulate_on_request_scoped_preview() -> None:
     loader = AsyncMock(return_value=_base_workflow())
-    no_layout = lambda _before, after: after
+    def no_layout(_before, after):
+        return after
 
     with (
         patch("app.core.agent.tools.edit_workflow.executor._load_workflow", loader),

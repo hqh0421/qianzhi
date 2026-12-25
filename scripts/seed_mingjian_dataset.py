@@ -1,4 +1,4 @@
-"""把 agent-scenarios 评测任务集固化到明鉴（MingJian/Opik）Dataset。
+"""把 backend/evals/scenarios 评测任务集固化到明鉴（MingJian/Opik）Dataset。
 
 期一 RSI 集成件（契约：明鉴 docs/qianzhi-evaluation/QIANZHI_HARNESS_RSI_DESIGN_V1.md §5.4）。
 
@@ -96,7 +96,7 @@ async def _run(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--scenario", default="research", help="agent-scenarios 下的场景包名")
+    parser.add_argument("--scenario", default="research", help="backend/evals/scenarios 下的场景包名")
     parser.add_argument("--dry-run", action="store_true", help="只打印计划，不联网")
     parser.add_argument("--probe", action="store_true", help="只探测明鉴连通性与契约")
     parser.add_argument(

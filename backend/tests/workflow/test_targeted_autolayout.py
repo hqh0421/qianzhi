@@ -73,11 +73,19 @@ def test_edit_engine_builds_edges_only_from_params_connections() -> None:
         EditWorkflowOperation(
             operation_type="add",
             block_id="middle",
-            params={"type": "llm", "name": "处理中", "config": {"systemPrompt": "处理输入"}, "connections": {"source": ["end"]}},
+            params={
+                "type": "llm",
+                "name": "处理中",
+                "config": {"systemPrompt": "处理输入"},
+                "connections": {"source": ["end"]},
+            },
         ),
     ]
 
-    with patch("app.core.agent.tools.edit_workflow.engine.apply_targeted_autolayout", side_effect=lambda _before, after: after):
+    with patch(
+        "app.core.agent.tools.edit_workflow.engine.apply_targeted_autolayout",
+        side_effect=lambda _before, after: after,
+    ):
         result = _apply_operations(workflow, operations)
 
     edge_pairs = {(edge["source"], edge["target"]) for edge in result["workflow"]["edges"]}

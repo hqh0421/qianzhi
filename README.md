@@ -137,7 +137,6 @@ docker/                    开发与交付 Compose、数据库基线与运行时
 scripts/                   启动、停止、验收、CI 门禁与构建脚本
 .workflow/                 Gitee Go CI 流水线定义
 doc/                       产品规划、技术架构、进度与验收文档
-tests/                     仓库级集成与辅助测试
 ```
 
 > 远程系统或 IDE 对千智平台的调用统一通过 **CLI / MCP** 接入，原远端 HTTP 瘦客户端 `sdk/` 已移除，避免与嵌入式 `qianzhi-harness` SDK 产生歧义。
