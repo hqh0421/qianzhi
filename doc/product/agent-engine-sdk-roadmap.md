@@ -1,6 +1,8 @@
 # 千智 Agent Engine / SDK 开源与企业化路线（v0.1 规划）
 
 > 2026-12-22 产品决策。目标：将现有千智 v3 沉淀为生态内可复用的通用 Agent 工程运行引擎，垂域产品通过 SDK 快速开发。先内部可用，经过实测再向外发布。日期是目标窗口，不代表已完成、商用 SLA 或承诺一线水平。
+>
+> **2026-12-25 架构收口决策**：移除原 `sdk/`（远端平台 HTTP 客户端 `qianzhi-sdk` / `@qianzhi/sdk`），避免与进程内开发 SDK 产生歧义。外部对千智平台的远程调用统一走 **CLI / MCP**；千智系所有产品（含智御 ZhiYu 及后续垂域应用）的 Agent Harness 与快速开发底座统一使用 **`packages/qianzhi-harness`（`qianzhi-harness` Python SDK）**。
 
 ## 1. 定位与边界
 
@@ -38,8 +40,8 @@
 | 层 | 候选包/接口 | 职责 |
 |---|---|---|
 | 协议 | OpenAPI + JSON Schema，版本化 run/event/tool/approval/artifact/usage | 一套协议源生成类型、兼容性 diff 和契约测试 |
-| Python SDK | qianzhi-sdk（暂定名，发布前核对可用性） | 同步/异步 client，注册工具、start/get/wait/stream/cancel、审批请求/决定、产物 |
-| TypeScript SDK | @qianzhi/sdk（候选） | Node 服务端 client 和浏览器只读事件客户端；浏览器不得持有管理密钥或直接执行敏感工具 |
+| Python Harness SDK | `packages/qianzhi-harness`（`qianzhi-harness` v0.2.0） | 进程内嵌入式 Agent Runtime & Harness（对标 AgentScope），统一服务千智系全部垂域产品；内置 `AgentLoop`、`SqliteAgentStore`、五层 Harness、三档模型适配与四大循环范式 |
+| 远端调用入口 | CLI / MCP（替代已移除的 `sdk/` HTTP 客户端） | 外部系统或 IDE 对千智平台的远程调用统一通过 CLI 与标准 MCP 协议接入，不再维护独立的 `qianzhi-sdk` / `@qianzhi/sdk` 瘦客户端 |
 | Engine Service | 现有 v3 API 兼容层 | 持久任务、事件、权限、模型/工具编排、业务回执、恢复 |
 | CLI & samples | qianzhi CLI（候选） | 本地起服务、初始化示例、mock/no-network 测试、诊断；不上传私密材料 |
 | 后续 | Java/Go client 可先通过 OpenAPI 生成 | 等两个语言内部落地后，再按客户需求深化；不做多语言运行时 |

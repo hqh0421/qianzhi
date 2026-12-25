@@ -1,0 +1,450 @@
+"""执行循环（Phase 5 自研，零上游依赖）。
+
+这个文件替换的是上游的 ``create_agent`` 与 ``StateGraph`` 调度：一步 = 调模型 →
+有工具调用就并发执行 → 结果作为 ``ToolMessage`` 追加 → 再调模型；没有工具调用
+即收尾。调度是**线性 while 循环**——千智的 Agent 只有一条线性循环，任意拓扑、
+边条件、子图、map-reduce 都是过度供给。
+
+状态持久化（Phase 2/4/5 收口后的自有口径）
+------------------------------------------
+每个执行步完成后把状态落进自有快照表（``store.save_snapshot``）：
+
+* ``agent`` 步完成 → ``next_step = "tools"``（消息末尾带 ``tool_calls``）或
+  ``None``（模型收尾，循环结束）；
+* ``tools`` 步完成 → ``next_step = "agent"``；
+* 工具挂起（``SuspendApproval``）→ 状态停在 ``agent`` 步的快照上，待审批
+  payload 落进 ``agent_pending_approvals``，运行以 ``waiting_approval`` 返回。
+
+``resume decisions``（``{call_id: decision}``）写入挂起表后重放：工具节点重跑，
+``request_approval`` 命中同 ``call_id`` 的决定直接继续（副作用账本保证已执行的
+调用不会重复产生外部效果）；决定消费完毕后清空挂起表。
+
+挂起/恢复的两条顺序铁律见 ``engine/suspend.py`` 文档。
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Sequence
+from typing import Any
+
+from qianzhi_harness.engine.hooks import HarnessHook, apply_hooks
+from qianzhi_harness.engine.messages import SystemMessage, ToolMessage, coerce_message
+from qianzhi_harness.engine.middleware import (
+    LoopRequest,
+    Middleware,
+    ModelOutcome,
+    StateUpdate,
+    ToolScope,
+    build_model_chain,
+    collect_after_model,
+    collect_finish_gates,
+    collect_tools,
+)
+from qianzhi_harness.engine.snapshot_failures import save_snapshot_resilient
+from qianzhi_harness.engine.streaming import current_stream_sink
+from qianzhi_harness.engine.suspend import SuspendApproval, reset_execution_context, set_execution_context
+
+__all__ = ["AgentLoop", "LoopState", "build_agent_loop"]
+
+
+class LoopState:
+    """循环状态通道说明（文档性质）。
+
+    自研调度不再需要 TypedDict 声明通道——状态就是自由 dict：``messages`` 是
+    消息列表，其余键（``todos`` / ``qianzhi_binding`` / ``qianzhi_model_calls`` /
+    ``qianzhi_plan_*``）为覆盖写计数与计划通道。保留此类仅为文档引用。
+    """
+
+
+class AgentLoop:
+    """把模型、工具、中间件与钩子装配成一次可执行的线性循环。"""
+
+    #: 单次运行的安全步数上限。真正的限速器是预算中间件（HostModelBoundary），
+    #: 这里只是防失控的保险丝，口径与原 recursion_limit 一致。
+    DEFAULT_STEP_FUSE = 250
+
+    def __init__(
+        self,
+        *,
+        model: Any,
+        tools: Sequence[Any],
+        system_prompt: str | None,
+        middleware: Sequence[Middleware],
+        hooks: Sequence[HarnessHook] = (),
+        state_schema: type | None = None,  # 兼容旧签名；自有调度无通道声明，忽略
+        checkpointer: Any,
+        execution_mode: str | None = None,
+        soft_tool_errors: bool = False,
+    ) -> None:
+        if checkpointer is None:
+            raise ValueError("AgentLoop requires a checkpointer (own snapshot store)")
+        self.model = model
+        # 中间件自带的工具（例如计划契约的 ``write_todos``）也要能被调度：
+        # ``tools`` 是「谁可以被执行」，不是「模型这一轮看得见谁」——后者由
+        # ``awrap_model_call`` 在每轮收窄，这两件事混在一起会让计划模式永远
+        # 调不到自己的工具。
+        self.tools = (*tools, *collect_tools(middleware))
+        self.tools_by_name = {tool.name: tool for tool in self.tools}
+        if len(self.tools_by_name) != len(self.tools):
+            raise ValueError("Duplicate tool names in AgentLoop")
+        self.system_message = SystemMessage(content=system_prompt) if system_prompt else None
+        self.middleware = tuple(middleware)
+        self.hooks = tuple(hooks)
+        self.checkpointer = checkpointer
+        # 挂起时随快照落库：审批恢复方以此重建同款 definition（binding 含
+        # execution_mode；恢复消息的 prompt 路由可能与挂起时不同）。
+        self.execution_mode = execution_mode
+        self.soft_tool_errors = soft_tool_errors
+        self._handler = build_model_chain(self.middleware, self._call_provider)
+
+    # -------------------------------------------------------------- 模型一步
+
+    def _request_for(self, state: dict[str, Any]) -> LoopRequest:
+        """构造这一轮的循环视图。
+
+        ``messages`` 不含**循环自己持有的** system 提示词——那份单独走
+        ``system_message``，发送时才拼在最前，因此钩子永远改不到它，前缀第一段
+        字节也就永远稳定。
+
+        历史里若本来就有 system 消息（调用方自己塞的），照原样留在列表里：
+        它们属于对话的一部分，而不是循环的提示词。``ContextMiddleware`` 正是按
+        「首条是否 system」决定注入位置的，所以这里绝不能悄悄搬走它们。
+        """
+        return LoopRequest(
+            messages=tuple(state.get("messages") or ()),
+            tools=self.tools,
+            system_message=self.system_message,
+            state=state,
+        )
+
+    async def _call_provider(self, request: LoopRequest) -> Any:
+        """真正发出去的那一步：拼 system + 消息，绑工具，调用模型。
+
+        流式（19/FR-6）：无工具绑定且存在 stream sink 且模型实现了 astream
+        时走流式（文本片段经 sink 透传给 UI）——provider 流式端点不回
+        tool_calls，带工具的轮次必须保持非流式。
+        """
+        payload: list[Any] = []
+        if request.system_message is not None:
+            payload.append(request.system_message)
+        payload.extend(request.messages)
+        model = self.model.bind_tools(list(request.tools)) if request.tools else self.model
+        # 19/FR-6 全轮流式：sink 存在且模型实现 astream 即流式（provider events
+        # 回传 tool_calls 分片聚合，工具轮语义完整）。无 astream 或无 sink 降级。
+        if current_stream_sink() is not None:
+            astream = getattr(model, "astream", None)
+            if callable(astream):
+                return await astream(payload)
+        return await model.ainvoke(payload)
+
+    async def _agent_step(self, state: dict[str, Any]) -> dict[str, Any]:
+        request = apply_hooks(self._request_for(state), self.hooks)
+        result = await self._handler(request)
+        if not isinstance(result, ModelOutcome):
+            result = ModelOutcome(message=result)
+
+        update: dict[str, Any] = {**dict(result.state), "messages": [result.message]}
+        intermediate = {**state, **update, "messages": [*(state.get("messages") or ()), result.message]}
+        after = await collect_after_model(self.middleware, intermediate)
+        if after:
+            update = _merge_updates(update, after)
+        return self._merge_state(state, update)
+
+    @staticmethod
+    def _route(state: dict[str, Any]) -> str | None:
+        """``None`` = 收尾；``"tools"`` = 末条消息带工具调用，进入工具步。"""
+        messages = state.get("messages") or ()
+        last = messages[-1] if messages else None
+        if getattr(last, "tool_calls", None):
+            return "tools"
+        return None
+
+    # -------------------------------------------------------------- 工具一步
+
+    async def _tools_step(self, state: dict[str, Any], decisions: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
+        messages = state.get("messages") or ()
+        last = messages[-1] if messages else None
+        calls = list(getattr(last, "tool_calls", None) or ())
+        if not calls:
+            return state
+        step = int(state.get("qianzhi_model_calls") or 0)
+        results = await asyncio.gather(
+            *(self._invoke_tool(call, state, decisions, step) for call in calls),
+            return_exceptions=True,
+        )
+        suspensions: list[SuspendApproval] = []
+        out: dict[str, Any] = {}
+        emitted: list[Any] = []
+        for item in results:
+            if isinstance(item, SuspendApproval):
+                suspensions.append(item)
+                continue
+            if isinstance(item, BaseException):
+                raise item
+            if isinstance(item, StateUpdate):
+                emitted.extend(item.messages)
+                _merge_into(out, dict(item.state))
+            else:
+                emitted.append(item)
+        if suspensions:
+            # 挂起语义与上游节点级重放一致：本步全部工具调用的结果丢弃，状态停在
+            # ``agent`` 步快照（重放时账本保证幂等）；挂起 payload 逐个落库。
+            out["__suspend_payloads__"] = [item.payload for item in suspensions]
+            return self._merge_state(state, out)
+        out["messages"] = emitted
+        return self._merge_state(state, out)
+
+    async def _invoke_tool(
+        self,
+        call: dict[str, Any],
+        state: dict[str, Any],
+        decisions: dict[str, dict[str, Any]] | None,
+        step: int,
+    ) -> Any:
+        name = str(call.get("name") or "")
+        call_id = str(call.get("id") or "")
+        tool = self.tools_by_name.get(name)
+        if tool is None:
+            if self.soft_tool_errors:
+                return StateUpdate(
+                    messages=(
+                        ToolMessage(
+                            content=(
+                                f"Unknown tool {name!r}. Available tools: {sorted(self.tools_by_name)}. "
+                                "Choose a listed tool."
+                            ),
+                            tool_call_id=call_id,
+                            name=name or "unknown",
+                            status="error",
+                        ),
+                    )
+                )
+            raise ValueError(f"Model requested an unknown tool: {name!r}")
+        arguments = call.get("args")
+        if not isinstance(arguments, dict):
+            arguments = {}
+        token = set_execution_context(
+            decisions=decisions or {}, call_id=call_id, step=step
+        )
+        try:
+            outcome = await tool.ainvoke(arguments, scope=ToolScope(tool_call_id=call_id, state=state))
+        finally:
+            reset_execution_context(token)
+        if isinstance(outcome, StateUpdate):
+            return outcome
+        if isinstance(outcome, ToolMessage):
+            return StateUpdate(messages=(outcome,))
+        return ToolMessage(content=_content_text(outcome), tool_call_id=call_id, name=name)
+
+    # -------------------------------------------------------------- 对外接口
+
+    async def ainvoke(
+        self,
+        value,
+        config,
+        *,
+        abort_signal: Any = None,
+    ) -> dict[str, Any]:
+        """执行循环。
+
+        ``value`` 三种形态：
+        * ``{"messages": [...]}`` —— 全新运行，从 ``agent`` 步开始；
+        * ``{"qianzhi_resume_decisions": {call_id: decision}}`` —— 审批恢复：
+          决定入挂起表，从最近快照的 ``next_step`` 重放（工具步重跑时
+          ``request_approval`` 命中决定直接继续）；
+        * ``None`` —— 失败重试：按最近快照的 ``next_step`` 重放，不注入决定。
+        """
+        thread_id = (config or {}).get("configurable", {}).get("thread_id")
+        store = self.checkpointer
+        step_fuse = int((config or {}).get("recursion_limit") or self.DEFAULT_STEP_FUSE)
+
+        resume_decisions = None
+        stored = await store.load_latest(thread_id)
+
+        if isinstance(value, dict) and "qianzhi_resume_decisions" in value:
+            resume_decisions = value.pop("qianzhi_resume_decisions")
+            if stored is None:
+                raise ValueError("Cannot resume approvals without an existing snapshot")
+            await store.record_decisions(thread_id, resume_decisions)
+            state = stored.state
+            # 审批恢复重放标记（瞬态）：middleware 以此识别「恢复后的第一个模型
+            # 步」，注入计划完成引导（19/FR-1）——恢复消息的用户措辞不再决定
+            # 模型是否继续完成既有计划。写快照无害（下次全新运行不含此键）。
+            state["qianzhi_resume_replay"] = True
+            next_step = stored.next_step or "agent"
+        elif isinstance(value, dict) and "qianzhi_replay_from" in value:
+            # 时间旅行回放（19/FR-5，LangGraph time-travel 对齐）：从指定快照
+            # 重放，不注入审批决定——工具副作用由幂等账本把守（已执行的调用
+            # 重放时命中既有结果，不重复产生外部效果）。
+            replay_id = str(value["qianzhi_replay_from"] or "")
+            stored = await store.load_snapshot(thread_id, replay_id)
+            if stored is None:
+                raise ValueError(
+                    f"Replay snapshot not found: checkpoint_id={replay_id}. "
+                    "Operator action: pick a checkpoint_id from GraphRuntime.history()."
+                )
+            state = stored.state
+            next_step = stored.next_step or "agent"
+        elif value is None:
+            if stored is None:
+                raise ValueError("Retry requires an existing snapshot")
+            state = stored.state
+            next_step = stored.next_step or "agent"
+        else:
+            state = self._fresh_state(value)
+            next_step = "agent"
+
+        step = int((state or {}).get("qianzhi_step") or 0)
+        model_steps = 0
+        while True:
+            if abort_signal is not None:
+                abort_signal.check()
+            if model_steps > step_fuse:
+                raise RuntimeError(f"Agent loop exceeded the step fuse ({step_fuse} model steps)")
+
+            if next_step == "agent":
+                state = await self._agent_step(state)
+                model_steps += 1
+                step += 1
+                state["qianzhi_step"] = step
+                route = self._route(state)
+                if route is None:
+                    # 收尾否决门（19/FR-1）：中间件可否决收尾并注入修正。
+                    gate_update = collect_finish_gates(self.middleware, state)
+                    if gate_update:
+                        state = self._merge_state(state, gate_update)
+                        next_step = "agent"
+                        await save_snapshot_resilient(store, thread_id, state, next_step=next_step, step=step)
+                        continue
+                next_step = route or ""
+                await save_snapshot_resilient(store, thread_id, state, next_step=next_step, step=step)
+                if route is None:
+                    return state
+                continue
+
+            if next_step == "tools":
+                state = await self._tools_step(state, resume_decisions)
+                step += 1
+                state["qianzhi_step"] = step
+                suspended = state.pop("__suspend_payloads__", None)
+                if suspended:
+                    if self.execution_mode:
+                        state["qianzhi_execution_mode"] = self.execution_mode
+                    for payload in suspended:
+                        await store.save_pending_approval(thread_id, payload)
+                    await save_snapshot_resilient(store, thread_id, state, next_step="tools", step=step)
+                    # ``__interrupt__`` 的全仓消费契约是 ``SuspendApproval`` 对象面
+                    # （``.id`` / ``.value``，见 suspend.py 与 native_response 投影）；
+                    # 这里曾误写成裸 payload dict，投影读不到挂起就丢审批请求。
+                    state["__interrupt__"] = tuple(SuspendApproval(payload) for payload in suspended)
+                    return state
+                next_step = "agent"
+                await save_snapshot_resilient(store, thread_id, state, next_step=next_step, step=step)
+                await store.clear_pending_approvals(thread_id)
+                continue
+
+            return state
+
+    def _fresh_state(self, value: dict[str, Any]) -> dict[str, Any]:
+        state = dict(value or {})
+        incoming = state.get("messages")
+        if incoming is not None:
+            # 入口消息是 schema dump 的 dict（role/content 形态）：收敛成消息对象。
+            state["messages"] = [coerce_message(item) for item in incoming]
+        return state
+
+    @staticmethod
+    def _merge_state(state: dict[str, Any], update: dict[str, Any]) -> dict[str, Any]:
+        """自有归并：``messages`` 追加（同 id 去重替换），其余覆盖写。
+
+        ``__suspend_payloads__`` 是工具步 → ``ainvoke`` 的控制流键（审批挂起
+        payload），必须原样带到返回值——``ainvoke`` 在落快照**之前**就 pop 掉它，
+        所以它永远不会进持久化状态；曾在这里把它 skip 掉，导致挂起信号丢失、
+        循环空转到步数上限（2026-11-17 deferred_tools 守卫实测暴露）。
+        """
+        merged = dict(state)
+        for key, value in update.items():
+            if key == "messages":
+                previous = merged.get("messages") or []
+                merged[key] = _append_messages(previous, value)
+            else:
+                merged[key] = value
+        return merged
+
+
+def _append_messages(previous: list, incoming) -> list:
+    """追加消息；同 id 的消息按「最新覆盖旧值」归并（对齐原 add_messages 语义）。"""
+    result = list(previous)
+    for message in incoming:
+        message = coerce_message(message)
+        message_id = getattr(message, "id", None)
+        if message_id:
+            for index, existing in enumerate(result):
+                if getattr(existing, "id", None) == message_id:
+                    result[index] = message
+                    break
+            else:
+                result.append(message)
+        else:
+            result.append(message)
+    return result
+
+
+async def _unused() -> None:  # pragma: no cover
+    return None
+
+
+def build_agent_loop(
+    *,
+    model,
+    tools,
+    system_prompt: str | None,
+    middleware,
+    hooks=(),
+    state_schema: type | None = None,
+    checkpointer,
+    execution_mode: str | None = None,
+    soft_tool_errors: bool = False,
+) -> AgentLoop:
+    """装配一次可执行的 Agent 循环。
+
+    返回对象需支持 ``ainvoke(value, config, decisions=..., abort_signal=...)``——
+    这就是 ``GraphRuntime`` 真正用到的执行入口；状态读取走
+    ``checkpointer.load_latest`` / ``load_pending_approvals``。
+    """
+    return AgentLoop(
+        model=model,
+        tools=tools,
+        system_prompt=system_prompt,
+        middleware=middleware,
+        hooks=hooks,
+        state_schema=state_schema,
+        checkpointer=checkpointer,
+        execution_mode=execution_mode,
+        soft_tool_errors=soft_tool_errors,
+    )
+
+
+def _content_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if value is None:
+        return ""
+    import json
+
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _merge_into(target: dict[str, Any], update: dict[str, Any]) -> None:
+    for key, value in update.items():
+        if key == "messages" and key in target:
+            target[key] = [*target[key], *value]
+        else:
+            target[key] = value
+
+
+def _merge_updates(base: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(base)
+    _merge_into(merged, extra)
+    return merged

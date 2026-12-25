@@ -60,6 +60,7 @@ pnpm accept:v1
 ```text
 frontend/          Next.js 前端
 backend/           FastAPI、Celery、Agent/Workflow 内核、迁移和测试
+packages/qianzhi-harness/  千智统一自研 Agent Runtime & Harness Python SDK（v0.2.0）
 docker/            开发与交付 Compose
 scripts/           启动、停止、验收和构建脚本
 doc/               产品、技术、进度和参考文档
