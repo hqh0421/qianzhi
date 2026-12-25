@@ -116,3 +116,7 @@ agent-scenarios/ai-director/*.zip
 .zcode/
 /.alipay-sandbox.json
 /.alipay-sandbox.*
+
+# 本地调试与个人 AI 工具工作区产物
+.playwright-cli/
+.workbuddy/

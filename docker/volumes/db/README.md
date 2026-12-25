@@ -12,3 +12,6 @@ via `scripts/deploy-v2-remote.sh`.
 The active cleanup baseline is `20260804_0035` plus `20260804_0036`; these are
 the source of truth for removing retired tables and unreferenced workflow
 columns. The archived SQL file is not a runtime initialization file.
+
+`bundle_init.sql` (relocated from `dist/qianzhi-stack-latest/volumes/db/init.sql`)
+is retained as the container bundle schema baseline verified by SQL contract tests.

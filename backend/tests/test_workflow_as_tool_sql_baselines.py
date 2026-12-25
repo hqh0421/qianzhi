@@ -5,7 +5,7 @@ SQL_BASELINES = [
     ROOT / "backend" / "sql" / "legacy_init.sql",
     ROOT / "docker" / "volumes" / "db" / "legacy_init.sql",
 ]
-DIST_INIT_SQL = ROOT / "dist" / "qianzhi-stack-latest" / "volumes" / "db" / "init.sql"
+DIST_INIT_SQL = ROOT / "docker" / "volumes" / "db" / "bundle_init.sql"
 RUN_HASH_MIGRATION = ROOT / "backend" / "migrations" / "versions" / "20260803_0031_add_workflow_run_hash.py"
 RUN_SCOPE_MIGRATION = ROOT / "backend" / "migrations" / "versions" / "20260803_0034_add_workflow_run_target_node.py"
 if DIST_INIT_SQL.exists():

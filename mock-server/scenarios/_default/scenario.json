@@ -1,7 +1,0 @@
-{
-  "name": "_default",
-  "description": "默认兜底场景 — 通用 CRUD 接口",
-  "version": "1.0.0",
-  "baseDelay": 100,
-  "baseUrl": ""
-}

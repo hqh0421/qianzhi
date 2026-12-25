@@ -8,7 +8,7 @@ source for database schema initialization and upgrades.
 
 The distributable container bundle is a separate bootstrap path: every schema
 change must also be mirrored in
-`dist/qianzhi-stack-latest/volumes/db/init.sql`. Add or update a contract test
+`docker/volumes/db/bundle_init.sql`. Add or update a contract test
 under `backend/tests/` whenever a table is introduced so the Alembic migration
 and container bootstrap cannot silently drift.
 

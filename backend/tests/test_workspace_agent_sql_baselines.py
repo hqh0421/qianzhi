@@ -3,7 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).parents[2]
 MIGRATION = ROOT / "backend" / "migrations" / "versions" / "20260817_0051_add_workspace_agents.py"
-CONTAINER_INIT = ROOT / "dist" / "qianzhi-stack-latest" / "volumes" / "db" / "init.sql"
+CONTAINER_INIT = ROOT / "docker" / "volumes" / "db" / "bundle_init.sql"
 
 
 def test_workspace_agents_schema_is_kept_in_migration_and_container_init():

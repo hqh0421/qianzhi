@@ -1,6 +1,0 @@
-# 本地 v2.7 镜像联调专用 override —— 不进版本库、不用于生产。
-# 2026-11-11 三项修复后不再需要任何绕过配置：
-#   1. 生产镜像自带 Alembic 脚本（.dockerignore 放行 migrations/）；
-#   2. db 不再挂 legacy_init.sql，空库初始化由 bundle 自带的一次性 migrations 服务完成；
-#   3. paddleocr 改用自建 qianzhi-paddleocr:${APP_IMAGE_TAG}（RapidOCR），上游
-#      blazordevlab/paddleocrapi:latest 层损坏已弃用。

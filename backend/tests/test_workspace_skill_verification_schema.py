@@ -6,7 +6,7 @@ FULL_BASELINES = [
     ROOT / "backend" / "sql" / "legacy_init.sql",
     ROOT / "docker" / "volumes" / "db" / "legacy_init.sql",
 ]
-DIST_BASELINE = ROOT / "dist" / "qianzhi-stack-latest" / "volumes" / "db" / "init.sql"
+DIST_BASELINE = ROOT / "docker" / "volumes" / "db" / "bundle_init.sql"
 
 
 def test_workspace_skill_verification_has_forward_migration() -> None:

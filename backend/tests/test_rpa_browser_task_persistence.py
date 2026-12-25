@@ -43,7 +43,7 @@ def test_rpa_task_schema_is_in_fresh_install_baselines() -> None:
     baselines = (
         root / "backend/sql/legacy_init.sql",
         root / "docker/volumes/db/legacy_init.sql",
-        root / "dist/qianzhi-stack-latest/volumes/db/init.sql",
+        root / "docker/volumes/db/bundle_init.sql",
     )
     for path in baselines:
         sql = path.read_text(encoding="utf-8")

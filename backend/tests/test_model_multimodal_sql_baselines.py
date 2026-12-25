@@ -5,7 +5,7 @@ CANONICAL_BASELINES = (
     ROOT / "backend" / "sql" / "legacy_init.sql",
     ROOT / "docker" / "volumes" / "db" / "legacy_init.sql",
 )
-DIST_BASELINE = ROOT / "dist" / "qianzhi-stack-latest" / "volumes" / "db" / "init.sql"
+DIST_BASELINE = ROOT / "docker" / "volumes" / "db" / "bundle_init.sql"
 
 
 def test_model_multimodal_column_is_present_in_database_initializers():

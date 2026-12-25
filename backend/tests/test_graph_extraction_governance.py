@@ -183,7 +183,7 @@ def test_graph_extraction_migration_and_init_sql_are_synchronized():
         "migrations/versions/20260811_0047_comment_graph_candidate_timestamps.py"
     ).read_text(encoding="utf-8")
     init_sql = Path(
-        "../dist/qianzhi-stack-latest/volumes/db/init.sql"
+        "../docker/volumes/db/bundle_init.sql"
     ).read_text(encoding="utf-8")
 
     for text in (migration, init_sql):
