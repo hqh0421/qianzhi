@@ -3,7 +3,7 @@
 > **面向个人效率与企业 AI 应用交付的开源自托管 AgentOS 平台，以及零 LangChain / LangGraph 依赖的嵌入式 Python Agent Runtime & Harness SDK（`qianzhi-harness`）。**
 
 千智同时解决两件事：
-1. **对开发者**：提供可进程内嵌入的 `packages/qianzhi-harness` SDK（v0.2.0），不部署重型服务端即可直连 Ollama / OpenAI 兼容模型快速构建可控 Agent 应用；
+1. **对开发者**：提供独立开源的嵌入式 Python SDK [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)（v0.2.0 · Apache-2.0），不部署重型服务端即可直连 Ollama / OpenAI 兼容模型快速构建可控 Agent 应用；
 2. **对团队与企业**：提供完整的自托管 AgentOS 平台（Next.js + FastAPI + Celery + PostgreSQL + Redis + MinIO），覆盖工作区隔离、双轨编排、RAG/OCR、代码沙箱、浏览器 RPA、MCP 协议接入、Harness RSI 评测与可观测闭环。
 
 ---
@@ -23,7 +23,7 @@
 
 ```mermaid
 flowchart TD
-    SDK["嵌入式 SDK · packages/qianzhi-harness (v0.2.0)"] --> LLM["模型网关 (OpenAI / Anthropic / Ollama / 兼容端点)"]
+    SDK["嵌入式 SDK · qianzhi-harness (独立仓 v0.2.0)"] --> LLM["模型网关 (OpenAI / Anthropic / Ollama / 兼容端点)"]
     WEB["Web 工作台 · Next.js (frontend/)"] --> API["控制与运行面 · FastAPI (backend/)"]
     MCP["外部系统 / IDE · CLI & MCP"] --> API
     API --> KERNEL["自研 Agent 内核 (engine / harness) + Workflow 引擎"]
@@ -45,8 +45,11 @@ flowchart TD
 无需部署 PostgreSQL、Redis 或 Docker，本地 Python 3.12+ 即可快速构建 Agent：
 
 ```powershell
-pip install -e ./packages/qianzhi-harness
-pytest packages/qianzhi-harness/tests -v
+# 从 GitHub 安装
+pip install git+https://github.com/hqh0421/qianzhi-harness.git
+
+# 或从 Gitee 镜像安装（国内推荐）
+pip install git+https://gitee.com/xiaohuanghexiaofu/qianzhi-harness.git
 ```
 
 最小可运行示例（直连本地 Ollama 或任意 OpenAI 兼容端点）：
@@ -82,7 +85,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-更多说明见 [packages/qianzhi-harness/README.md](packages/qianzhi-harness/README.md)。
+更多说明、源码与完整示例见独立仓库：[GitHub](https://github.com/hqh0421/qianzhi-harness) / [Gitee 镜像](https://gitee.com/xiaohuanghexiaofu/qianzhi-harness)（Apache-2.0）。
 
 ### 方式二：启动完整千智平台（本地开发）
 
@@ -132,14 +135,14 @@ bash scripts/ci-gate.sh
 ```text
 frontend/                  Next.js 前端工作台
 backend/                   FastAPI、Celery、Agent/Workflow 内核、Alembic 迁移与测试
-packages/qianzhi-harness/  千智统一自研 Agent Runtime & Harness Python SDK（v0.2.0）
 docker/                    开发与交付 Compose、数据库基线与运行时配置
 scripts/                   启动、停止、验收、CI 门禁与构建脚本
 .workflow/                 Gitee Go CI 流水线定义
 doc/                       产品规划、技术架构、进度与验收文档
 ```
 
-> 远程系统或 IDE 对千智平台的调用统一通过 **CLI / MCP** 接入，原远端 HTTP 瘦客户端 `sdk/` 已移除，避免与嵌入式 `qianzhi-harness` SDK 产生歧义。
+> - 嵌入式 Python SDK `qianzhi-harness` 已拆分为独立开源仓库（[GitHub](https://github.com/hqh0421/qianzhi-harness) / [Gitee](https://gitee.com/xiaohuanghexiaofu/qianzhi-harness)，Apache-2.0），供千智系各产品统一以依赖方式引入；
+> - 远程系统或 IDE 对千智平台的调用统一通过 **CLI / MCP** 接入，原远端 HTTP 瘦客户端 `sdk/` 已移除，避免与嵌入式 `qianzhi-harness` SDK 产生歧义。
 
 ---
 
