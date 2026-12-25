@@ -11,6 +11,7 @@ export function SidebarResourceLinks({ activeModule, onOpenLogs }: { activeModul
       <Link href="/integrations" title="集成插件"><img className="homeSidebarIcon" src="/home-ui/integrations.png" alt="" /><span>集成插件</span></Link>
       <button className={activeModule === 'logs' ? 'active' : ''} onClick={onOpenLogs} title="运行日志" type="button"><img className="homeSidebarIcon" src="/home-ui/logs.png" alt="" /><span>运行日志</span></button>
       <Link href="/settings/models" title="模型配置"><img className="homeSidebarIcon" src="/home-ui/models.png" alt="" /><span>模型配置</span></Link>
+      <Link href="/settings/billing" title="套餐与支付"><img className="homeSidebarIcon" src="/home-ui/models.png" alt="" /><span>套餐与支付</span></Link>
       <Link href="/triggers" title="常驻任务"><img className="homeSidebarIcon" src="/home-ui/recommend-schedule.png" alt="" /><span>常驻任务</span></Link>
       <Link href="/plans" title="计划"><img className="homeSidebarIcon" src="/home-ui/resources.png" alt="" /><span>计划</span></Link>
       <Link href="/creator" title="组合创作"><img className="homeSidebarIcon" src="/home-ui/integrations.png" alt="" /><span>组合创作</span></Link>

@@ -28,6 +28,7 @@ from app.api.v1 import (
     agent_registry,
     agent_session,
     agent_trigger,
+    billing,
     conversation,
     creator,
     data_table,
@@ -271,6 +272,8 @@ except ImportError as _mcp_err:
 
 # 注册 API 路由
 app.include_router(model.router, prefix="/api/v1/model", tags=["Model Config"])
+app.include_router(billing.router, prefix="/api/v1/billing", tags=["Billing"])
+app.include_router(billing.public_router, prefix="/api/v1/billing", tags=["Billing"])
 app.include_router(identity.router, prefix="/api/v1/auth", tags=["Identity"])
 app.include_router(agent.router, prefix="/api/v1/agents", tags=["Agents"])
 app.include_router(agent_registry.router, prefix="/api/v1/agents/registry", tags=["Agent Registry"])

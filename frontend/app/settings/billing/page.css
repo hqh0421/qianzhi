@@ -1,0 +1,250 @@
+.billingPage {
+  min-height: 100vh;
+  background: #f8fafc;
+  color: #0f172a;
+  padding: 24px 32px 64px;
+}
+
+.billingContainer {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.billingTopBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.billingBackLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #475569;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.billingBackLink:hover {
+  color: #0f172a;
+}
+
+.billingHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.billingHeader h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.billingHeader p {
+  margin: 0;
+  color: #475569;
+  font-size: 14px;
+}
+
+.billingBanner {
+  padding: 12px 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+}
+
+.billingBannerError {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.billingBannerInfo {
+  border-color: #bae6fd;
+  background: #f0f9ff;
+  color: #075985;
+}
+
+.billingCard {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 20px;
+}
+
+.billingSummaryGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+.billingMetricLabel {
+  font-size: 12px;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.billingMetricValue {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.billingPlansGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.billingPlanCard {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.billingPlanName {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.billingPlanDesc {
+  margin: 0 0 12px;
+  font-size: 13px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.billingPlanPrice {
+  font-size: 28px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.billingPlanFeatures {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: #334155;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.billingBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  border-radius: 8px;
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.billingBtn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.billingBtnPrimary {
+  background: #1677ff;
+  border-color: #1677ff;
+  color: #ffffff;
+}
+
+.billingBtnPrimary:hover:not(:disabled) {
+  background: #0958d9;
+}
+
+.billingBtnDanger {
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+.billingTableWrap {
+  overflow-x: auto;
+}
+
+.billingTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.billingTable th,
+.billingTable td {
+  text-align: left;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e2e8f0;
+  vertical-align: top;
+}
+
+.billingTable th {
+  color: #64748b;
+  font-weight: 500;
+}
+
+.billingActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.billingBadge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.billingBadgePaid {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.billingBadgePending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.billingRefundPanel {
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.billingRefundInputs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.billingInput {
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 13px;
+}

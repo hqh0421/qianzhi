@@ -232,6 +232,18 @@ class Settings(BaseSettings):
     # 明鉴通常部署在内网/本机，地址由部署方配置而非租户输入，故默认允许私有网段。
     mingjian_allow_private_network: bool = True
 
+    # 支付宝 AI 付（Vibe Pay · AI 网页应用收款）
+    alipay_env: Literal["sandbox", "production"] = "sandbox"
+    alipay_sandbox_config_path: str = ""
+    alipay_gateway_url: str = ""
+    alipay_app_id: str = ""
+    alipay_app_private_key: str = ""
+    alipay_public_key: str = ""
+    alipay_seller_id: str = ""
+    alipay_seller_email: str = ""
+    alipay_notify_url: str = ""
+    alipay_return_url: str = ""
+
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8"}
 
     @model_validator(mode="after")

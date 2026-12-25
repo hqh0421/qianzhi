@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { ACCESS_COOKIE, REFRESH_COOKIE } from '@/lib/auth-constants'
 
-const PUBLIC_PAGES = new Set(['/login', '/forgot-password', '/reset-password'])
+const PUBLIC_PAGES = new Set(['/login', '/forgot-password', '/reset-password', '/billing/alipay/return'])
 
 export function middleware(request: NextRequest) {
   const { pathname, search } = request.nextUrl

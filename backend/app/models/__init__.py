@@ -2,6 +2,12 @@ from app.models.agent_access_token import AgentAccessToken
 from app.models.agent_run_event import AgentRunEvent
 from app.models.agent_runtime_state import AgentRuntimeState
 from app.models.agent_trigger import AgentTrigger, AgentTriggerRun
+from app.models.billing import (
+    BillingNotifyEvent,
+    BillingOrder,
+    BillingRefund,
+    WorkspacePlanEntitlement,
+)
 from app.models.business_delivery_receipt import BusinessDeliveryReceipt
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.data_table import DataTable, DataTableRow
@@ -71,6 +77,9 @@ __all__ = [
     "AgentRuntimeState",
     "AuthSession",
     "AuditLog",
+    "BillingNotifyEvent",
+    "BillingOrder",
+    "BillingRefund",
     "PasswordResetToken",
     "BusinessDeliveryReceipt",
     "Conversation",
@@ -114,6 +123,7 @@ __all__ = [
     "WorkspaceInvitation",
     "WorkspaceMcpServer",
     "WorkspaceMcpTool",
+    "WorkspacePlanEntitlement",
     "WorkspaceSkill",
     "WorkspaceSkillRun",
     "WorkspaceAgent",

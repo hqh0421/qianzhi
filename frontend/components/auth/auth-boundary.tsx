@@ -10,7 +10,7 @@ import {
   type AuthUser,
 } from '@/lib/auth-session'
 
-const PUBLIC_PAGES = new Set(['/login', '/forgot-password', '/reset-password'])
+const PUBLIC_PAGES = new Set(['/login', '/forgot-password', '/reset-password', '/billing/alipay/return'])
 const AuthContext = createContext<{ user: AuthUser | null; updateUser: (user: AuthUser) => void }>({ user: null, updateUser: () => undefined })
 
 export function useAuth() {
