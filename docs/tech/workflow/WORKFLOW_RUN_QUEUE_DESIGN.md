@@ -1,6 +1,6 @@
 # 工作流运行队列设计注记（V30-WP-03-1）
 
-> 文档版本 1.2｜对应工作包：[V30-WP-03-1](../../product/v3-AgentOS-需求拆解与排期.md)、V30-WP-03-4、V30-WP-03-5、V30-WP-03-6（部分）｜更新时间：2026-12-13｜上级入口：[工作流生产化 PRD](../../prd/v2/03-workflow-production.md)
+> 文档版本 1.2｜对应工作包：[V30-WP-03-1](../../product/v3-AgentOS-需求拆解与排期.md)、V30-WP-03-4、V30-WP-03-5、V30-WP-03-6（部分）｜更新时间：2026-12-13｜上级入口：[工作流生产化 PRD](../../prd/modules/03-workflow-production.md)
 
 ## 载体选型：PostgreSQL 表 + 租约/fencing
 

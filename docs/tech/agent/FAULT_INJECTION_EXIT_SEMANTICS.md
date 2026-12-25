@@ -1,6 +1,6 @@
 # 内核故障注入出口语义对照表（18/FR-5）
 
-> 文档版本 v1.2｜对应需求：[模块 18 · FR-5](../../prd/v2/18-agent-runtime-stability.md)｜更新时间：2026-12-02｜上级入口：[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)
+> 文档版本 v1.2｜对应需求：[模块 18 · FR-5](../../prd/modules/18-agent-runtime-stability.md)｜更新时间：2026-12-02｜上级入口：[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)
 
 工具链口径：网络故障用 **toxiproxy**（ghcr.io/shopify/toxiproxy:2.12.0，MPL-2.0，独立容器）；DB 宕机/主从用官方 postgres 镜像 + compose 演练脚本；**禁止自研断网/断库工具**。实验室文件：`docker/docker-compose.fault-lab.yaml`（独立文件 + `--profile fault-lab`，默认栈零侵入）、`docker/fault-lab/toxiproxy_scenarios.sh`、`docker/fault-lab/pg_drill.sh`。
 

@@ -1,6 +1,9 @@
 # RPA 浏览器智能体方案调研
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 研究资料｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
+> 文档元数据：文档版本 1.0｜适用产品版本 历史 V2（V3 待专项复核）｜状态 研究资料｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
 
 日期：2026-09-01  
 范围：Browser Use、Stagehand、Playwright MCP、Skyvern、OpenAI Computer Use、UiPath，以及千智现状。
@@ -209,4 +212,3 @@ Super Agent
 - `OpenAI computer use tool safety browser 2026`
 - `Skyvern architecture workflow browser automation verification`
 - `UiPath Healing Agent Maestro agentic orchestration official`
-

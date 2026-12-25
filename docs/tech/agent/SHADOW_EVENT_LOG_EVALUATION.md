@@ -1,6 +1,6 @@
 # 事件溯源会话日志评估结论（18/FR-10）
 
-> 文档版本 v2.0｜对应需求：[模块 18 · FR-10](../../prd/v2/18-agent-runtime-stability.md)（v3.0 评估项；v2.0 回答 2026-12-04 裁决升级问题）｜更新时间：2026-12-08｜上级入口：[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)
+> 文档版本 v2.0｜对应需求：[模块 18 · FR-10](../../prd/modules/18-agent-runtime-stability.md)（v3.0 评估项；v2.0 回答 2026-12-04 裁决升级问题）｜更新时间：2026-12-08｜上级入口：[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)
 
 ## 评估问题
 

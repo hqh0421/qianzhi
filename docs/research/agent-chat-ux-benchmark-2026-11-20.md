@@ -1,6 +1,9 @@
 # Agent 对话交互对标调研：Manus / Claude / ChatGPT / dsh 那一档在怎么做
 
-> 文档版本 v1.0｜适用版本：V2｜状态：调研完成，方案立项为[模块 20](../prd/v2/20-agent-chat-experience.md)｜更新时间：2026-11-20｜上级入口：[Frontend 模块文档索引](../tech/frontend/README.md)
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
+> 文档版本 v1.0｜适用版本：历史 V2（V3 待专项复核）｜状态：调研完成，方案立项为[模块 20](../prd/modules/20-agent-chat-experience.md)｜更新时间：2026-11-20｜上级入口：[Frontend 模块文档索引](../tech/frontend/README.md)
 
 本报告为千智工作台对话界面改版的外部基准：只回答"主流产品的聊天区交互长什么样、哪些已是 2026 年的事实标准"。内部现状盘点与实施方案见[对话交互改版技术方案](../tech/frontend/AGENT_CHAT_UX_REDESIGN.md)。标注【事实】= 有来源佐证；【推断】= 基于资料的判断。
 

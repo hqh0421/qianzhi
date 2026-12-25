@@ -1,6 +1,6 @@
 # 能力块契约（CAPABILITY_BLOCK_CONTRACT）v1
 
-> 文档版本 1.0（冻结版）｜状态：规范性契约（冻结字段变更必须升版本）｜更新时间：2026-12-09｜对应 WP：V30-WP-CAP-1｜上级入口：[契约冻结登记](../agent/NODE_CONTRACT_FREEZE_V3.md)、[PRD 03](../../prd/v2/03-workflow-production.md) §3.1、[计划数据结构](PLAN_DATA_MODEL.md)
+> 文档版本 1.0（冻结版）｜状态：规范性契约（冻结字段变更必须升版本）｜更新时间：2026-12-09｜对应 WP：V30-WP-CAP-1｜上级入口：[契约冻结登记](../agent/NODE_CONTRACT_FREEZE_V3.md)、[PRD 03](../../prd/modules/03-workflow-production.md) §3.1、[计划数据结构](PLAN_DATA_MODEL.md)
 
 ## 1. 定位与边界（冻结登记 §2 的契约化）
 

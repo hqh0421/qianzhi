@@ -1,6 +1,11 @@
-# V2 Agent 高码开发与工具链产品规划
+# Agent 高码开发与工具链产品规划
 
-> 文档元数据：文档版本 v2.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+> 文档元数据：文档版本 3.0｜适用产品版本 V3（继承的模块要求，需按现版验收）｜状态 补充参考；不进入默认上下文｜更新时间 2026-12-25｜上级入口 [模块索引](README.md)
+>
+> 原始版本/验收依据（历史，不代表 V3 当前交付）：文档元数据：文档版本 v2.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
+> 本文仅保留仍有利用价值的需求、边界、接口和验收细节。旧 V1/V2 实现、排期、完成状态只作历史证据，现行判断以 [V3 产品总纲](../PRODUCT_DIRECTION.md)、[V3 工作包](../../product/v3-AgentOS-需求拆解与排期.md)、[代码事实](../../CODE_SYNC_BASELINE.md) 为准；未核实部分不得自动当成当前需求或已交付能力。
+
 
 > 文档职责：只维护高码开发的用户范围、交付物和产品验收。Harness、Framework、Runtime、代码目录和接口契约由[Agent 总体架构](../../tech/agent/AGENT_ARCHITECTURE.md)及[Harness 实现](../../tech/agent/AGENT_HARNESS_ARCHITECTURE.md)负责；现存技术段落仅作为待迁移历史记录，不构成第二套架构。
 
@@ -13,7 +18,7 @@
 架构来源：[Framework / Runtime / Harness 三层方案](../../tech/agent/AGENT_THREE_LAYER_ARCHITECTURE.md)。
 Harness 是全平台 Agent 能力组装层，高码开发直接调用 Harness，不另写执行引擎。基础架构的当前事实以[Harness 实现](../../tech/agent/AGENT_HARNESS_ARCHITECTURE.md)为准；下文完整 Package、迁移链、发布与企业治理仍为产品目标。
 
-前置能力：[V1 智能体库与智能生成](../v1/09-agent-library-builder.md)
+前置能力：[V1 智能体库与智能生成（历史）](../../HISTORY.md)
 
 V2 首批优先项：[联网获取与 Skill 执行可靠性](10-web-and-skill-reliability.md)。Skill Runner 的稳定性、统一运行事件和用户可观测展示先于 Agent Package/CLI 扩展落地。
 

@@ -101,14 +101,12 @@ asyncio.run(main())
 ### 验收与打包
 
 ```powershell
-# V1 封板基线回归（非浏览器门禁）
-.\scripts\accept-v1.ps1 -SkipBrowser
-
 # 后端 CI 质量门禁（Alembic + pytest + 增量 ruff）
 bash scripts/ci-gate.sh
 
-# 构建多容器发布包
-.\scripts\build.ps1 -Version 1.0.0 -Save
+# 查看已登记发布版本的构建方案（不触发发布）
+$releaseVersion = Read-Host "已登记的发布版本"
+.\scripts\build.ps1 -Version $releaseVersion -DryRun
 ```
 
 脚本与容器说明见 [scripts/README.md](scripts/README.md) 与 [docker/README.md](docker/README.md)。
@@ -137,8 +135,8 @@ docs/                       产品规划、技术架构、进度与验收文档
 - [项目文档总入口](docs/README.md)
 - [产品方向总纲](docs/prd/PRODUCT_DIRECTION.md)
 - [Agent Engine / Harness SDK 路线图](docs/product/agent-engine-sdk-roadmap.md)
-- [V1 封板范围](docs/prd/v1/README.md)
-- [V2 统一规划](docs/prd/v2/README.md)
+- [V3 产品文档](docs/prd/README.md)
+- [V3 现行上下文白名单](docs/ACTIVE_DOCUMENTS.md)
 - [技术架构索引](docs/tech/README.md)
 - [代码事实基线](docs/CODE_SYNC_BASELINE.md)
 - [项目进度与验收证据](docs/progress/PROJECT_STATUS.md)

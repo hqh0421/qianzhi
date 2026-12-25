@@ -1,8 +1,8 @@
 # 多 Agent Actor 架构（技术主文件）
 
-> 文档版本 v1.0｜对应产品规范：[V2 核心产品决策 7 · 执行范式双轨制](../../prd/v2/README.md)｜更新时间：2026-11-18｜上级入口：[Agent 模块文档索引](README.md)
+> 文档版本 v1.0｜对应产品规范：[V2 核心产品决策 7 · 执行范式双轨制](../../prd/modules/README.md)｜更新时间：2026-11-18｜上级入口：[Agent 模块文档索引](README.md)
 
-文档职责：定义多 Agent 的执行范式（Actor 模型）、与主流实现的对照、千智的机制细节与演进边界。单 Agent 执行范式（ReAct while + Harness）见[模块 19](../../prd/v2/19-framework-harness-alignment.md)；稳定性工程见[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)。
+文档职责：定义多 Agent 的执行范式（Actor 模型）、与主流实现的对照、千智的机制细节与演进边界。单 Agent 执行范式（ReAct while + Harness）见[模块 19](../../prd/modules/19-framework-harness-alignment.md)；稳定性工程见[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)。
 
 ## 1. 范式判定
 

@@ -1,10 +1,13 @@
 # 工作流生产化专项进度
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
+> 文档元数据：文档版本 1.0｜适用产品版本 历史 V2（V3 待专项复核）｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
 
 更新时间：2026-08-23
 
-状态：V1 工作流已封板；本文仅跟踪 [V2 工作流生产化](../prd/v2/03-workflow-production.md)。
+状态：V1 工作流已封板；本文仅跟踪 [V2 工作流生产化](../prd/modules/03-workflow-production.md)。
 
 技术方案：[执行引擎](../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md)、[Workflow-as-Tool](../tech/workflow/WORKFLOW_AS_TOOL_ARCHITECTURE.md)、[节点体系](../tech/workflow/NODE_ELEMENTS.md)
 

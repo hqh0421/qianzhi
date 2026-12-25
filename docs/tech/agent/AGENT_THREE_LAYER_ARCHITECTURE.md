@@ -1,6 +1,9 @@
 # Agent Core 三层职责与实施方案
 
-> 文档版本 2.0｜适用版本：V2｜状态：三层基础改造和局部原生适配已实施，生产闭环未完成｜更新时间：2026-09-07｜上级入口：[Agent 总体架构](AGENT_ARCHITECTURE.md)
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
+> 文档版本 2.0｜适用版本：历史 V2（V3 待专项复核）｜状态：三层基础改造和局部原生适配已实施，生产闭环未完成｜更新时间：2026-09-07｜上级入口：[Agent 总体架构](AGENT_ARCHITECTURE.md)
 
 本文只定义 Agent Core 内部 Harness、Framework、Runtime 的职责和迁移门禁；Profile、执行模式和 Agent 模块总体不变量由[Agent 总体架构](AGENT_ARCHITECTURE.md)统一定义。
 
@@ -45,7 +48,7 @@
 | C 组装 | Harness 显式配置、记忆/Skill/上下文能力，复用文件/沙箱服务边界 | 配置真正生效或明确拒绝；并发运行隔离；不新增任意本机读写入口 |
 | D 闭环 | 高码示例、主链回归、文档事实与进度 | 从定义构造→模型→工具→结果→恢复的自动化证据 |
 
-生产持久队列、跨实例租约、外部写入幂等/补偿、Sandbox 强隔离继续由[生产治理](../../prd/v2/08-production-governance.md)与[平台安全](../../prd/v2/12-platform-security.md)承接，未验收不得由三层重构推导为已完成。
+生产持久队列、跨实例租约、外部写入幂等/补偿、Sandbox 强隔离继续由[生产治理](../../prd/modules/08-production-governance.md)与[平台安全](../../prd/modules/12-platform-security.md)承接，未验收不得由三层重构推导为已完成。
 
 ## 5. 当前事实与后续边界
 
@@ -59,7 +62,7 @@
 - 默认链已先关闭模型等待期间的共享事务：主 Runtime、子智能体和直连聊天入口在规划/模型/复核/总结前采用 step-scoped transaction，真实 PostgreSQL 已验证主 Runtime 回调期间不处于 `idle in transaction`。
 - Native Runtime 的固定版本依赖已进入生产安装；上游 PostgreSQL saver/工具账本由 Alembic `20260906_0060` 建表，API 进程级生命周期统一持有并校验资源，不再把 checkpointer 当作高码调用者自行拼装的临时对象。
 - 三层架构不是“已完善”：默认生产链尚未迁移到原生路径；工具独立 session、前端事件续传、B2 调度容量、跨会话 Store、强隔离 Backend 和 Package/CLI 均未闭环。优先级与证据见长期对齐进度的 2026-09-06 审计。
-- 实施证据归档为[三层架构验收记录](../../acceptance/AGENT_THREE_LAYER_ACCEPTANCE_2026-09-03.md)。
+- 实施证据归档为[三层架构验收记录（历史）](../../HISTORY.md)。
 
 ## 6. 外部参考
 

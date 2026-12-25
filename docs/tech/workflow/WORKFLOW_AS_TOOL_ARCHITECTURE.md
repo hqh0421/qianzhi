@@ -1,12 +1,15 @@
 # 流程应用（Workflow App）技术架构方案
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [技术架构总入口](../README.md)
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
+> 文档元数据：文档版本 1.0｜适用产品版本 历史 V2（V3 待专项复核）｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [技术架构总入口](../README.md)
 
 更新时间：2026-08-04
 
 状态：V1 从 Workflow-as-Tool 升级为 Workflow App；保留既有物理表与 Tool 兼容入口，新增流程助手与 External API surface 控制。
 
-产品依据：[V1 工作流自动化产品规划](../../prd/v1/03-workflow-automation.md)、[V1 智能体库与智能生成](../../prd/v1/09-agent-library-builder.md)
+产品依据：[V1 工作流自动化产品规划（历史）](../../HISTORY.md)、[V1 智能体库与智能生成（历史）](../../HISTORY.md)
 
 实现事实依据：[代码事实基线](../../CODE_SYNC_BASELINE.md)、[Agent 总体架构](../agent/AGENT_ARCHITECTURE.md)、[工作流执行引擎](WORKFLOW_EXECUTION_ENGINE.md)
 

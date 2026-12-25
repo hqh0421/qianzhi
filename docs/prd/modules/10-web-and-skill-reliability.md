@@ -1,6 +1,11 @@
-# V2 首批专项：联网获取与 Skill 执行可靠性
+# 首批专项：联网获取与 Skill 执行可靠性
 
-> 文档元数据：文档版本 v2.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+> 文档元数据：文档版本 3.0｜适用产品版本 V3（继承的模块要求，需按现版验收）｜状态 补充参考；不进入默认上下文｜更新时间 2026-12-25｜上级入口 [模块索引](README.md)
+>
+> 原始版本/验收依据（历史，不代表 V3 当前交付）：文档元数据：文档版本 v2.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../../README.md)
+
+> 本文仅保留仍有利用价值的需求、边界、接口和验收细节。旧 V1/V2 实现、排期、完成状态只作历史证据，现行判断以 [V3 产品总纲](../PRODUCT_DIRECTION.md)、[V3 工作包](../../product/v3-AgentOS-需求拆解与排期.md)、[代码事实](../../CODE_SYNC_BASELINE.md) 为准；未核实部分不得自动当成当前需求或已交付能力。
+
 
 > 文档职责：只维护联网与 Skill 的产品问题、范围、优先级和验收。抓取链路见[动态页面技术架构](../../tech/integrations/DYNAMIC_PAGE_CRAWLING_ARCHITECTURE.md)，Skill 执行见[Skill Runner](../../tech/skills/SKILL_RUNNER_ARCHITECTURE.md)，当前状态见[动态页面进度](../../progress/DYNAMIC_PAGE_CRAWLING_PROGRESS.md)。
 

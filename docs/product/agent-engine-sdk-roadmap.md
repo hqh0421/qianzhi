@@ -1,5 +1,8 @@
 # 千智 Agent Engine / SDK 开源与企业化路线（v0.1 规划）
 
+> 按需核对（2026-12-25）：保留需求编号、版本登记、历史依据和候选验收；不进入默认上下文，已发布版本/旧排期不是当前 V3 完成度。当前原则与现行入口见 [V3 白名单](../ACTIVE_DOCUMENTS.md)。
+
+
 > 2026-12-22 产品决策。目标：将现有千智 v3 沉淀为生态内可复用的通用 Agent 工程运行引擎，垂域产品通过 SDK 快速开发。先内部可用，经过实测再向外发布。日期是目标窗口，不代表已完成、商用 SLA 或承诺一线水平。
 >
 > **2026-12-25 架构收口决策**：移除原 `sdk/`（远端平台 HTTP 客户端 `qianzhi-sdk` / `@qianzhi/sdk`），避免与进程内开发 SDK 产生歧义。外部对千智平台的远程调用统一走 **CLI / MCP**；千智系所有产品（含智御 ZhiYu 及后续垂域应用）的 Agent Harness 与快速开发底座统一使用独立开源仓库 **`qianzhi-harness`**（[GitHub](https://github.com/hqh0421/qianzhi-harness) / [Gitee](https://gitee.com/xiaohuanghexiaofu/qianzhi-harness)，Apache-2.0）。

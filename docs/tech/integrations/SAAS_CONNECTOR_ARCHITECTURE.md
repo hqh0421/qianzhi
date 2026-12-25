@@ -1,6 +1,9 @@
 # SaaS 连接器与授权架构方案
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [技术架构总入口](../README.md)
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
+> 文档元数据：文档版本 1.0｜适用产品版本 历史 V2（V3 待专项复核）｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [技术架构总入口](../README.md)
 
 状态：V1 七家可运行 Connector/MCP 代码主链已封板；真实租户全覆盖与事件能力进入 V2
 更新时间：2026-08-23
@@ -262,7 +265,7 @@ P0 不做外部数据自动入库。P1 增加“连接器数据源”时，用�
 - [Nango：连接、用户/组织归属与令牌生命周期](https://docs.nango.dev/guides)
 - [Dify：工具插件 OAuth 设计](https://docs.dify.ai/zh/develop-plugin/dev-guides-and-walkthroughs/tool-oauth)
 
-相关千智文档：[插件与集成架构](PLUGIN_INTEGRATION_ARCHITECTURE.md)、[配置体系与密钥管理方案](../platform/CONFIGURATION_STRATEGY.md)、[V1 插件与集成规划](../../prd/v1/07-plugins-integrations.md)、[V2 工作流生产化](../../prd/v2/03-workflow-production.md)。
+相关千智文档：[插件与集成架构](PLUGIN_INTEGRATION_ARCHITECTURE.md)、[配置体系与密钥管理方案](../platform/CONFIGURATION_STRATEGY.md)、[V1 插件与集成规划（历史）](../../HISTORY.md)、[V2 工作流生产化](../../prd/modules/03-workflow-production.md)。
 
 ### 11.1 本地成熟项目快照
 

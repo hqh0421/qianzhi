@@ -1,6 +1,9 @@
 # Agent 模块文档索引
 
-> 文档版本 2.0｜适用版本：V2｜状态：模块导航｜更新时间：2026-11-11｜上级入口：[技术架构总入口](../README.md)
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
+> 文档版本 2.0｜适用版本：历史 V2（V3 待专项复核）｜状态：模块导航｜更新时间：2026-11-11｜上级入口：[技术架构总入口](../README.md)
 
 | 类型 | 文件 | 唯一职责 |
 | :--- | :--- | :--- |
@@ -18,6 +21,6 @@
 | 迁移计划 | [去 LangGraph 依赖](LANGGRAPH_DECOUPLING.md) | 内核边界层、六阶段替换顺序与验收口径 |
 | 参考 | [框架比较](AGENT_FRAMEWORK_COMPARISON.md) | 外部框架事实和技术取舍，不代表已实现 |
 
-产品范围见[V2 产品规划](../../prd/v2/README.md)，状态见[项目总览](../../progress/PROJECT_STATUS.md)。
+产品范围见[V2 产品规划](../../prd/modules/README.md)，状态见[项目总览](../../progress/PROJECT_STATUS.md)。
 - [多 Agent Actor 架构](MULTI_AGENT_ACTOR_ARCHITECTURE.md) — 多 Agent 执行范式（Actor 监督树）、与 Codex/Claude Code 对照、混合架构最优性评估
 - [Runtime 代码架构地图](RUNTIME_CODEBASE_MAP.md) — 模块→职责→文件→测试映射，架构 vs 代码一致性对账载体

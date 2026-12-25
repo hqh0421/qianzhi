@@ -1,6 +1,9 @@
 # 主流 Agent 框架架构对比与千智高码框架优化方向
 
-> 文档元数据：文档版本 1.0｜适用产品版本 V2｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [技术架构总入口](../README.md)
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
+> 文档元数据：文档版本 1.0｜适用产品版本 历史 V2（V3 待专项复核）｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [技术架构总入口](../README.md)
 
 版本：V1.1 草稿
 
@@ -12,7 +15,7 @@
 
 - 千智当前总架构：[AGENT_ARCHITECTURE.md](AGENT_ARCHITECTURE.md)
 - 千智 Agent 实现：[AGENT_TECH_IMPLEMENTATION.md](AGENT_TECH_IMPLEMENTATION.md)
-- 千智 V2 高码与 Agent SDK 规划：[../prd/v2/09-agent-code-development.md](../../prd/v2/09-agent-code-development.md)
+- 千智 V2 高码与 Agent SDK 规划：[../prd/modules/09-agent-code-development.md](../../prd/modules/09-agent-code-development.md)
 - 工具调用形态调研：[../reference/agent-tool-calling-landscape-2026.md](../../reference/agent-tool-calling-landscape-2026.md)
 
 ## 1. 结论摘要
@@ -323,7 +326,7 @@ flowchart LR
 
 ## 7. 与 V2 高码规划的关系
 
-本对比文档的优化方向与 [V2 Agent SDK、Harness 与高码开发规划](../../prd/v2/09-agent-code-development.md) 直接衔接：
+本对比文档的优化方向与 [V2 Agent SDK、Harness 与高码开发规划](../../prd/modules/09-agent-code-development.md) 直接衔接：
 
 - V2 的 `AgentStrategy`（react / plan_and_execute / evaluator_optimizer / deterministic_workflow）正是本文档 P0-1"执行策略对象化"的产品化落地。
 - V2 的 `AgentDefinition / AgentExecutionContext / AgentResult / AgentEvent` 对应本文档 P0-2/P0-3 的状态与观测抽象。
@@ -362,4 +365,4 @@ flowchart LR
 - [AGENT_ARCHITECTURE.md](AGENT_ARCHITECTURE.md)（当前规范性总架构，内部保留版本记录）
 - [../reference/agent-tool-calling-landscape-2026.md](../../reference/agent-tool-calling-landscape-2026.md)（CLI+skill 与 MCP 分层）
 - [AI_AGENT_GENERATION_ARCHITECTURE.md](AI_AGENT_GENERATION_ARCHITECTURE.md)（Copilot Studio / OpenAI / Agentforce / LangChain / Anthropic 调研）
-- [../prd/v2/09-agent-code-development.md](../../prd/v2/09-agent-code-development.md)（V2 高码与 Agent SDK 规划）
+- [../prd/modules/09-agent-code-development.md](../../prd/modules/09-agent-code-development.md)（V2 高码与 Agent SDK 规划）

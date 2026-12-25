@@ -1,6 +1,6 @@
 # 上下文压缩口径对照结论（19/FR-2 / 18/FR-11 落地）
 
-> 文档版本 v1.0｜对应需求：[模块 19 · FR-2](../../prd/v2/19-framework-harness-alignment.md)｜更新时间：2026-11-18｜上级入口：[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)
+> 文档版本 v1.0｜对应需求：[模块 19 · FR-2](../../prd/modules/19-framework-harness-alignment.md)｜更新时间：2026-11-18｜上级入口：[内核稳定性路线](AGENT_KERNEL_STABILITY_ROADMAP.md)
 
 对照对象（2026-11-18 调研）：Deep Agents SDK context management（offload/summarize/filesystem）、Pi harness compaction（含 fork-from）、Claude Code 类终端 agent 实践、dsh 重复压缩反面案例。口径以「公开文档与社区共识」为准，不引其代码（延续 18 模块零上游纪律）。
 

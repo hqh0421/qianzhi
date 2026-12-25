@@ -1,6 +1,9 @@
 # Workflow 模块文档索引
 
-> 文档版本 2.0｜适用版本：V2｜状态：模块导航｜更新时间：2026-09-07｜上级入口：[技术架构总入口](../README.md)
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
+> 文档版本 2.0｜适用版本：历史 V2（V3 待专项复核）｜状态：模块导航｜更新时间：2026-09-07｜上级入口：[技术架构总入口](../README.md)
 
 | 类型 | 文件 | 唯一职责 |
 | :--- | :--- | :--- |
@@ -11,4 +14,4 @@
 | 开发规范 | [节点开发规范](NODE_DEV_STANDARDS.md) | 节点目录、Schema 和开发门禁 |
 | 专项规范 | [联网查询节点](WORKFLOW_SEARCH_NODE.md) | 搜索节点的输入输出与失败语义 |
 
-产品范围见[工作流生产化](../../prd/v2/03-workflow-production.md)，状态见[工作流进度](../../progress/WORKFLOW_PRODUCTION_PROGRESS.md)。
+产品范围见[工作流生产化](../../prd/modules/03-workflow-production.md)，状态见[工作流进度](../../progress/WORKFLOW_PRODUCTION_PROGRESS.md)。

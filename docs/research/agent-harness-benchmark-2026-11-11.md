@@ -1,6 +1,9 @@
 # Agent Harness 对标调研：deepagents / Claude Code 那一档到底强在哪
 
-> 文档版本 v2.0｜适用版本：V2｜状态：调研完成；P0/P1/P2 均已实施（P1 为抽取式，模型摘要待验证）｜更新时间：2026-11-11｜上级入口：[Agent 模块文档索引](../tech/agent/README.md)
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
+> 文档版本 v2.0｜适用版本：历史 V2（V3 待专项复核）｜状态：调研完成；P0/P1/P2 均已实施（P1 为抽取式，模型摘要待验证）｜更新时间：2026-11-11｜上级入口：[Agent 模块文档索引](../tech/agent/README.md)
 
 ## 1. 结论先说
 
@@ -14,7 +17,7 @@
 
 我们的装配散在 `native_runtime_service.run_native_workspace_agent` 一个函数里，手工拼 `RequiredPlanMiddleware + DeferredToolMiddleware`。结果是：写好的能力挂不上去，挂上去的没法复用，更没法在 RSI 里被单独度量。
 
-这与 [RSI 执行器走 Legacy](../prd/v2/16-agent-harness-self-improvement.md) 是同一个病根：**同一个概念有两套基类**（`framework.middleware.AgentMiddleware` 字典式钩子 vs `hooks.GraphMiddleware` 图内钩子），能力只能长在其中一边。
+这与 [RSI 执行器走 Legacy](../prd/modules/16-agent-harness-self-improvement.md) 是同一个病根：**同一个概念有两套基类**（`framework.middleware.AgentMiddleware` 字典式钩子 vs `hooks.GraphMiddleware` 图内钩子），能力只能长在其中一边。
 
 ## 2. 行业已经收敛的六条做法
 

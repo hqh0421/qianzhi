@@ -1,6 +1,6 @@
 # Runtime 代码架构地图（代码架构梳理）
 
-> 文档版本 v1.0｜对应架构规范：[多 Agent Actor 架构](MULTI_AGENT_ACTOR_ARCHITECTURE.md)、[V2 决策 7 · 执行范式双轨制](../../prd/v2/README.md)｜更新时间：2026-11-18｜上级入口：[Agent 模块文档索引](README.md)
+> 文档版本 v1.0｜对应架构规范：[多 Agent Actor 架构](MULTI_AGENT_ACTOR_ARCHITECTURE.md)、[V2 决策 7 · 执行范式双轨制](../../prd/modules/README.md)｜更新时间：2026-11-18｜上级入口：[Agent 模块文档索引](README.md)
 
 文档职责：runtime 代码的模块→职责→文件→测试映射，作为"架构 vs 代码一致性"的对账载体。对照结论（2026-11-18）：**单 Agent ReAct while 与多 Agent Actor 监督树两层全部有代码落地且测试锁定**；结构化结果契约降级为演进项（消费者是模型与事件表，文本形态当前够用）。
 

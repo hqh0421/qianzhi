@@ -1,10 +1,13 @@
 # Agent Harness 实现与高码复用
 
-> 文档版本 2.1｜适用版本：V2｜状态：专项实现说明｜更新时间：2026-09-07｜上级入口：[Agent 总体架构](AGENT_ARCHITECTURE.md)
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
+> 文档版本 2.1｜适用版本：历史 V2（V3 待专项复核）｜状态：专项实现说明｜更新时间：2026-09-07｜上级入口：[Agent 总体架构](AGENT_ARCHITECTURE.md)
 
 本文只负责 Harness 的能力组装、高码入口和上下文实现，不重复定义 Agent Core、Profile 总模型或产品范围。
 
-三层职责以[三层架构与实施方案](AGENT_THREE_LAYER_ARCHITECTURE.md)为准；[高码工具链规划](../../prd/v2/09-agent-code-development.md)维护 Package/CLI/Git/发布范围。
+三层职责以[三层架构与实施方案](AGENT_THREE_LAYER_ARCHITECTURE.md)为准；[高码工具链规划](../../prd/modules/09-agent-code-development.md)维护 Package/CLI/Git/发布范围。
 
 新增 `create_native_agent()` 可选高码入口，直接复用原生 LangChain/LangGraph；其结果、检查点和恢复协议见[原生适配](NATIVE_GRAPH_RUNTIME.md)。下文 `create_agent()` 的当前实现描述仍指既有平台 Runtime，不将两条路径的能力混为一体。
 
@@ -58,7 +61,7 @@ Mock POST/PUT/PATCH/DELETE 路由自动携带 `requires_approval`；恢复或执
 
 已完成工具轮次和计划状态转移沿用 `agent_runtime_state_service` 保存。快照包含生命周期版本、配置指纹和 state.extra；审批重放原始调用，普通恢复还原工具结果与计划状态。缺失/不兼容快照明确失败，不自动开始新任务。
 
-事务由宿主提交。当前不承诺独立事务持久化、进程崩溃后的 exactly-once、跨实例租约或外部副作用回滚；这些属于[生产治理](../../prd/v2/08-production-governance.md)。工具副作用与数据库提交之间仍需业务幂等/补偿。
+事务由宿主提交。当前不承诺独立事务持久化、进程崩溃后的 exactly-once、跨实例租约或外部副作用回滚；这些属于[生产治理](../../prd/modules/08-production-governance.md)。工具副作用与数据库提交之间仍需业务幂等/补偿。
 
 ## 6. 场景与验收
 
@@ -66,4 +69,4 @@ Mock POST/PUT/PATCH/DELETE 路由自动携带 `requires_approval`；恢复或执
 
 - 示例：`backend/examples/harness_agent.py`。
 - 回归：`backend/tests/test_agent_three_layer.py`、`test_agent_harness.py`、`test_agent_approval_resume.py`。
-- 实施证据：[三层架构验收记录](../../acceptance/AGENT_THREE_LAYER_ACCEPTANCE_2026-09-03.md)。
+- 实施证据：[三层架构验收记录（历史）](../../HISTORY.md)。

@@ -1,6 +1,6 @@
 """RSI 候选变体的冻结边界校验器。
 
-产品依据：docs/prd/v2/16-agent-harness-self-improvement.md §7 冻结边界、FR-3/FR-4。
+产品依据：docs/prd/modules/16-agent-harness-self-improvement.md §7 冻结边界、FR-3/FR-4。
 唯一职责：判断一份 `specOverride` 是否允许进入候选绑定；不做组装、不做执行。
 
 设计取舍（2026-11-11）：

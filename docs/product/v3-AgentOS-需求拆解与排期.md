@@ -1,5 +1,8 @@
 # v3 AgentOS 需求拆解与排期
 
+> 按需核对（2026-12-25）：保留需求编号、版本登记、历史依据和候选验收；不进入默认上下文，已发布版本/旧排期不是当前 V3 完成度。当前原则与现行入口见 [V3 白名单](../ACTIVE_DOCUMENTS.md)。
+
+
 > 文档版本 1.5｜状态：规范性拆解（排期单一事实源，与映射表 §2 配合）｜更新时间：2026-12-14｜上级入口：[版本与需求映射](00-版本与需求映射.md)、[产品方向总纲](../prd/PRODUCT_DIRECTION.md)
 
 本文把 v3 系列（v3.0 / v3.1 / v3.2 / v3.3）的需求基线拆到**工作包（WP）+ 验收项（AC）**粒度，供后续逐项验收。需求号、优先级、版本号以[映射表](00-版本与需求映射.md) §2 为准；本文只拆解与排期，不裁决需求——拆解中发现的口径冲突登记 §8.3，不回改任何历史行。
@@ -54,7 +57,7 @@ WP 共 27 个：03 组 6、PLAN 组 6、H03/H04 组 4、18 组 4、FRZ 组 2、C
 
 ### 2.1 03 工作流生产化——被钉住的计划的执行底座
 
-现状（拆解依据）：运行在 API 进程内执行（`app/services/workflow_service.py` 的 `_run_workflow_with_slot`），幂等缓存、活动运行快照、并发槽均为进程内状态，取消仅本进程生效；`workflow_runs` 已有 checkpoint 与审批字段；仓库已有 Celery 基础设施，且内核已有 PostgreSQL 租约/fencing/准入票据的真实门禁模式（[PostgreSQL 持久化](../tech/agent/POSTGRES_PERSISTENCE.md)）。冻结原则：改造不得改变[节点输入统一契约](../tech/workflow/WORKFLOW_NODE_INPUT_CONTRACT.md)（[PRD 03](../prd/v2/03-workflow-production.md) 头部）。队列载体（PostgreSQL 表 + 租约/fencing，或 Celery + 持久结果）在 V30-WP-03-1 设计注记定稿，AC 只绑定行为不绑定载体。
+现状（拆解依据）：运行在 API 进程内执行（`app/services/workflow_service.py` 的 `_run_workflow_with_slot`），幂等缓存、活动运行快照、并发槽均为进程内状态，取消仅本进程生效；`workflow_runs` 已有 checkpoint 与审批字段；仓库已有 Celery 基础设施，且内核已有 PostgreSQL 租约/fencing/准入票据的真实门禁模式（[PostgreSQL 持久化](../tech/agent/POSTGRES_PERSISTENCE.md)）。冻结原则：改造不得改变[节点输入统一契约](../tech/workflow/WORKFLOW_NODE_INPUT_CONTRACT.md)（[PRD 03](../prd/modules/03-workflow-production.md) 头部）。队列载体（PostgreSQL 表 + 租约/fencing，或 Celery + 持久结果）在 V30-WP-03-1 设计注记定稿，AC 只绑定行为不绑定载体。
 
 | WP | 内容 | 交付物 | 验收项 | 依赖 | 工期估算 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -63,7 +66,7 @@ WP 共 27 个：03 组 6、PLAN 组 6、H03/H04 组 4、18 组 4、FRZ 组 2、C
 | V30-WP-03-3 | 重启续跑与幂等：worker 启动与周期巡检回收过期租约并重新入队；以 step_run 记录为续跑基准（已完成步骤不重跑）；幂等键从进程内缓存升级为库内唯一约束；副作用已提交但结果未落盘的进行中步骤不自动重放，进入需人工核对的失败态并带运维指引；故障演练脚本入库 | 续跑逻辑、幂等约束迁移、`backend/scripts/stability/workflow_worker_drill.py`（kill/restart 演练 + JSON 报告） | **AC1**★〔演练〕运行中强制结束 worker 子进程，租约到期后新 worker 接管并续跑至终态；副作用桩计数恰为 1（无重复执行）；报告含 run_id、接管耗时、step 重跑数=0<br>**AC2**★〔集成〕同一 run 重复入队两次，仅执行一次，第二次被幂等拒绝并记日志<br>**AC3**〔演练〕`docker restart` API 容器期间 worker 持续执行，run 终态正确落库、SSE 可续读<br>**AC4**〔集成〕注入“副作用已提交、step 记录未落盘”窗口（测试桩在提交后退出），续跑后该 step 不被重放，run 进入需人工核对态并带运维指引，副作用计数不增加 | 03-2 | 3d |
 | V30-WP-03-4 | 跨实例 lifecycle：取消/暂停请求落库（标志位）并 `pg_notify` 唤醒；worker 在模型/工具边界与步骤间检查标志并停机；暂停在下一个安全点落 checkpoint 并释放 worker（durable pause），恢复即重新入队；fencing 失效的旧 worker 不得提交 | 取消/暂停改造、通知监听、安全点检查、审计事件 | **AC1**★〔集成〕worker 进程 A 持有运行，另一进程 B 调用取消，A 在下一个检查点（≤5s）停止，run 终态 cancelled 且终态只写一次<br>**AC2**〔冒烟〕run 由 worker 执行时 `POST /api/v1/workflows/runs/{run_id}/cancel` 返回成功，随后 `GET` 为 cancelled<br>**AC3**★〔集成〕暂停后队列活动租约数为 0、`GET` 为 paused；恢复后续跑且已完成步骤不重跑<br>**AC4**〔集成〕令牌被抢占后的旧 worker 提交被拒（fencing 校验），拒绝事件入日志/审计 | 03-3 | 2.5d |
 | V30-WP-03-5 | durable approval：审批等待从进程内挂起改为落库释放——run 置 waiting_approval，worker 落 checkpoint 后释放；`POST /api/v1/workflows/runs/{run_id}/approval` 批准/拒绝后重新入队续跑；过期走既有 expired 终态并拒绝续跑 | 审批挂起改造、恢复入队、过期处理 | **AC1**★〔集成〕run 到达审批节点后队列活动租约数为 0、无该 run 的执行协程；并发槽可被其他 run 使用<br>**AC2**★〔演练〕重启 worker 与 API 后批准仍可续跑至终态，审批前已完成步骤不重跑<br>**AC3**〔单测〕`tests/test_workflow_human_approval.py` 全绿（拒绝/过期语义不变）<br>**AC4**〔集成〕过期审批的 run 为 expired，调用批准端点被拒并留审计 | 03-3（可与 03-4 并行） | 2d |
-| V30-WP-03-6 | 触发面全量并入队列与回归矩阵：schedule / webhook / Workflow-as-Tool / Agent 工具调用四个 surface 逐一核对均走入队；按 [PRD 03](../prd/v2/03-workflow-production.md) §5 回归矩阵执行 v3.0 相关项（后端重启、worker 失败、多实例切换、重复投递）；双 worker 实例夜间长跑（≥8h，每小时注入一次 worker kill，独立于功能收口，见 §9.2） | 回归矩阵用例清单与结果、夜跑报告 | **AC1**〔集成〕四 surface 各一条用例：触发 → 入队 → 执行 → 终态<br>**AC2**〔演练〕双 worker 夜跑报告：零卡死 run（全部到达终态或 waiting_approval/paused）、零重复副作用、零租约泄漏<br>**AC3**〔演练〕`bash scripts/ci-gate.sh` 四道全绿 | 03-4、03-5 | 功能见 §3，AC2 见 §9.2 |
+| V30-WP-03-6 | 触发面全量并入队列与回归矩阵：schedule / webhook / Workflow-as-Tool / Agent 工具调用四个 surface 逐一核对均走入队；按 [PRD 03](../prd/modules/03-workflow-production.md) §5 回归矩阵执行 v3.0 相关项（后端重启、worker 失败、多实例切换、重复投递）；双 worker 实例夜间长跑（≥8h，每小时注入一次 worker kill，独立于功能收口，见 §9.2） | 回归矩阵用例清单与结果、夜跑报告 | **AC1**〔集成〕四 surface 各一条用例：触发 → 入队 → 执行 → 终态<br>**AC2**〔演练〕双 worker 夜跑报告：零卡死 run（全部到达终态或 waiting_approval/paused）、零重复副作用、零租约泄漏<br>**AC3**〔演练〕`bash scripts/ci-gate.sh` 四道全绿 | 03-4、03-5 | 功能见 §3，AC2 见 §9.2 |
 
 ### 2.2 引擎对齐 H03 / H04（上下文压缩、Skills 标准来源）
 
@@ -102,7 +105,7 @@ WP 共 27 个：03 组 6、PLAN 组 6、H03/H04 组 4、18 组 4、FRZ 组 2、C
 
 | WP | 内容 | 交付物 | 验收项 | 依赖 | 工期估算 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| V30-WP-CAP-1 | 能力块清单与契约文档：定稿初始能力块集合（agent-loop、工具调用（MCP/HTTP）、知识召回、Skill、人工审批、等待/触发等）；契约字段对齐 [PRD 03](../prd/v2/03-workflow-production.md) §3.1（输入/输出 schema、副作用、幂等性、重试安全性、超时、权限、凭据、可取消性、可恢复性）并加约束声明（预算/审批声明；围栏与地基永驻）；版本规则与冻结字段清单；边界声明 | 契约文档 `docs/tech/workflow/CAPABILITY_BLOCK_CONTRACT.md` | **AC1**★〔文档〕契约文档 v1 经评审，含字段表、版本规则（冻结字段变更必须升版本）、冻结字段清单<br>**AC2**〔文档〕边界声明在文：安装期插拔、不做运行时热卸载、不开放终端用户写插件 | PLAN-1（步骤模型联合评审） | 1.5d |
+| V30-WP-CAP-1 | 能力块清单与契约文档：定稿初始能力块集合（agent-loop、工具调用（MCP/HTTP）、知识召回、Skill、人工审批、等待/触发等）；契约字段对齐 [PRD 03](../prd/modules/03-workflow-production.md) §3.1（输入/输出 schema、副作用、幂等性、重试安全性、超时、权限、凭据、可取消性、可恢复性）并加约束声明（预算/审批声明；围栏与地基永驻）；版本规则与冻结字段清单；边界声明 | 契约文档 `docs/tech/workflow/CAPABILITY_BLOCK_CONTRACT.md` | **AC1**★〔文档〕契约文档 v1 经评审，含字段表、版本规则（冻结字段变更必须升版本）、冻结字段清单<br>**AC2**〔文档〕边界声明在文：安装期插拔、不做运行时热卸载、不开放终端用户写插件 | PLAN-1（步骤模型联合评审） | 1.5d |
 | V30-WP-CAP-2 | 契约 schema 与契约测试：`capability-block/v1` JSON Schema 入库；内置能力块声明全部通过校验；契约 hash 快照守卫；范围守卫（无插件安装入口） | JSON Schema、内置块声明、契约测试 | **AC1**★〔单测〕全部内置能力块声明通过 schema（0 失败）；缺必填声明（如幂等性）的块被拒<br>**AC2**★〔守卫〕契约 schema hash 快照：冻结字段变更未升版本号 → 测试失败<br>**AC3**〔守卫〕路由清单不含插件安装/卸载端点 | CAP-1 | 1.5d |
 
 ### 2.6 18/FR-10~11（评估项）
@@ -162,8 +165,8 @@ WP 共 27 个：03 组 6、PLAN 组 6、H03/H04 组 4、18 组 4、FRZ 组 2、C
 
 | WP | 内容 | 交付物 | 验收项 | 依赖 | 工期估算 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| V31-WP-02-1 | [02/FR-4](../prd/v2/02-agent-conversation.md) 钉住计划单份文本验收 | 运行成果、验收记录、计划页与回归测试 | **AC1** 逐次关联并核对成果，历史无快照不开放验收；**AC2** 验收权与来源访问校验；**AC3** 通过、带原因退回、重复提交与冲突；**AC4** 刷新持久化、不同运行互不影响 | v3.0 计划运行，独立于会话事件审计 | 先行开发，随 v3.1 验收 |
-| V31-WP-AUD-0 | 运行链路落库对账与审计数据底座（v1.1 增补，前置；AC 为初稿，开工前随细化评审）：①按 [PRD 08](../prd/v2/08-production-governance.md) §3.4 对账 TRACE-01~07——现有 `agent_run_events` 落库与游标读端点已覆盖哪些、缺哪些，出对账表；②补齐缺口使七条全部通过；③收口 18/FR-10 v2.0 的两个前置缺口——事件 detail 增加计划关联键（`plan_id` / `plan_revision` / `pinned_run_id`，使钉住运行的执行轨迹可按计划聚合）、审计投影落独立表（不随运行事件保留期清理而丢失；现有 `plan_audit_view` 按来源会话拉事件的口径一并校正） | 对账表、缺口修补、事件契约版本标记、审计投影表与迁移 | **AC1**〔文档〕TRACE-01~07 逐条对账表（现状 / 证据 / 缺口）<br>**AC2**〔集成〕TRACE-01~07 七条全部通过（含会话视图与运行日志同源断言、跨工作区统一 404、敏感字段脱敏）<br>**AC3**〔集成〕钉住计划的每次运行事件可按 `plan_id` + `plan_revision` 聚合检索；事件保留期清理后审计投影仍完整可查<br>**AC4**〔守卫〕审计投影表无 UPDATE / DELETE 路径；事件契约版本化标记就位（对齐[影子日志评估](../tech/agent/SHADOW_EVENT_LOG_EVALUATION.md)设计约束 2）<br>**AC5**〔迁移〕alembic 单 head；真实 PG 三步迁移通过 | 无（v3.0 已交付）；是 AUD-1 运行详情下钻的前置 | 后端 2.5d |
+| V31-WP-02-1 | [02/FR-4](../prd/modules/02-agent-conversation.md) 钉住计划单份文本验收 | 运行成果、验收记录、计划页与回归测试 | **AC1** 逐次关联并核对成果，历史无快照不开放验收；**AC2** 验收权与来源访问校验；**AC3** 通过、带原因退回、重复提交与冲突；**AC4** 刷新持久化、不同运行互不影响 | v3.0 计划运行，独立于会话事件审计 | 先行开发，随 v3.1 验收 |
+| V31-WP-AUD-0 | 运行链路落库对账与审计数据底座（v1.1 增补，前置；AC 为初稿，开工前随细化评审）：①按 [PRD 08](../prd/modules/08-production-governance.md) §3.4 对账 TRACE-01~07——现有 `agent_run_events` 落库与游标读端点已覆盖哪些、缺哪些，出对账表；②补齐缺口使七条全部通过；③收口 18/FR-10 v2.0 的两个前置缺口——事件 detail 增加计划关联键（`plan_id` / `plan_revision` / `pinned_run_id`，使钉住运行的执行轨迹可按计划聚合）、审计投影落独立表（不随运行事件保留期清理而丢失；现有 `plan_audit_view` 按来源会话拉事件的口径一并校正） | 对账表、缺口修补、事件契约版本标记、审计投影表与迁移 | **AC1**〔文档〕TRACE-01~07 逐条对账表（现状 / 证据 / 缺口）<br>**AC2**〔集成〕TRACE-01~07 七条全部通过（含会话视图与运行日志同源断言、跨工作区统一 404、敏感字段脱敏）<br>**AC3**〔集成〕钉住计划的每次运行事件可按 `plan_id` + `plan_revision` 聚合检索；事件保留期清理后审计投影仍完整可查<br>**AC4**〔守卫〕审计投影表无 UPDATE / DELETE 路径；事件契约版本化标记就位（对齐[影子日志评估](../tech/agent/SHADOW_EVENT_LOG_EVALUATION.md)设计约束 2）<br>**AC5**〔迁移〕alembic 单 head；真实 PG 三步迁移通过 | 无（v3.0 已交付）；是 AUD-1 运行详情下钻的前置 | 后端 2.5d |
 | V31-WP-20-1 | 右宽工作区容器（20/FR-7）：`WorkspacePanel`（tab 化：计划/产物/浏览器/引用）；chatModule 布局改 `chat` + `workspace` 双列，<1100px 退化为现行为；三碎片迁入（HostedBrowserView 脱离 fixed dock、CitationDrawer 脱离独立分栏、SkillArtifactPanel 脱离消息内）；消息流留入口卡（消费一期 `data-workspace-candidate` 标记）；产物 tab 承载回退产物清单卡片（02/FR-3 遗留，见 §8.3 C10） | 容器组件、store 扩展、三碎片迁移、入口卡 | **AC1**〔视觉〕四 tab 各一张截图（1440/1100/390）；点击消息流入口卡后右栏切换到对应 tab（`frontend/e2e` Playwright 断言）<br>**AC2**〔视觉〕<1100px 退化截图，无横向滚动<br>**AC3**〔视觉〕一期五关键态（空态/会话态/引用开/审批/RPA）截图对比基线无回归<br>**AC4**〔冒烟〕裁尾后产物清单在产物 tab 打开，一键撤销调用既有 undo 端点成功 | v3.0 全部（V30-WP-PLAN-5 最小入口） | 3d |
 | V31-WP-20-2 | 行内引用 chip（20/FR-8）：MarkdownRenderer 后处理——claim-adjacent chip（同段超过 3 条折叠为 +N）→ popover（来源片段 + 跳转）；右栏引用 tab 联动（点击 chip → 定位高亮）；citation 数据结构不变 | chip 组件、popover、联动 | **AC1**〔单测〕组件测试：正文断言与来源逐条对应；+N 合并规则（超过 3 条折叠、点击展开）<br>**AC2**〔视觉〕popover 与右栏联动截图（亮/暗）<br>**AC3**〔单测〕无引用回复不渲染 chip；一期 pill 形态保留或退役在技术方案登记 | 20-1 | 2d |
 | V31-WP-20-3 | 暗色模式（20/FR-9）：对话区与右栏工作区 CSS hex 字面量清零并令牌化（扩展一期 FR-4 令牌表）；`data-theme` 双主题，照 dsh ui-theme 单点持有模式；主题偏好记忆与系统主题跟随 | 令牌扩展、双主题样式、主题切换器 | **AC1**〔守卫〕对话区 + 右栏 CSS 文件 hex 字面量计数 = 0（扩展 `scripts/diag/fr1_css_selector_check.py` 同款脚本）<br>**AC2**〔视觉〕亮/暗各五关键态截图（共 10 张）+ 文本对比度脚本校验通过（WCAG AA）<br>**AC3**〔单测〕切换后刷新保持；可跟随系统主题<br>**AC4**〔视觉〕亮态五关键态与 v3.0 基线一致（无回归） | 20-1 | 3d |
@@ -184,7 +187,7 @@ WP 共 27 个：03 组 6、PLAN 组 6、H03/H04 组 4、18 组 4、FRZ 组 2、C
 
 ## 5. v3.2 需求拆解（卡级拆到 WP；按功能批次滚动验收）
 
-依赖链：01/FR-V2-3 目录骨架（已随 v2.11.0 交付）→ 01/FR-V2-1 身份对象 → 08/FR-V2-2 台账 → 08/FR-V2-3 生命周期、07/FR-V2-5 编外注册；01/FR-V2-1 → 01/FR-V2-2 关系映射；v3.0 持久化与计划数据结构 → 08/FR-V2-1、16/FR-22、07/FR-V2-3。验收判据取自各模块 PRD 的 FR 行（[模块 05](../prd/v2/05-file-assets.md) §9、[模块 12](../prd/v2/12-platform-security.md) §4.1c、[模块 07](../prd/v2/07-plugins-integrations.md) §10~11、[模块 16](../prd/v2/16-agent-harness-self-improvement.md) §8.2、[模块 08](../prd/v2/08-production-governance.md) §6、[模块 01](../prd/v2/01-user-workspace.md) §9）；08/FR-V2-1 评审对象与 16/FR-22 评测对象按映射表口径校准为“计划版本/能力引用”新语义。WP 共 26 个（含 A1 占位 1 个）。**v1.1（2026-12-10）**：补登 V32-WP-04-1（04/FR-4）与 V32-WP-16-4（16/FR-15）后共 28 个，并拆为两个发布——**v3.2 = 子段 A + 子段 B**（17 个 WP + A1 占位；治理与组织）、**v3.3 = 子段 C**（10 个 WP；可信执行与评测）；WP 编号沿用 `V32-WP-*` 不改，归属以 §5.5 为准。
+依赖链：01/FR-V2-3 目录骨架（已随 v2.11.0 交付）→ 01/FR-V2-1 身份对象 → 08/FR-V2-2 台账 → 08/FR-V2-3 生命周期、07/FR-V2-5 编外注册；01/FR-V2-1 → 01/FR-V2-2 关系映射；v3.0 持久化与计划数据结构 → 08/FR-V2-1、16/FR-22、07/FR-V2-3。验收判据取自各模块 PRD 的 FR 行（[模块 05](../prd/modules/05-file-assets.md) §9、[模块 12](../prd/modules/12-platform-security.md) §4.1c、[模块 07](../prd/modules/07-plugins-integrations.md) §10~11、[模块 16](../prd/modules/16-agent-harness-self-improvement.md) §8.2、[模块 08](../prd/modules/08-production-governance.md) §6、[模块 01](../prd/modules/01-user-workspace.md) §9）；08/FR-V2-1 评审对象与 16/FR-22 评测对象按映射表口径校准为“计划版本/能力引用”新语义。WP 共 26 个（含 A1 占位 1 个）。**v1.1（2026-12-10）**：补登 V32-WP-04-1（04/FR-4）与 V32-WP-16-4（16/FR-15）后共 28 个，并拆为两个发布——**v3.2 = 子段 A + 子段 B**（17 个 WP + A1 占位；治理与组织）、**v3.3 = 子段 C**（10 个 WP；可信执行与评测）；WP 编号沿用 `V32-WP-*` 不改，归属以 §5.5 为准。
 
 ### 5.1 资源归属 P1 两项（模块 05）
 
@@ -213,7 +216,7 @@ WP 共 27 个：03 组 6、PLAN 组 6、H03/H04 组 4、18 组 4、FRZ 组 2、C
 | V32-WP-16-1 | 16/FR-22 评测套件定义与携带：套件 schema（任务集 + 通过标准）；绑定对象按新语义校准 = Agent、Skill、计划版本/能力引用 | schema、绑定关系、迁移 | **AC1**〔迁移〕alembic 单 head；真实 PG 三步迁移通过<br>**AC2**〔单测〕套件 schema round-trip；非法套件拒绝 | v3.0 计划数据结构 | 待 v3.1 后细化 |
 | V32-WP-16-2 | 16/FR-22 评测执行编排与报告：发布新版本时可跑一次评测（评测后端复用明鉴 Dataset/Experiment 对接层）；报告可复现并随版本保存（机器报告 + 内容哈希） | 触发端点、编排、报告存储 | **AC1**〔集成〕对同一版本同一套件跑两次，报告结论一致（可复现）<br>**AC2**〔集成〕报告随版本保存，版本列表可见“已评测/未经评测”<br>**AC3**〔守卫〕评测结果不自动阻断发布、不自动采纳（只作依据，对齐模块 16 §12） | 16-1 | 待 v3.1 后细化 |
 | V32-WP-16-3 | 16/FR-22 版本对比与标注界面：任取两个版本对比评测报告；未附套件的资源发布界面标注“未经评测” | 前端对比视图、标注 | **AC1**〔视觉〕对比视图与“未经评测”标注截图<br>**AC2**〔单测〕e2e：选两版本 → 对比结果与报告数据一致 | 16-2 | 待 v3.1 后细化 |
-| V32-WP-16-4 | 16/FR-15 发布后监控告警与回滚（v1.1 增补，归属生产里程线；AC 为初稿，随细化评审）：发布后的 Agent 由明鉴在线链路持续监控，监控发现显著退化时告警并支持快速回滚（人工确认）。前置：模块 16 期二的在线 Trace 接入（AgentTraceExporter——默认关闭、异步、有界队列、熔断、fail-open、脱敏）与生产采集 | 在线 Trace 导出器、监控规则与告警、回滚联动 | **AC1**〔集成〕Exporter 开启后明鉴可观测真实会话轨迹且脱敏生效；关闭时零写入<br>**AC2**〔集成〕构造显著退化 → 产生告警记录；回滚需人工确认且入审计<br>**AC3**〔守卫〕回滚不得自动执行（对齐[PRD 16](../prd/v2/16-agent-harness-self-improvement.md) §7 第 6 条） | 16-1~3 同批；生产采集（生产里程线，§9.2） | v3.3（待细化） |
+| V32-WP-16-4 | 16/FR-15 发布后监控告警与回滚（v1.1 增补，归属生产里程线；AC 为初稿，随细化评审）：发布后的 Agent 由明鉴在线链路持续监控，监控发现显著退化时告警并支持快速回滚（人工确认）。前置：模块 16 期二的在线 Trace 接入（AgentTraceExporter——默认关闭、异步、有界队列、熔断、fail-open、脱敏）与生产采集 | 在线 Trace 导出器、监控规则与告警、回滚联动 | **AC1**〔集成〕Exporter 开启后明鉴可观测真实会话轨迹且脱敏生效；关闭时零写入<br>**AC2**〔集成〕构造显著退化 → 产生告警记录；回滚需人工确认且入审计<br>**AC3**〔守卫〕回滚不得自动执行（对齐[PRD 16](../prd/modules/16-agent-harness-self-improvement.md) §7 第 6 条） | 16-1~3 同批；生产采集（生产里程线，§9.2） | v3.3（待细化） |
 | V32-WP-08-1 | 08/FR-V2-1 发布评审（评审对象 = 计划版本）：工作区开关“发布前必须评审”（默认关闭）；开启后计划新版本未经指定评审人通过不能钉住；评审意见、通过/驳回全审计；评审人沿用现有角色 | 开关、评审流程、审计 | **AC1**〔集成〕开关关闭时行为不变（钉住流程不受影响）<br>**AC2**〔集成〕开启后未过审版本钉住被拒；评审意见可查<br>**AC3**〔集成〕非指定评审人的评审操作 403 | v3.0 计划数据结构 | 待 v3.1 后细化 |
 | V32-WP-08-2 | 08/FR-V2-1 环境与晋升：测试/生产两环境；晋升前展示将变更内容（复用 V31-WP-AUD-2 diff），确认后应用到目标环境；回退入审计 | 环境模型、晋升流程、回退 | **AC1**〔集成〕晋升预览与实际应用内容一致<br>**AC2**〔集成〕晋升/回退审计完整（actor/源版本/目标环境/时间）<br>**AC3**〔集成〕生产环境运行始终绑定不可变版本 | 08-1 | 待 v3.1 后细化 |
 
@@ -325,8 +328,8 @@ WP 共 27 个：03 组 6、PLAN 组 6、H03/H04 组 4、18 组 4、FRZ 组 2、C
 | C6 | “存量只读兼容”无精确定义（存量流程可否继续运行、可否编辑参数、可否新增冻结节点） | 缺省（保守）：可打开、可读、可按原样运行；禁止新增冻结节点；存量冻结节点参数可编辑 | 是否收紧为完全只读或放宽 |
 | C7 | 组合 Creator 面向终端用户/个人；既有 MCP server 接入为工作区级资源且需 `integration.manage` 能力 | v3.0 不改权限，复用工作区级接入面 | 是否开放个人级 server 接入（涉及 SSRF/凭据/配额安全面）或向普通成员开放该能力 |
 | C8 | 计划级批准与步骤级围栏的关系未裁决：批准的计划执行时 risk_only 挂起是否免除；既有 workflow 语义为“批准后 Agent 节点 full_access”（`_agent.py`） | 缺省（保守）：计划批准不免除 risk_only 步骤挂起（围栏永驻）；**已通过 V30Z-SEC-3 收口** | 对齐既有“批准即 full_access”还是维持保守 |
-| C9 | 会话裁尾对“计划”这一新产物类型的影响未定义（[PRD 02](../prd/v2/02-agent-conversation.md) §10.1 产物回退分级只列文件/工作流/RPA 三类） | v3.0 只登记现状行为（V30-WP-02-1 AC4），不实现处置 | 计划归入可逆/留痕/不可逆哪一级 |
-| C10 | [PRD 02](../prd/v2/02-agent-conversation.md) §10.1“产物清单卡片 UI 归模块 20 二期工作区”，映射表 v3.1 行未列 | 暂并入 V31-WP-20-1 产物 tab | 是否计入 v3.1 覆盖需求号 |
+| C9 | 会话裁尾对“计划”这一新产物类型的影响未定义（[PRD 02](../prd/modules/02-agent-conversation.md) §10.1 产物回退分级只列文件/工作流/RPA 三类） | v3.0 只登记现状行为（V30-WP-02-1 AC4），不实现处置 | 计划归入可逆/留痕/不可逆哪一级 |
+| C10 | [PRD 02](../prd/modules/02-agent-conversation.md) §10.1“产物清单卡片 UI 归模块 20 二期工作区”，映射表 v3.1 行未列 | 暂并入 V31-WP-20-1 产物 tab | 是否计入 v3.1 覆盖需求号 |
 
 ## 9. 实施对账与批次登记（v1.1，2026-12-10）
 
@@ -353,7 +356,7 @@ WP 共 27 个：03 组 6、PLAN 组 6、H03/H04 组 4、18 组 4、FRZ 组 2、C
 
 ### 9.2 生产里程线（跨批次并行，不占 minor 位）
 
-背景：截至 2026-12-10 全部发布行均为「未部署生产」；[模块 18](../prd/v2/18-agent-runtime-stability.md)的自评是机制齐备、缺生产里程。功能批次继续叠加而底座零生产暴露，是当前路线的最大风险，故本线自即日起与 v3.0 收口并行启动。
+背景：截至 2026-12-10 全部发布行均为「未部署生产」；[模块 18](../prd/modules/18-agent-runtime-stability.md)的自评是机制齐备、缺生产里程。功能批次继续叠加而底座零生产暴露，是当前路线的最大风险，故本线自即日起与 v3.0 收口并行启动。
 
 | 行动项 | 类型 | 现状 | 窗口 | 发布落点 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -393,11 +396,11 @@ WP 共 27 个：03 组 6、PLAN 组 6、H03/H04 组 4、18 组 4、FRZ 组 2、C
 | 4 | 内核收敛：Legacy 退役 Phase 2 / 4 / 5（工作流 Agent 节点仍走 `run_subagent` 遗留路径） | [Legacy 退役](../progress/AGENT_RUNTIME_LEGACY_RETIREMENT.md) | 技术债 |
 | 5 | instructions 生效链：RSI 发布的 system_prompt 覆盖未被 runtime 消费 | [多 Agent Actor 架构](../tech/agent/MULTI_AGENT_ACTOR_ARCHITECTURE.md) §5.2 | 架构缺口，需单独立项 |
 | 6 | 引擎生产边界余项：数据库级幂等与副作用一致性、补偿事务、灰度回滚 | [执行引擎](../tech/workflow/WORKFLOW_EXECUTION_ENGINE.md) | 生产边界 |
-| 7 | 模块 17 期二：汇总式主动汇报、多 Agent 受控分工、频道与邮件接入、IM / 邮件频道触发；另有 FR-16 表单化、FR-15 回放未分期 | [PRD 17](../prd/v2/17-agent-continuous-operation.md) §5.4~5.5、§8 | 已登记需求 |
-| 8 | 模块 16 期二其余项：用户 Agent 自助优化、候选会话绑定查表进主链 | [PRD 16](../prd/v2/16-agent-harness-self-improvement.md) §8 | 已登记需求 |
+| 7 | 模块 17 期二：汇总式主动汇报、多 Agent 受控分工、频道与邮件接入、IM / 邮件频道触发；另有 FR-16 表单化、FR-15 回放未分期 | [PRD 17](../prd/modules/17-agent-continuous-operation.md) §5.4~5.5、§8 | 已登记需求 |
+| 8 | 模块 16 期二其余项：用户 Agent 自助优化、候选会话绑定查表进主链 | [PRD 16](../prd/modules/16-agent-harness-self-improvement.md) §8 | 已登记需求 |
 | 9 | 证据欠账：ME-2 真实配比实验、S5 强通道任务级 PASS、明鉴真实 HTTP 联调、H03-2 / H04-2 真实栈留档、模块 13 / 14 部署环境验收 | 各模块 PRD | 证据 |
-| 10 | 质量小项：排队查询 / 取消 / 断线等待 API、附件解析缓存与页码引用、文件版本历史、外部 Skill 版本留存、Workflow-as-Tool 异步 / 流式 API | [PRD 02](../prd/v2/02-agent-conversation.md) §6.4 / §10、[PRD 05](../prd/v2/05-file-assets.md) §8、[PRD 07](../prd/v2/07-plugins-integrations.md) §5.2 | 质量补丁 |
-| 11 | 模块 09 的 V2-B / V2-C、模块 11 的 V2-B2 / V2-C | [PRD 09](../prd/v2/09-agent-code-development.md)、[PRD 11](../prd/v2/11-super-agent-rpa.md) | 未排期需求 |
+| 10 | 质量小项：排队查询 / 取消 / 断线等待 API、附件解析缓存与页码引用、文件版本历史、外部 Skill 版本留存、Workflow-as-Tool 异步 / 流式 API | [PRD 02](../prd/modules/02-agent-conversation.md) §6.4 / §10、[PRD 05](../prd/modules/05-file-assets.md) §8、[PRD 07](../prd/modules/07-plugins-integrations.md) §5.2 | 质量补丁 |
+| 11 | 模块 09 的 V2-B / V2-C、模块 11 的 V2-B2 / V2-C | [PRD 09](../prd/modules/09-agent-code-development.md)、[PRD 11](../prd/modules/11-super-agent-rpa.md) | 未排期需求 |
 | 12 | edu_v1 回流未排期候选（前置：先收 edu_v1 迁移链的 3 个 head 与悬空 0090） | [回流候选](../progress/EDU_V1_BACKFLOW_CANDIDATES.md) | 回流 |
 | 13 | 统一任务视图、成果版本与岗位验收。先对照 AUD-0、AUD-1、20-1 和 C10，单份文本验收已拆至 V31-WP-02-1，其余范围待评审 | [产品路线图 §3](roadmap.md) · 模块 02 / 08 / 20 | 方向候选 |
 | 14 | 复跑约束、周期去重、委托撤销、异常交接。与本表第 7 项合并评审 | [产品路线图 §3](roadmap.md) · 模块 03 / 17 / 18 | 方向候选 |

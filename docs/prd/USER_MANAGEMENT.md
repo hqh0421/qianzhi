@@ -1,5 +1,8 @@
 # 用户管理产品方案：ToC 基线与 ToB 演进
 
+> 补充证据 / 需专项复核（2026-12-25）：非 V3 默认上下文；保留原始设计和验收记录供追溯。历史实现、旧版本状态及排期不作现行结论，使用前必须与 [现行索引](../ACTIVE_DOCUMENTS.md)、当前代码和新验收核对。
+
+
 > 文档元数据：文档版本 1.0｜适用产品版本 跨版本｜状态 当前维护｜更新时间 2026-09-02｜上级入口 [文档总入口](../README.md)
 
 更新时间：2026-08-23
@@ -175,4 +178,4 @@ ToB 模式不只是增加“企业版”菜单，而是新增组织身份、策�
 - 技术架构：[`docs/tech/platform/USER_MANAGEMENT_REFERENCE.md`](../tech/platform/USER_MANAGEMENT_REFERENCE.md)
 - 开发进度：[`docs/progress/USER_MANAGEMENT_PROGRESS.md`](../progress/USER_MANAGEMENT_PROGRESS.md)
 - 配置与密钥：[`docs/tech/platform/CONFIGURATION_STRATEGY.md`](../tech/platform/CONFIGURATION_STRATEGY.md)
-- 产品总览：[`docs/prd/v1.md`](v1.md)
+- 产品总览：[`docs/HISTORY.md`（历史）](../HISTORY.md)
