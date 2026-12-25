@@ -1,6 +1,6 @@
 """FRZ-2 存量只读兼容闸门测试（V30-WP-FRZ-2 后端拒绝面）。
 
-对照 AC（doc/product/v3-AgentOS-需求拆解与排期.md §2.4）：
+对照 AC（docs/product/v3-AgentOS-需求拆解与排期.md §2.4）：
 - AC1〔集成〕存量含冻结节点的流程运行路径不受冻结影响——闸门只挂 save_workflow_db
   （图写路径唯一闸口），执行路径零改动；既有 test_workflow_*.py 全绿为回归证据；
 - AC3★〔集成〕向流程新增冻结节点的保存请求返回 legacy_node_frozen；

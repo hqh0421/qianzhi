@@ -1,7 +1,7 @@
 """工作流运行持久队列（V30-WP-03-1，v3.0）。
 
 队列载体选型 = PostgreSQL 表 + 租约/fencing（与 agent 触发域/内核准入票据
-同款真实门禁模式，见 doc/tech/workflow/WORKFLOW_RUN_QUEUE_DESIGN.md 设计注记）。
+同款真实门禁模式，见 docs/tech/workflow/WORKFLOW_RUN_QUEUE_DESIGN.md 设计注记）。
 与 workflow_runs 1:1（run_id 唯一），本表只承载调度态：
 queued（入队待认领）→ leased（worker 持租约执行）→ completed / cancelled / expired；
 leased 可回 queued（租约过期回收、暂停后重入）。cancel_requested /

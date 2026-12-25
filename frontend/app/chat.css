@@ -1,6 +1,6 @@
 /* ============================================================
  * Agent 对话区样式（模块 20 FR-1：自 page.css 等价抽离）
- * 规格基线：dsh 圆角阶梯/发丝线（见 doc/tech/frontend/AGENT_CHAT_UX_REDESIGN.md）
+ * 规格基线：dsh 圆角阶梯/发丝线（见 docs/tech/frontend/AGENT_CHAT_UX_REDESIGN.md）
  * 令牌化进行中：新写/改写规则一律使用 --chat-* 令牌
  * ============================================================ */
 
@@ -2493,7 +2493,7 @@ textarea {
   background: linear-gradient(90deg, #fafcff 0%, #f5f8fd 100%);
   color: #5264d9;
 }
-/* 工作流右侧 AI 助手：doc/ui/workflow 设计稿基准 */
+/* 工作流右侧 AI 助手：docs/ui/workflow 设计稿基准 */
 .copilotPane:is(.copilotTabActive, .configTabActive) {
   grid-template-rows: 126px minmax(0, 1fr);
   background: #fff;

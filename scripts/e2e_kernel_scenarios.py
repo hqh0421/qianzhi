@@ -2,7 +2,7 @@
 
 在本地 bundle 栈（qianzhi-v27-local，含真实模型通道）上验证自研内核的四类出口，
 每场景输出运行标识、终态与耗时，JSON 结果落盘 output/e2e-kernel-scenarios.json
-供回填版本映射表。四场景与判定点（doc/prd/v2/18-agent-runtime-stability.md §5.1）：
+供回填版本映射表。四场景与判定点（docs/prd/v2/18-agent-runtime-stability.md §5.1）：
 
   ① 多轮常规对话    第二轮不复现 checkpoint 身份类问题；快照逐步落 agent_graph_snapshots
   ② 审批挂起→恢复   file_write 触发审批挂起（agent_pending_approvals），跨请求

@@ -1,6 +1,6 @@
 # LangChain 系列行为差分基线
 
-真实 PostgreSQL 门禁单独运行 `test_postgres_persistence.py`，使用后端的 langchain extra 和宿主 PostgreSQL 服务器；不会在独立上游环境里伪造数据库。门禁默认在与开发库隔离的专用数据库 `qianzhi_alignment` 运行（默认派生连接首次自动创建；`QIANZHI_ALIGNMENT_POSTGRES_DSN` 覆盖时不创建），避免开发流量的运行长事务阻塞上游 `CREATE INDEX CONCURRENTLY`。十八项连接/跨进程/提交窗口/竞争/核对/事务边界/平台工具事务、持久 admission ticket 及 lease handoff 检查的范围、安装和清理规则见[持久执行方案](../../../doc/tech/agent/POSTGRES_PERSISTENCE.md)，结果见 postgres-report.json。它与下文八项模型行为差分分别报告。
+真实 PostgreSQL 门禁单独运行 `test_postgres_persistence.py`，使用后端的 langchain extra 和宿主 PostgreSQL 服务器；不会在独立上游环境里伪造数据库。门禁默认在与开发库隔离的专用数据库 `qianzhi_alignment` 运行（默认派生连接首次自动创建；`QIANZHI_ALIGNMENT_POSTGRES_DSN` 覆盖时不创建），避免开发流量的运行长事务阻塞上游 `CREATE INDEX CONCURRENTLY`。十八项连接/跨进程/提交窗口/竞争/核对/事务边界/平台工具事务、持久 admission ticket 及 lease handoff 检查的范围、安装和清理规则见[持久执行方案](../../../docs/tech/agent/POSTGRES_PERSISTENCE.md)，结果见 postgres-report.json。它与下文八项模型行为差分分别报告。
 
 此目录是独立验证环境，不改变后端应用的依赖。PyPI 发行包固定为 LangChain 1.3.18、LangGraph 1.2.11、Deep Agents 0.7.13；完整依赖、下载源与制品哈希由 `uv.lock` 固定。它们与参考源码中的包版本相同，但不假定 wheel 内容等于默认分支 commit。
 
@@ -53,6 +53,6 @@ uv sync --frozen --project backend/evals/upstream_alignment --python backend/.ve
 
 `unsupported` 是从现有 API 核查登记的缺口，不伪造成功调用。模型/工具调用次数、确切参数、答案和 tool-call 配对参与比较；token 数、延迟、流式事件、多模态、审批编辑/拒绝/竞争、真实数据库、跨进程恢复、租户安全和任务质量尚不在本批用例中。内存虚拟文件不等于操作系统沙箱。
 
-当前结果为 **5 aligned / 3 unsupported / 0 different / 0 error / 0 baseline_error**。这只是八项起始用例，不能换算为整个三层架构的实施比例。长期矩阵见 [对齐进度](../../../doc/progress/AGENT_UPSTREAM_ALIGNMENT_PROGRESS.md)。
+当前结果为 **5 aligned / 3 unsupported / 0 different / 0 error / 0 baseline_error**。这只是八项起始用例，不能换算为整个三层架构的实施比例。长期矩阵见 [对齐进度](../../../docs/progress/AGENT_UPSTREAM_ALIGNMENT_PROGRESS.md)。
 
-新增 `native.py` 实际调用应用代码的 `create_native_agent()`，同一八项结果为 **7 aligned / 1 unsupported**，仅 Deep Agents backend 尚未接入。它复用真实 LangChain/LangGraph 执行器，通过千智工具适配与审批入口；新增 `native_safety.py` 十组权限/故障边界检查。二者通过 `test_native.py` 门禁，原始结果分别存于 native-report.json 与 native-safety-report.json。两条执行路径不混合计数，详细实现与限制见[原生适配方案](../../../doc/tech/agent/NATIVE_GRAPH_RUNTIME.md)。
+新增 `native.py` 实际调用应用代码的 `create_native_agent()`，同一八项结果为 **7 aligned / 1 unsupported**，仅 Deep Agents backend 尚未接入。它复用真实 LangChain/LangGraph 执行器，通过千智工具适配与审批入口；新增 `native_safety.py` 十组权限/故障边界检查。二者通过 `test_native.py` 门禁，原始结果分别存于 native-report.json 与 native-safety-report.json。两条执行路径不混合计数，详细实现与限制见[原生适配方案](../../../docs/tech/agent/NATIVE_GRAPH_RUNTIME.md)。

@@ -7,7 +7,7 @@
 #   bash fault-lab/pg_drill.sh stop-primary           # DB 宕机/主从演练
 #   docker compose -f docker-compose.fault-lab.yaml --profile fault-lab down
 #
-# 设计口径（doc/tech/agent/AGENT_KERNEL_STABILITY_ROADMAP.md FR-5）：
+# 设计口径（docs/tech/agent/AGENT_KERNEL_STABILITY_ROADMAP.md FR-5）：
 #   - 故障注入一律用开源工具链（toxiproxy MPL-2.0 独立容器、官方 postgres 镜像），
 #     禁止自研断网/断库工具；
 #   - toxiproxy 挂 default 外部网络 → 同宿主 qianzhi 主栈容器可直接经

@@ -1,6 +1,6 @@
 # Harness 高码开发
 
-自研内核（零上游，Phase 1b/2/4/5 落地）的最小示例：直接运行 `python -m examples.graph_harness`，覆盖原生执行循环、工具审批挂起/恢复与状态历史；`platform_environment` 演示按运行配额装配环境后端。内核实现见 `app/core/agent/engine/`，技术路线见[内核稳定性路线](../../doc/tech/agent/AGENT_KERNEL_STABILITY_ROADMAP.md)。
+自研内核（零上游，Phase 1b/2/4/5 落地）的最小示例：直接运行 `python -m examples.graph_harness`，覆盖原生执行循环、工具审批挂起/恢复与状态历史；`platform_environment` 演示按运行配额装配环境后端。内核实现见 `app/core/agent/engine/`，技术路线见[内核稳定性路线](../../docs/tech/agent/AGENT_KERNEL_STABILITY_ROADMAP.md)。
 
 从 backend 目录运行离线示例：
 
@@ -44,4 +44,4 @@ result = await agent.run([{"role": "user", "content": "整理工作区报告"}],
 
 middleware 必须是可信、无共享运行状态的扩展，恢复相关配置提供稳定 `configuration_key`。外部代码仅通过现有受控 Tool/Skill 接入；传递任意 `skills`/`memory` 文件路径和自定义 `state_schema` 会明确报错。
 
-完整范围与限制见[Harness 技术实现](../../doc/tech/agent/AGENT_HARNESS_ARCHITECTURE.md)。
+完整范围与限制见[Harness 技术实现](../../docs/tech/agent/AGENT_HARNESS_ARCHITECTURE.md)。

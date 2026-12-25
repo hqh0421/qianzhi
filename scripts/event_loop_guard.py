@@ -1,6 +1,6 @@
 """事件循环同步阻塞守卫（v3.0.1 P6）：CI 第五道——防同步重操作回潮。
 
-审计依据：doc/tech/platform/EVENT_LOOP_BLOCKING_AUDIT.md。协程模型下事件
+审计依据：docs/tech/platform/EVENT_LOOP_BLOCKING_AUDIT.md。协程模型下事件
 循环内同步重操作会冻结全实例并发（审计 A1/A2/A3 实锤）。本守卫用 AST 静态
 扫描 backend/app 全量：**async 函数体内**出现同步重操作调用即违规：
 

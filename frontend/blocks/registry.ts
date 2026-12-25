@@ -1,6 +1,6 @@
 /**
  * Block 注册表。
- * 默认节点来自 doc/tech/NODE_ELEMENTS.md。
+ * 默认节点来自 docs/tech/NODE_ELEMENTS.md。
  */
 
 import type { BlockConfig, NodeCategory, SubBlockConfig } from './types'

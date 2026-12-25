@@ -1,6 +1,6 @@
 """PLAN-4/5 版本线与钉住运行投影测试（V30-WP-PLAN-4/5 补端点）。
 
-对照 AC（doc/product/v3-AgentOS-需求拆解与排期.md §2.3）：
+对照 AC（docs/product/v3-AgentOS-需求拆解与排期.md §2.3）：
 - PLAN-4 AC4：runs 记录带 plan_version + content_hash；
 - PLAN-5 AC1：versions 端点（版本线谱系）+ 跨工作区统一 None→404；
 - PLAN-5 AC4 守卫：版本与批准记录不存在更新端点（无 PUT/PATCH /versions/*）。

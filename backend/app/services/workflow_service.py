@@ -746,7 +746,7 @@ async def _reject_new_frozen_nodes(
         raise WorkflowGateError(
             "legacy_node_frozen: 新增冻结节点 " + ", ".join(new_frozen[:10])
             + "——细粒度节点库已冻结（存量只读兼容：参数可编辑、不可新增），"
-            "请改用计划/能力块编排（见 doc/tech/agent/NODE_CONTRACT_FREEZE_V3.md）"
+            "请改用计划/能力块编排（见 docs/tech/agent/NODE_CONTRACT_FREEZE_V3.md）"
         )
 
 

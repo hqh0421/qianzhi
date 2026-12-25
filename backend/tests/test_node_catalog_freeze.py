@@ -1,6 +1,6 @@
 """细粒度节点库冻结守卫（V30-WP-FRZ-1）——AC2 透传 + AC3 快照守卫。
 
-对照 AC（doc/product/v3-AgentOS-需求拆解与排期.md §2.4）：
+对照 AC（docs/product/v3-AgentOS-需求拆解与排期.md §2.4）：
 - AC2〔冒烟→路由级〕node-schemas 对冻结类型返回 frozen=true（+replacedBy）；
   活动 HTTP 冒烟随 v3.0 计划最小面冒烟批次统一补跑（本机内存压力暂停期，
   路由级断言先行，判定等价：同一 normalize→schema 透传链路）。

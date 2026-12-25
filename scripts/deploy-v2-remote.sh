@@ -31,7 +31,7 @@
 # 注意：v2 相比 edu 多 rpa-worker、steel-browser 两个服务，不在本脚本更新范围内；
 # 如需同步更新，参照第 2/3 步追加对应服务名。
 # 版本号规则见 omc 套件的 release-versioning.md（仓库外, 用户技能目录）；实际映射登记在
-# doc/product/00-版本与需求映射.md（发版后必须追加一行）。
+# docs/product/00-版本与需求映射.md（发版后必须追加一行）。
 
 set -euo pipefail
 
@@ -104,7 +104,7 @@ in_git_repo() {
 # ---------------------------------------------------------------------------
 KERNEL_REPORT="$REPO_DIR/backend/evals/upstream_alignment/latest-report.json"
 KERNEL_GATE_EVIDENCE="$REPO_DIR/output/ci-gate-last-run.txt"
-KERNEL_MAPPING="$REPO_DIR/doc/product/00-版本与需求映射.md"
+KERNEL_MAPPING="$REPO_DIR/docs/product/00-版本与需求映射.md"
 KERNEL_CLOSURE_COMMIT="5e7d5dd3"
 
 # 返回值：0=证据齐备；1=缺证据（problems 数组内容即缺位清单）。
@@ -279,7 +279,7 @@ else
   if [[ "${KERNEL_GATE_EXCEPTION:-0}" == "1" ]]; then
     if [[ -n "${GATE_APPROVER:-}" && -n "${GATE_REASON:-}" ]]; then
       echo "警告：内核证据门例外放行（拍板人=$GATE_APPROVER；理由=$GATE_REASON）" >&2
-      echo "      例外不替代证据：发版收尾必须把本条例外与理由补进 doc/product/00-版本与需求映射.md 台账" >&2
+      echo "      例外不替代证据：发版收尾必须把本条例外与理由补进 docs/product/00-版本与需求映射.md 台账" >&2
     else
       echo "错误：例外放行必须同时提供 KERNEL_GATE_EXCEPTION=1、GATE_APPROVER 与 GATE_REASON（缺一即拒）" >&2
       printf '  - %s\n' "${KERNEL_GATE_PROBLEMS[@]}" >&2
@@ -315,7 +315,7 @@ if [[ -n "$TAG" ]]; then
   cat <<EOF
 
 ==> 发版收尾（未自动执行，需人工确认后完成）：
-    1) 在 doc/product/00-版本与需求映射.md 追加一行：
+    1) 在 docs/product/00-版本与需求映射.md 追加一行：
        | $TAG | $TAG | <构建提交> | <需求版本> | <覆盖需求号> | $(date '+%Y-%m-%d %H:%M') | 线上 |
     2) 若尚未打 tag：git tag -a $TAG <构建提交> -m "部署 $(date '+%Y-%m-%d %H:%M')；覆盖：<需求号>"
     3) 记录回滚点：上一个镜像 tag = ${CURRENT_TAG:-未读取到}

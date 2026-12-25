@@ -16,7 +16,7 @@ function markdownFiles(directory) {
 
 const broken = []
 const metadataErrors = []
-for (const file of markdownFiles(path.join(root, 'doc'))) {
+for (const file of markdownFiles(path.join(root, 'docs'))) {
   const content = fs.readFileSync(file, 'utf8')
   if (!content.startsWith('# ')) metadataErrors.push(`${path.relative(root, file)} -> 缺少一级标题`)
   if (!content.includes('文档元数据：')) metadataErrors.push(`${path.relative(root, file)} -> 缺少文档元数据`)

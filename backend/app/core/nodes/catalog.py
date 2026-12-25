@@ -35,7 +35,7 @@ FROZEN_NODE_TYPES: frozenset[str] = frozenset({
     "table", "template", "tool", "translate", "var-agg", "variable", "wait",
 })
 
-# 冻结节点 → 替代能力块（capability-block/v1，doc/tech/workflow/CAPABILITY_BLOCK_CONTRACT.md §2）
+# 冻结节点 → 替代能力块（capability-block/v1，docs/tech/workflow/CAPABILITY_BLOCK_CONTRACT.md §2）
 FROZEN_NODE_REPLACEMENTS: Dict[str, str] = {
     "agent": "agent-loop",
     "llm": "agent-loop",

@@ -101,7 +101,7 @@ pnpm accept:v1
   换版本不重推基础镜像。
 - 构建时通过 `--build-arg APP_VERSION=<tag>` 固化版本，后端 `/health` 直接返回，部署后可核对。
 - Bundle 内的 `docker-compose.yaml` 已把 tag 写成具体版本，并附 `VERSION` 文件（版本/提交/构建时间）。
-- `-Push` 前置校验：非发布版本拒绝、未在 `doc/product/00-版本与需求映射.md` 登记拒绝、
+- `-Push` 前置校验：非发布版本拒绝、未在 `docs/product/00-版本与需求映射.md` 登记拒绝、
   低于已有最高 tag 拒绝（除非 `-AllowDowngrade`）、工作区有未提交改动时告警。
 
 交付包的启动、日志、停止和数据卷说明见 [docker/README.md](../docker/README.md)。
@@ -139,7 +139,7 @@ bash scripts/deploy-v2-remote.sh v2.4
 bash scripts/deploy-v2-remote.sh --selftest   # 当前 7/7 通过
 ```
 
-部署成功后脚本会打印收尾清单：登记 `doc/product/00-版本与需求映射.md`、补 annotated tag、
+部署成功后脚本会打印收尾清单：登记 `docs/product/00-版本与需求映射.md`、补 annotated tag、
 记录回滚点。**这三步不自动执行**，由发版人确认。
 
 生产 compose 的自研镜像写作 `${APP_IMAGE_TAG:?...}`，**没有默认值**：未指定 tag 时
@@ -173,7 +173,7 @@ python scripts/seed_mingjian_dataset.py --dry-run
 
 | 脚本 | 用途 |
 | :--- | :--- |
-| `check-markdown-links.mjs` | 扫描 `doc/` 下 Markdown 本地链接与文档元数据，发现不存在的目标时返回失败状态 |
+| `check-markdown-links.mjs` | 扫描 `docs/` 下 Markdown 本地链接与文档元数据，发现不存在的目标时返回失败状态 |
 
 统一执行入口：
 

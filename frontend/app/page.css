@@ -9523,7 +9523,7 @@ mark.searchHighlightCurrent {
   overflow-y: auto;
 }
 
-/* ── 运行日志 UI 设计稿（doc/ui/log）最终还原 ── */
+/* ── 运行日志 UI 设计稿（docs/ui/log）最终还原 ── */
 .logsModulePage {
   box-sizing: border-box;
   height: 100%;

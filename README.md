@@ -124,7 +124,7 @@ backend/                   FastAPI、Celery、Agent/Workflow 内核、Alembic �
 docker/                    开发与交付 Compose、数据库基线与运行时配置
 scripts/                   启动、停止、验收、CI 门禁与构建脚本
 .workflow/                 CI 流水线定义
-doc/                       产品规划、技术架构、进度与验收文档
+docs/                       产品规划、技术架构、进度与验收文档
 ```
 
 > - 嵌入式 Python Agent Harness `qianzhi-harness` 已拆分为独立开源仓库（[hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)，Apache-2.0），供千智系各产品统一以依赖方式引入；
@@ -134,14 +134,14 @@ doc/                       产品规划、技术架构、进度与验收文档
 
 ## 文档导航
 
-- [项目文档总入口](doc/README.md)
-- [产品方向总纲](doc/prd/PRODUCT_DIRECTION.md)
-- [Agent Engine / Harness SDK 路线图](doc/product/agent-engine-sdk-roadmap.md)
-- [V1 封板范围](doc/prd/v1/README.md)
-- [V2 统一规划](doc/prd/v2/README.md)
-- [技术架构索引](doc/tech/README.md)
-- [代码事实基线](doc/CODE_SYNC_BASELINE.md)
-- [项目进度与验收证据](doc/progress/PROJECT_STATUS.md)
+- [项目文档总入口](docs/README.md)
+- [产品方向总纲](docs/prd/PRODUCT_DIRECTION.md)
+- [Agent Engine / Harness SDK 路线图](docs/product/agent-engine-sdk-roadmap.md)
+- [V1 封板范围](docs/prd/v1/README.md)
+- [V2 统一规划](docs/prd/v2/README.md)
+- [技术架构索引](docs/tech/README.md)
+- [代码事实基线](docs/CODE_SYNC_BASELINE.md)
+- [项目进度与验收证据](docs/progress/PROJECT_STATUS.md)
 
 代码、数据库迁移与自动化测试是最终事实来源；文档与实现冲突时请以代码为准并同步修正文档。
 

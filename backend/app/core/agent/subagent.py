@@ -5,7 +5,7 @@
 - 子智能体有独立的 LLM 调用循环和工具集
 - 结果作为 tool result 回传主智能体
 
-参考：doc/tech/AGENT_TECH_IMPLEMENTATION.md 2.1-2.4
+参考：docs/tech/AGENT_TECH_IMPLEMENTATION.md 2.1-2.4
 """
 
 from __future__ import annotations

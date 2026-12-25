@@ -2,7 +2,7 @@
 
 本包只承载契约资产与零依赖加载器：
 - ``schema/capability-block-v1.schema.json``：冻结契约 schema（字段见
-  ``doc/tech/workflow/CAPABILITY_BLOCK_CONTRACT.md`` §3，冻结字段变更必须升版本）；
+  ``docs/tech/workflow/CAPABILITY_BLOCK_CONTRACT.md`` §3，冻结字段变更必须升版本）；
 - ``blocks/*.json``：初始能力块集合（v1 六块，reuse-only 实现落点见契约 §2）。
 
 校验执行方在测试侧（``tests/test_capability_block_contract.py``，jsonschema）；

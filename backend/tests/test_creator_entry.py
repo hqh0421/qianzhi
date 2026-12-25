@@ -1,6 +1,6 @@
 """组合 Creator 聚合入口测试（V30-WP-CR-1）。
 
-对照 AC（doc/product/v3-AgentOS-需求拆解与排期.md §2.8）：
+对照 AC（docs/product/v3-AgentOS-需求拆解与排期.md §2.8）：
 - AC1：聚合端点返回 server 列表与计划列表（按工作区可见性过滤）；
 - AC2：无 integration.manage 成员——列表可见、canManage=false（凭据零出，
   headers 不在响应里；写路径仍由 /mcp/servers 的 403 兜底）。

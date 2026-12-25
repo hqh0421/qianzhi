@@ -28,7 +28,7 @@
 #   .\scripts\build.ps1 -Version v2.4 -DryRun       # print resolved plan only
 #
 # Version rules: omc/references/release-versioning.md
-# Version registry: doc/product/00-*.md (version map) (must contain the tag before push)
+# Version registry: docs/product/00-*.md (version map) (must contain the tag before push)
 
 param(
     [string]$Version = "",
@@ -112,7 +112,7 @@ function Test-VersionRegistered {
     # 目录内以 ASCII 前缀定位映射表，避免在脚本里写中文文件名：
     # Windows PowerShell 5.1 按 ANSI 读取无 BOM 的 UTF-8 脚本，
     # 中文字面量会变乱码，导致路径查找永远失败。
-    $mapDir = Join-Path $root "doc/product"
+    $mapDir = Join-Path $root "docs/product"
     if (-not (Test-Path -LiteralPath $mapDir)) { return $false }
     $mapFile = Get-ChildItem -LiteralPath $mapDir -Filter "00-*.md" -File | Select-Object -First 1
     if (-not $mapFile) { return $false }
@@ -180,7 +180,7 @@ if ($Push -and -not $isRelease) {
 }
 
 if ($Push -and $isRelease -and -not (Test-VersionRegistered $imageTag)) {
-    Write-Host "Error: $imageTag is not registered in doc/product/00-*.md (version map)." -ForegroundColor Red
+    Write-Host "Error: $imageTag is not registered in docs/product/00-*.md (version map)." -ForegroundColor Red
     Write-Host "       Register the version (git tag / requirement coverage) before pushing." -ForegroundColor Yellow
     exit 1
 }
@@ -650,7 +650,7 @@ if (-not $Push) {
     Write-Host ""
     Write-Host "  Next steps (release bookkeeping, run manually):" -ForegroundColor Cyan
     Write-Host "    1) git tag -a $imageTag $commit -m 'release $imageTag'" -ForegroundColor DarkGray
-    Write-Host "    2) append a row for $imageTag to doc/product/00-*.md (version map)" -ForegroundColor DarkGray
+    Write-Host "    2) append a row for $imageTag to docs/product/00-*.md (version map)" -ForegroundColor DarkGray
     Write-Host "    3) bash scripts/deploy-v2-remote.sh $imageTag" -ForegroundColor DarkGray
     Write-Host ""
     Write-Host "  Note: Make sure you are logged in to the registry first" -ForegroundColor Yellow

@@ -1,6 +1,6 @@
 """RSI 候选会话绑定：conversationId → 候选 specOverride 的服务端映射。
 
-产品依据：doc/prd/v2/16-agent-harness-self-improvement.md FR-1/FR-3/FR-7/FR-20；
+产品依据：docs/prd/v2/16-agent-harness-self-improvement.md FR-1/FR-3/FR-7/FR-20；
 契约草案：明鉴 QIANZHI_HARNESS_RSI_DESIGN_V1.md 附录 B。
 
 为什么落表而不是进请求体：`specOverride` 若由请求携带，等于给生产开了一条

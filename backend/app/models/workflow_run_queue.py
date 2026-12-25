@@ -1,7 +1,7 @@
 """工作流运行持久队列模型（V30-WP-03-1，v3.0）。
 
 队列载体 = PostgreSQL 表 + 租约/fencing（设计注记见
-doc/tech/workflow/WORKFLOW_RUN_QUEUE_DESIGN.md）。与 workflow_runs 1:1
+docs/tech/workflow/WORKFLOW_RUN_QUEUE_DESIGN.md）。与 workflow_runs 1:1
 （run_id 唯一约束），本表只承载调度态——执行状态仍在 workflow_runs /
 step_runs，两表职责分离：队列行可安全删除重建，运行记录不可。
 

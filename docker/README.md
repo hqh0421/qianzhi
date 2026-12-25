@@ -113,7 +113,7 @@ docker compose -f docker-compose.bundle.yaml up -d
 ```
 
 `APP_IMAGE_TAG` 未设置时 compose 会直接报错，而不是拉一个旧的浮动 tag——这是有意的：
-线上必须能回答"跑的是哪一版"。可用版本见 [doc/product/00-版本与需求映射.md](../doc/product/00-版本与需求映射.md)。
+线上必须能回答"跑的是哪一版"。可用版本见 [docs/product/00-版本与需求映射.md](../docs/product/00-版本与需求映射.md)。
 
 **数据库初始化**：schema 的唯一来源是 Alembic。首次 `up -d` 会先执行 `migrations`
 一次性服务（`alembic upgrade head`），`backend` / `worker` 等它成功退出后才启动；
