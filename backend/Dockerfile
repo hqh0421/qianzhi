@@ -49,13 +49,8 @@ COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,id=qianzhi-backend-uv,target=/root/.cache/uv \
     UV_DEFAULT_INDEX=https://mirrors.tencent.com/pypi/simple uv sync --frozen --no-dev
 
-# 复制应用代码（含 Alembic 迁移脚本，.dockerignore 不得排除 migrations/）
+# 复制应用代码（含 Alembic 迁移脚本与 RSI evals，.dockerignore 不得排除）
 COPY . .
-
-# RSI golden 任务集随镜像分发：FR-18 一键编排的基线阶段在容器内读取
-# agent-scenarios/*/evals。build.ps1 构建前把仓库根的场景包暂存进构建上下文
-# （backend/agent-scenarios，gitignore 排除），此处烤进镜像固定位置。
-COPY agent-scenarios /app/agent-scenarios
 
 # 发布镜像自带迁移脚本是部署硬前提：deploy-v2-remote.sh 与 compose 的
 # migrations 服务都在容器内跑 alembic upgrade head。构建期直接断言，
@@ -63,7 +58,7 @@ COPY agent-scenarios /app/agent-scenarios
 RUN set -eu; \
     test -f /app/alembic.ini || { echo "FATAL: /app/alembic.ini missing in production image" >&2; exit 1; }; \
     test -f /app/migrations/env.py || { echo "FATAL: /app/migrations missing in production image" >&2; exit 1; }; \
-    test -f /app/agent-scenarios/research/evals/tasks-v0.yaml || { echo "FATAL: /app/agent-scenarios missing in production image" >&2; exit 1; }
+    test -f /app/evals/scenarios/research/evals/tasks-v0.yaml || { echo "FATAL: /app/evals/scenarios missing in production image" >&2; exit 1; }
 
 # 18/FR-1 内核零上游：生产依赖闭包不得出现 langchain/langgraph（守卫测试
 # test_agent_engine_boundary 反转后的镜像侧对偶；uv.lock 层面已无此二包，

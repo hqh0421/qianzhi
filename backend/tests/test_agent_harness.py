@@ -7,11 +7,48 @@ from app.core.agent.harness import create_agent
 from app.core.agent.harness.backends.mock import MockBackend
 from app.core.agent.harness.scenarios import ScenarioLoader
 
-SCENARIO_PATH = Path(__file__).resolve().parents[2] / "agent-scenarios" / "forex-assistant"
 
+def test_forex_scenario_package_loads_without_remote_discovery(tmp_path: Path) -> None:
+    scenario_dir = tmp_path / "forex-assistant"
+    (scenario_dir / "prompts").mkdir(parents=True)
+    (scenario_dir / "prompts" / "system.md").write_text("You are a test assistant.\n", encoding="utf-8")
+    (scenario_dir / "agent.yaml").write_text(
+        "id: forex-assistant\n"
+        "name: 外汇询价助手\n"
+        "version: 1.0.0\n"
+        "model: default-llm\n"
+        "execution_mode: react\n"
+        "max_steps: 12\n"
+        "prompt:\n"
+        "  file: prompts/system.md\n"
+        "backend:\n"
+        "  type: mock\n"
+        "  scenario: nbyh_whxjfz\n"
+        "  base_url: http://mock-server:4100\n"
+        "subagents:\n"
+        "  - name: risk-reviewer\n"
+        "    description: 专门审查风控规则\n"
+        "    system_prompt: Review risks.\n",
+        encoding="utf-8",
+    )
+    (scenario_dir / "mock-routes.yaml").write_text(
+        "- name: forex_quote\n"
+        "  method: POST\n"
+        "  path: /api/forex/quote\n"
+        "  description: Quote\n",
+        encoding="utf-8",
+    )
+    (scenario_dir / "demo.yaml").write_text(
+        "name: Demo\n"
+        "steps:\n"
+        "  - id: 1\n"
+        "    user: step 1\n"
+        "  - id: 2\n"
+        "    user: step 2\n",
+        encoding="utf-8",
+    )
 
-def test_forex_scenario_package_loads_without_remote_discovery() -> None:
-    package = ScenarioLoader().load(str(SCENARIO_PATH))
+    package = ScenarioLoader().load(str(scenario_dir))
 
     assert package.id == "forex-assistant"
     assert package.backend is not None

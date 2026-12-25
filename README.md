@@ -135,7 +135,6 @@ backend/                   FastAPI、Celery、Agent/Workflow 内核、Alembic �
 packages/qianzhi-harness/  千智统一自研 Agent Runtime & Harness Python SDK（v0.2.0）
 docker/                    开发与交付 Compose、数据库基线与运行时配置
 scripts/                   启动、停止、验收、CI 门禁与构建脚本
-agent-scenarios/           Agent Harness 示例场景包
 .workflow/                 Gitee Go CI 流水线定义
 doc/                       产品规划、技术架构、进度与验收文档
 tests/                     仓库级集成与辅助测试

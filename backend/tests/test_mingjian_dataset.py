@@ -16,7 +16,7 @@ from app.integrations.mingjian.dataset import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-EVALS_DIR = REPO_ROOT / "agent-scenarios" / "research" / "evals"
+EVALS_DIR = REPO_ROOT / "backend" / "evals" / "scenarios" / "research" / "evals"
 
 
 @pytest.fixture(scope="module")
@@ -105,4 +105,4 @@ def test_dataset_name_carries_scenario_and_hash():
 
 def test_evals_dir_missing_raises():
     with pytest.raises(TaskBundleError, match="evals 目录不存在"):
-        load_task_bundle(REPO_ROOT / "agent-scenarios" / "not-exist" / "evals")
+        load_task_bundle(REPO_ROOT / "backend" / "evals" / "scenarios" / "not-exist" / "evals")

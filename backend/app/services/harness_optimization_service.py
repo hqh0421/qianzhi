@@ -69,16 +69,8 @@ def scenario_dir(subagent_id: str) -> Path:
     scenario = SCENARIO_DIR_BY_SUBAGENT.get(subagent_id)
     if not scenario:
         raise UnknownScenarioError(f"子代理 {subagent_id} 尚无 golden 任务集，无法一键优化")
-    # 本地开发：场景包在仓库根；生产镜像：backend 内容平铺在 /app，REPO_ROOT
-    # 解析为 /，场景包由 Dockerfile 烤在 /app/agent-scenarios。两处取先存在者。
-    candidates = (
-        REPO_ROOT / "agent-scenarios" / scenario / "evals",
-        Path(__file__).resolve().parents[2] / "agent-scenarios" / scenario / "evals",
-    )
-    for candidate in candidates:
-        if candidate.is_dir():
-            return candidate
-    return candidates[0]
+    # RSI golden 任务集统一放在 backend/evals/scenarios/（生产镜像平铺在 /app/evals/scenarios/）。
+    return Path(__file__).resolve().parents[2] / "evals" / "scenarios" / scenario / "evals"
 
 
 def load_default_cases(subagent_id: str) -> list[CaseSpec]:

@@ -84,9 +84,6 @@ celerybeat.pid
 # 日志
 backend/logs/
 
-# build.ps1 构建前暂存的场景包副本（仓库根 agent-scenarios 才是事实源）
-backend/agent-scenarios/
-
 # Alembic
 backend/migrations/versions/*.pyc
 node_modules
@@ -111,8 +108,6 @@ pytest-cache-files-*/
 # UI 参考
 ui/
 
-# 场景包技能 zip 构建产物（用 skills/ 源目录打包，不入库）
-agent-scenarios/ai-director/*.zip
 .zcode/
 /.alipay-sandbox.json
 /.alipay-sandbox.*

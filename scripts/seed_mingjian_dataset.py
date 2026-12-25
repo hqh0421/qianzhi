@@ -43,7 +43,7 @@ from app.integrations.mingjian.dataset import (  # noqa: E402
 )
 from app.integrations.mingjian.errors import MingjianError  # noqa: E402
 
-SCENARIOS_ROOT = REPO_ROOT / "agent-scenarios"
+SCENARIOS_ROOT = REPO_ROOT / "backend" / "evals" / "scenarios"
 DEFAULT_BASE_URL = "http://localhost:8080/api"
 
 

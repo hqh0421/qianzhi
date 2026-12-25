@@ -464,20 +464,6 @@ foreach ($key in $images.Keys) {
         Write-Host "  Found existing $($image.LocalImage), removing ..." -ForegroundColor Yellow
         docker rmi -f $image.LocalImage
     }
-    if ($key -eq "backend") {
-        # 场景包（RSI golden 任务集）随镜像分发：backend 构建上下文只有 backend/，
-        # 仓库根的 agent-scenarios 不在内——构建前暂存进上下文（backend/agent-scenarios
-        # 在 .gitignore 排除），Dockerfile 烤到 /app/agent-scenarios。
-        $scenarioSource = Join-Path $root "agent-scenarios"
-        $scenarioTarget = Join-Path $root "backend\agent-scenarios"
-        if (Test-Path $scenarioSource) {
-            if (Test-Path $scenarioTarget) { Remove-Item -Recurse -Force $scenarioTarget }
-            Copy-Item -Path $scenarioSource -Destination $scenarioTarget -Recurse -Force
-            Write-Host "  Staged agent-scenarios into backend build context" -ForegroundColor DarkGray
-        } else {
-            Write-Host "  WARNING: $scenarioSource not found; image will have no scenario packs" -ForegroundColor Yellow
-        }
-    }
     $buildArgs = @("build", "--provenance=false", "-f", (Join-Path $root $image.Dockerfile), "-t", $image.LocalImage)
     if ($key -eq "backend" -or $key -eq "web") {
         $buildArgs += @("--build-arg", "APP_VERSION=$imageTag")
