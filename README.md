@@ -1,10 +1,14 @@
 # 千智（Qianzhi）· v3
 
-> **面向个人效率与企业 AI 应用交付的开源自托管 AgentOS 平台，配套轻薄嵌入式 Python Agent Harness（[`qianzhi-harness`](https://github.com/hqh0421/qianzhi-harness)）。**
+**简体中文 | [English](README.en.md)**
+
+> **面向个人效率与企业 AI 应用交付的自托管 AgentOS 平台，配套轻薄嵌入式 Python Agent Harness（[`qianzhi-harness`](https://github.com/hqh0421/qianzhi-harness)）。**
 
 千智同时解决两件事：
 1. **对开发者**：提供独立开源的轻薄嵌入式 Python Agent Harness [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)（v0.2.0 · Apache-2.0），无需部署重型服务端即可直连 Ollama / OpenAI 兼容模型快速构建可控 Agent 应用；
 2. **对团队与企业**：提供完整的自托管 AgentOS 平台（Next.js + FastAPI + Celery + PostgreSQL + Redis + MinIO），覆盖工作区隔离、双轨编排、RAG/OCR、代码沙箱、浏览器 RPA、MCP 协议接入、Harness RSI 评测与可观测闭环。
+
+千智平台源码已公开，仓库整体授权尚未最终确定，见文末许可说明。各模块的实现状态与验收边界以现行项目进度和代码基线为准。
 
 ---
 
@@ -14,7 +18,7 @@
 - **双轨执行范式（Agent Harness + 确定性 Workflow）**：开放式探索任务走 ReAct / Plan-and-Execute + Harness 护栏；强管控业务流程走可视化 Workflow + Checkpoint + 显式取消/重试，两者共享统一权限、审批、事件与恢复语义。
 - **可信执行与人工审批（HITL）**：支持审批挂起与恢复、跨进程租约 / fencing token、独立工具事务与持久事件游标重放；凭据与授权由平台强制，不依赖 Prompt 约束。
 - **独立开源嵌入式 SDK（[`qianzhi-harness`](https://github.com/hqh0421/qianzhi-harness) v0.2.0）**：内置 `AgentLoop`、`SqliteAgentStore`、`OpenAICompatibleChatModel`、`BudgetGuardMiddleware`、`GuardrailMiddleware`、三档模型能力配置（`guarded` / `balanced` / `autonomous`）与四大标准范式（`run_react`、`run_plan_and_execute`、`run_structured_step`、`run_verify_refine`）。
-- **企业级全栈能力**：多工作区与 RBAC、知识库 RAG + PaddleOCR 版面解析、MinIO 文件资产、MCP 协议与 CLI/MCP 远端接入、隔离代码沙箱、Steel Browser + RPA Worker、Harness RSI 评测回归、OpenTelemetry GenAI 观测映射与支付宝网页支付计费模块。
+- **企业级全栈能力**：多工作区与 RBAC、知识库 RAG + PaddleOCR 版面解析、MinIO 文件资产、MCP 协议与 CLI/MCP 远端接入、隔离代码沙箱、Steel Browser + RPA Worker、Harness RSI 评测回归、OpenTelemetry GenAI 观测映射与支付宝网页支付计费模块。各模块验收状态以现行证据为准，支付模块不代表真实生产支付验收。
 - **模型无关 & 私有化部署**：支持 OpenAI、Anthropic、本地 Ollama 与任意 OpenAI 兼容网关，支持 BYOK 加密与 Docker Compose 一键编排。
 
 ---
@@ -70,7 +74,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-更多说明、源码与完整示例见独立仓库：[hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)（Apache-2.0）。
+运行前请启动 Ollama 并确保相应模型可用。更多说明、源码与完整示例见独立仓库：[hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)（Apache-2.0）。
 
 ### 方式二：启动完整千智平台（本地开发）
 
