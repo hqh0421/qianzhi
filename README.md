@@ -91,6 +91,8 @@ This public repository provides the platform source code. Features and integrati
 
 Review [project documentation](docs/README.md) and run applicable tests before submitting changes. Do not commit real credentials, keys, customer data or local environment files. Please report vulnerabilities privately to the maintainer instead of publishing exploit details.
 
+See [Contribution guide](CONTRIBUTING.md), [Security policy](SECURITY.md) and [Code of conduct](CODE_OF_CONDUCT.md) for community participation.
+
 ## License
 
 - The Qianzhi platform's own code is licensed under the **GNU Affero General Public License v3.0 only (AGPL-3.0-only)**. See [LICENSE](LICENSE), including Section 13 on remote network interaction.

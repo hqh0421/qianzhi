@@ -91,6 +91,8 @@ bash scripts/ci-gate.sh
 
 提交变更前阅读 [项目文档](docs/README.md) 并运行适用测试。不要提交实际凭据、密钥、客户数据或本地环境配置。发现安全漏洞请私下联系维护者，不要在公开 Issue 中披露利用细节。
 
+社区参与请参阅 [贡献指南](CONTRIBUTING.md)、[安全政策](SECURITY.md) 和 [行为准则](CODE_OF_CONDUCT.md)。
+
 ## 开源许可（License）
 
 - 千智平台自有代码采用 **GNU Affero General Public License v3.0 only（AGPL-3.0-only）** 开源许可，完整条款见 [LICENSE](LICENSE)，其中第 13 条规定了远程网络交互的相关义务。
