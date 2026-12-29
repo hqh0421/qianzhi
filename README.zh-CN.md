@@ -4,157 +4,92 @@
 
 **千智平台许可：[AGPL-3.0-only](LICENSE)** · 独立 SDK [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)：Apache-2.0
 
-> **面向个人效率与企业 AI 应用交付的自托管 AgentOS 平台，配套轻薄嵌入式 Python Agent Harness（[`qianzhi-harness`](https://github.com/hqh0421/qianzhi-harness)）。**
+面向个人效率、团队知识与业务应用的自托管 AgentOS，用于构建智能体应用和可控 AI 工作流。
 
-千智同时解决两件事：
-1. **对开发者**：提供独立开源的轻薄嵌入式 Python Agent Harness [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)（v0.2.0），无需部署重型服务端即可直连 Ollama / OpenAI 兼容模型快速构建可控 Agent 应用；
-2. **对团队与企业**：提供完整的自托管 AgentOS 平台（Next.js + FastAPI + Celery + PostgreSQL + Redis + MinIO），覆盖工作区隔离、双轨编排、RAG/OCR、代码沙箱、浏览器 RPA、MCP 协议接入、Harness RSI 评测与可观测闭环。
+## 为什么选择千智
 
-千智平台另可通过独立协议安排商业授权，见文末许可说明。各模块的实现状态与验收边界以现行项目进度和代码基线为准。
+- **双轨执行。** 智能体探索与确定性工作流共享运行基础设施，根据任务选择合适的执行方式。
+- **运行时控制。** 平台包含工作区身份与权限、检查点、人工审批与取消、工具策略和持久化执行记录。
+- **连接业务上下文。** 知识库检索、文档 OCR、文件存储、模型配置、MCP、受控技能、浏览器自动化及工作区数据表。
+- **自托管与集成。** Next.js 网页工作台与 FastAPI 接口，配套 Celery 后台任务和 Docker Compose 基础设施。
 
----
+面向无需部署完整平台的开发者，独立的 [qianzhi-harness SDK](https://github.com/hqh0421/qianzhi-harness) 提供可嵌入的 Python 智能体能力。
 
-## 核心特性
+## 架构
 
-- **轻薄自研 Agent Harness 内核**：全新设计的轻量化线性执行循环，内置前缀缓存友好报文协议、确定性五层 Harness 装配（`repair → structure → context → summarization → memory`）、悬空 `tool_calls` 自动修补、长输出头尾截断、软硬步数预算与停滞熔断。
-- **双轨执行范式（Agent Harness + 确定性 Workflow）**：开放式探索任务走 ReAct / Plan-and-Execute + Harness 护栏；强管控业务流程走可视化 Workflow + Checkpoint + 显式取消/重试，两者共享统一权限、审批、事件与恢复语义。
-- **可信执行与人工审批（HITL）**：支持审批挂起与恢复、跨进程租约 / fencing token、独立工具事务与持久事件游标重放；凭据与授权由平台强制，不依赖 Prompt 约束。
-- **独立开源嵌入式 SDK（[`qianzhi-harness`](https://github.com/hqh0421/qianzhi-harness) v0.2.0）**：内置 `AgentLoop`、`SqliteAgentStore`、`OpenAICompatibleChatModel`、`BudgetGuardMiddleware`、`GuardrailMiddleware`、三档模型能力配置（`guarded` / `balanced` / `autonomous`）与四大标准范式（`run_react`、`run_plan_and_execute`、`run_structured_step`、`run_verify_refine`）。
-- **企业级全栈能力**：多工作区与 RBAC、知识库 RAG + PaddleOCR 版面解析、MinIO 文件资产、MCP 协议与 CLI/MCP 远端接入、隔离代码沙箱、Steel Browser + RPA Worker、Harness RSI 评测回归、OpenTelemetry GenAI 观测映射与支付宝网页支付计费模块。各模块验收状态以现行证据为准，支付模块不代表真实生产支付验收。
-- **模型无关 & 私有化部署**：支持 OpenAI、Anthropic、本地 Ollama 与任意 OpenAI 兼容网关，支持 BYOK 加密与 Docker Compose 一键编排。
+![千智平台逻辑架构图](assets/architecture.svg)
 
----
-
-## 总体架构
-
-<p align="center">
-  <img src="assets/architecture.svg" alt="千智 Qianzhi 总体架构图" width="100%" />
-</p>
-
----
+网页工作台与远程 MCP 客户端访问 API。后端与后台任务共享智能体执行、工作流协调、知识和工具等应用模块。Redis 协调 Celery 任务，PostgreSQL 与 MinIO 持久化记录及文件资产。模型端点与工具运行服务独立配置。图示为逻辑职责，并非生产网络拓扑。
 
 ## 快速开始
 
-### 方式一：仅使用嵌入式 Python Agent Harness（`qianzhi-harness`，推荐）
+### 本地运行平台
 
-无需部署 PostgreSQL、Redis 或 Docker，本地 Python 3.12+ 即可快速构建 Agent：
+依赖：Git、支持 Compose v2 的 Docker Engine/Desktop，以及运行辅助脚本的 PowerShell。源码质量检查还需要 Python 3.12+ 与 uv；网页构建在容器内使用 Node.js 与 pnpm。
 
 ```powershell
-pip install git+https://github.com/hqh0421/qianzhi-harness.git
+git clone https://github.com/hqh0421/qianzhi.git
+cd qianzhi
 ```
 
-最小可运行示例（直连本地 Ollama 或任意 OpenAI 兼容端点）：
-
-```python
-import asyncio
-from qianzhi_harness import (
-    OpenAICompatibleChatModel,
-    SqliteAgentStore,
-    run_react,
-)
-
-async def main() -> None:
-    store = SqliteAgentStore(".qianzhi_agent.db")
-    await store.setup()
-
-    model = OpenAICompatibleChatModel(
-        base_url="http://127.0.0.1:11434/v1",
-        model="qwen2.5-coder:14b",
-        api_key="ollama",
-    )
-
-    state = await run_react(
-        model=model,
-        prompt="用三句话总结如何保障 Agent 工具调用的幂等性。",
-        checkpointer=store,
-        thread_id="demo-001",
-        profile="balanced",
-        max_steps=6,
-    )
-    print(state["messages"][-1].content)
-
-asyncio.run(main())
-```
-
-运行前请启动 Ollama 并确保相应模型可用。更多说明、源码与完整示例见独立仓库：[hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)。
-
-### 方式二：启动完整千智平台（本地开发）
-
-前置要求：**Docker Desktop**、**Python 3.12**、**uv**、**Node.js 22**、**pnpm 10**、**PowerShell**。
+首次启动前参考 [Docker 环境变量示例](docker/.env.example) 和 [后端环境变量示例](backend/.env.example) 配置本地环境，自行生成独立密钥和凭据，不要直接使用示例值。必需文件、镜像前置条件和配置方法详见 [Docker 使用说明](docker/README.md)。
 
 ```powershell
 .\scripts\dev.ps1
 ```
 
-脚本会拉起 PostgreSQL、Redis、MinIO、SearXNG、Sandbox、Skill Runner、PaddleOCR、Steel Browser 和 RPA Worker，并在独立终端启动 FastAPI、Celery Worker 和 Next.js。
+辅助脚本构建缺失的应用开发镜像并启动 Compose，数据库迁移为启动依赖，后端与网页源码按开发方式挂载。
 
-| 服务 | 地址 |
-| :--- | :--- |
-| 前端工作台 | http://localhost:3000 |
+| 本地入口 | 地址 |
+| --- | --- |
+| 网页工作台 | http://localhost:3000 |
 | 后端 API | http://localhost:18080 |
-| Swagger 文档 | http://localhost:18080/docs |
-| MinIO Console | http://localhost:19001 |
-| SearXNG | http://localhost:18888 |
-| Steel Browser | http://localhost:18300 |
-| RPA Worker | http://localhost:18310 |
-
-停止开发环境：
+| Swagger API 文档 | http://localhost:18080/docs |
+| MinIO 控制台 | http://localhost:19001 |
+| Skill Runner | http://localhost:18295 |
+| RPA Worker / Steel Browser | http://localhost:18310 / http://localhost:18300 |
 
 ```powershell
+docker compose -f .\docker\docker-compose.yaml ps
+docker compose -f .\docker\docker-compose.yaml logs -f backend
 .\scripts\dev-stop.ps1
 ```
 
-### 验收与打包
+### 仅使用 Python SDK
 
-```powershell
-# 后端 CI 质量门禁（Alembic + pytest + 增量 ruff）
+独立 [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) 仓库提供支持版本、安装方法和可运行示例。SDK 独立授权，不等同于平台部署。
+
+## 仓库结构
+
+| 路径 | 职责 |
+| --- | --- |
+| [frontend/](frontend/) | Next.js 网页工作台、智能体对话、工作流、知识与管理界面 |
+| [backend/](backend/) | FastAPI 应用、共享执行模块、数据库迁移与测试 |
+| [backend/runtimes/](backend/runtimes/) | OCR 服务、Skill Runner 和 RPA Worker |
+| [docker/](docker/) | 开发与交付 Compose 配置 |
+| [scripts/](scripts/) | 开发、质量门禁和构建脚本 |
+| [docs/](docs/) | 项目文档 |
+| [assets/](assets/) | 可编辑项目图示 |
+
+## 开发与验证
+
+在仓库根目录的 bash 环境运行后端质量门禁：
+
+```bash
 bash scripts/ci-gate.sh
-
-# 查看已登记发布版本的构建方案（不触发发布）
-$releaseVersion = Read-Host "已登记的发布版本"
-.\scripts\build.ps1 -Version $releaseVersion -DryRun
 ```
 
-脚本与容器说明见 [scripts/README.md](scripts/README.md) 与 [docker/README.md](docker/README.md)。
+门禁检查 Alembic 迁移头、运行 pytest 并检查改动的后端 Python 文件。数据库或镜像相关检查可能需要额外准备。前端构建与测试命令见 [frontend/package.json](frontend/package.json)。详细说明参见 [脚本指南](scripts/README.md) 与 [技术文档](docs/tech/README.md)。
 
----
+## 部署与使用边界
 
-## 仓库目录
+开发 Compose 不代表生产安全与高可用保障。生产使用前应正确配置模型和集成端点、限制服务暴露、保护持久化数据，并验证身份、权限、资源消耗、依赖安全和支付集成等能力。参见 [Docker 部署说明](docker/README.md)。
 
-```text
-assets/                    架构图与开源展示素材
-frontend/                  Next.js 前端工作台
-backend/                   FastAPI、Celery、Agent/Workflow 内核、Alembic 迁移与测试
-docker/                    开发与交付 Compose、数据库基线与运行时配置
-scripts/                   启动、停止、验收、CI 门禁与构建脚本
-.workflow/                 CI 流水线定义
-docs/                       产品规划、技术架构、进度与验收文档
-```
+本公开仓库提供平台源码。各功能和集成的成熟度与验证程度不同，以实现代码及测试为准，而非架构示意或项目规划。独立商业授权版本是未来可能的发展方向，不表示相关产品已经发布。
 
-> - 嵌入式 Python Agent Harness `qianzhi-harness` 已拆分为独立开源仓库（[hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)），供千智系各产品统一以依赖方式引入；
-> - 远程系统或 IDE 对千智平台的调用统一通过 **CLI / MCP** 接入，原远端 HTTP 瘦客户端 `sdk/` 已移除，避免与嵌入式 `qianzhi-harness` 产生歧义。
+## 贡献与安全
 
----
-
-## 文档导航
-
-- [项目文档总入口](docs/README.md)
-- [产品方向总纲](docs/prd/PRODUCT_DIRECTION.md)
-- [Agent Engine / Harness SDK 路线图](docs/product/agent-engine-sdk-roadmap.md)
-- [V3 产品文档](docs/prd/README.md)
-- [V3 现行上下文白名单](docs/ACTIVE_DOCUMENTS.md)
-- [技术架构索引](docs/tech/README.md)
-- [代码事实基线](docs/CODE_SYNC_BASELINE.md)
-- [项目进度与验收证据](docs/progress/PROJECT_STATUS.md)
-
-代码、数据库迁移与自动化测试是最终事实来源；文档与实现冲突时请以代码为准并同步修正文档。
-
----
-
-## 贡献与安全说明
-
-- 提交 PR 前请确保相关单元测试与代码检查通过（`bash scripts/ci-gate.sh` 或对应模块 `pytest` / `ruff`）。
-- 切勿提交 `.env`、`.alipay-sandbox.*`、私钥或任何真实客户数据；发现安全漏洞请通过私密渠道联系维护者，勿在公开 Issue 中披露利用细节。
+提交变更前阅读 [项目文档](docs/README.md) 并运行适用测试。不要提交实际凭据、密钥、客户数据或本地环境配置。发现安全漏洞请私下联系维护者，不要在公开 Issue 中披露利用细节。
 
 ## 开源许可（License）
 
