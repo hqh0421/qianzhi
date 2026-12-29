@@ -8,7 +8,7 @@
 1. **对开发者**：提供独立开源的轻薄嵌入式 Python Agent Harness [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)（v0.2.0 · Apache-2.0），无需部署重型服务端即可直连 Ollama / OpenAI 兼容模型快速构建可控 Agent 应用；
 2. **对团队与企业**：提供完整的自托管 AgentOS 平台（Next.js + FastAPI + Celery + PostgreSQL + Redis + MinIO），覆盖工作区隔离、双轨编排、RAG/OCR、代码沙箱、浏览器 RPA、MCP 协议接入、Harness RSI 评测与可观测闭环。
 
-千智平台源码已公开，仓库整体授权尚未最终确定，见文末许可说明。各模块的实现状态与验收边界以现行项目进度和代码基线为准。
+千智平台自有代码采用 AGPL-3.0-only 开源许可，另可通过独立协议安排商业授权，见文末许可说明。各模块的实现状态与验收边界以现行项目进度和代码基线为准。
 
 ---
 
@@ -157,4 +157,6 @@ docs/                       产品规划、技术架构、进度与验收文档
 ## 开源许可（License）
 
 - 嵌入式 SDK [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) 已采用 **Apache License 2.0** 开源。
-- 千智平台主仓根目录**尚未最终确定 `LICENSE` 文件**，将在确认开源与商业化双轨授权方案后补齐。
+- 千智平台自有代码采用 **GNU Affero General Public License v3.0 only（AGPL-3.0-only）** 开源许可，完整条款见 [LICENSE](LICENSE)，其中第 13 条规定了远程网络交互的相关义务。
+- 在遵守 AGPL 条款的前提下允许商业使用；平台代码的其他商业授权只能通过与相应权利人另行签订书面协议取得。本仓库不自动授予任何 AGPL 义务的商业豁免。
+- 第三方组件、资源与随附材料继续适用各自原有许可及声明，保留其许可证与 NOTICE 文件。独立 SDK 的 Apache-2.0 许可不自动适用于平台。

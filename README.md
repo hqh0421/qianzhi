@@ -9,7 +9,7 @@ Qianzhi addresses two needs:
 1. **For developers:** the standalone open-source [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) (v0.2.0 · Apache-2.0), a thin, embeddable Python Agent Harness for building controlled agent applications against Ollama or OpenAI-compatible models without deploying a heavyweight server.
 2. **For teams and enterprises:** the full self-hosted AgentOS platform (Next.js + FastAPI + Celery + PostgreSQL + Redis + MinIO), with workspace isolation, two execution tracks, RAG/OCR, code sandboxes, browser RPA, MCP integration, Harness RSI evaluation, and observability.
 
-The platform source is publicly available; its repository-wide license is not finalized. See [License](#license). Individual features have different acceptance and release states; refer to the current project status and code baseline.
+The Qianzhi platform's own code is open source under AGPL-3.0-only; separate commercial licensing may be arranged. See [License](#license). Individual features have different acceptance and release states; refer to the current project status and code baseline.
 
 ---
 
@@ -160,4 +160,6 @@ Source code, database migrations and automated tests remain the final sources of
 ## License
 
 - The standalone SDK [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) is available under **Apache License 2.0**.
-- A repository-wide LICENSE for the Qianzhi platform **has not yet been finalized**. It will be added once the open-source and commercial dual-license plan is confirmed. The SDK license does not automatically apply to this platform.
+- The Qianzhi platform's own code is licensed under the **GNU Affero General Public License v3.0 only (AGPL-3.0-only)**. See [LICENSE](LICENSE) for the full license text, including Section 13 on remote network interaction.
+- Commercial use under the AGPL is permitted subject to its terms. Alternative commercial licensing for platform code may be arranged only under a separate written agreement with the applicable rights holders; this repository does not grant any automatic commercial exception to AGPL obligations.
+- Third-party components, assets and bundled materials remain subject to their respective original licenses and notices. Their license and NOTICE files are preserved, and the standalone SDK's Apache-2.0 license does not automatically apply to the platform.
