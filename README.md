@@ -2,14 +2,16 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
+**Qianzhi platform license: [AGPL-3.0-only](LICENSE)** · Separate SDK [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness): Apache-2.0
+
 > **A self-hosted AgentOS platform for personal productivity and enterprise AI applications, paired with the lightweight, embeddable Python Agent Harness ([qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)).**
 
 Qianzhi addresses two needs:
 
-1. **For developers:** the standalone open-source [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) (v0.2.0 · Apache-2.0), a thin, embeddable Python Agent Harness for building controlled agent applications against Ollama or OpenAI-compatible models without deploying a heavyweight server.
+1. **For developers:** the standalone open-source [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) (v0.2.0), a thin, embeddable Python Agent Harness for building controlled agent applications against Ollama or OpenAI-compatible models without deploying a heavyweight server.
 2. **For teams and enterprises:** the full self-hosted AgentOS platform (Next.js + FastAPI + Celery + PostgreSQL + Redis + MinIO), with workspace isolation, two execution tracks, RAG/OCR, code sandboxes, browser RPA, MCP integration, Harness RSI evaluation, and observability.
 
-The Qianzhi platform's own code is open source under AGPL-3.0-only; separate commercial licensing may be arranged. See [License](#license). Individual features have different acceptance and release states; refer to the current project status and code baseline.
+Separate commercial licensing for the Qianzhi platform may be arranged. See [License](#license). Individual features have different acceptance and release states; refer to the current project status and code baseline.
 
 ---
 
@@ -75,7 +77,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Start Ollama and ensure the named model is available before running the example. See the standalone repository [hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) (Apache-2.0) for source, documentation and more examples.
+Start Ollama and ensure the named model is available before running the example. See the standalone repository [hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) for source, documentation and more examples.
 
 ### Option 2: Start the full Qianzhi platform (local development)
 
@@ -130,7 +132,7 @@ scripts/                   Start, stop, acceptance, CI gate and build scripts
 docs/                      Product plans, architecture, progress and acceptance documentation
 ```
 
-> - The Python Harness has been separated into the standalone [hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) repository (Apache-2.0) for reuse as a dependency across the Qianzhi ecosystem.
+> - The Python Harness has been separated into the standalone [hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) repository for reuse as a dependency across the Qianzhi ecosystem.
 > - Remote systems and IDEs integrate with the Qianzhi platform via **CLI / MCP**. The former thin remote HTTP client (sdk/) was removed to avoid confusion with the embeddable qianzhi-harness.
 
 ---
@@ -159,7 +161,7 @@ Source code, database migrations and automated tests remain the final sources of
 
 ## License
 
-- The standalone SDK [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) is available under **Apache License 2.0**.
 - The Qianzhi platform's own code is licensed under the **GNU Affero General Public License v3.0 only (AGPL-3.0-only)**. See [LICENSE](LICENSE) for the full license text, including Section 13 on remote network interaction.
+- The standalone SDK [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) is available under **Apache License 2.0**.
 - Commercial use under the AGPL is permitted subject to its terms. Alternative commercial licensing for platform code may be arranged only under a separate written agreement with the applicable rights holders; this repository does not grant any automatic commercial exception to AGPL obligations.
 - Third-party components, assets and bundled materials remain subject to their respective original licenses and notices. Their license and NOTICE files are preserved, and the standalone SDK's Apache-2.0 license does not automatically apply to the platform.

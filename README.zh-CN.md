@@ -2,13 +2,15 @@
 
 [English](README.md) | **简体中文**
 
+**千智平台许可：[AGPL-3.0-only](LICENSE)** · 独立 SDK [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)：Apache-2.0
+
 > **面向个人效率与企业 AI 应用交付的自托管 AgentOS 平台，配套轻薄嵌入式 Python Agent Harness（[`qianzhi-harness`](https://github.com/hqh0421/qianzhi-harness)）。**
 
 千智同时解决两件事：
-1. **对开发者**：提供独立开源的轻薄嵌入式 Python Agent Harness [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)（v0.2.0 · Apache-2.0），无需部署重型服务端即可直连 Ollama / OpenAI 兼容模型快速构建可控 Agent 应用；
+1. **对开发者**：提供独立开源的轻薄嵌入式 Python Agent Harness [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)（v0.2.0），无需部署重型服务端即可直连 Ollama / OpenAI 兼容模型快速构建可控 Agent 应用；
 2. **对团队与企业**：提供完整的自托管 AgentOS 平台（Next.js + FastAPI + Celery + PostgreSQL + Redis + MinIO），覆盖工作区隔离、双轨编排、RAG/OCR、代码沙箱、浏览器 RPA、MCP 协议接入、Harness RSI 评测与可观测闭环。
 
-千智平台自有代码采用 AGPL-3.0-only 开源许可，另可通过独立协议安排商业授权，见文末许可说明。各模块的实现状态与验收边界以现行项目进度和代码基线为准。
+千智平台另可通过独立协议安排商业授权，见文末许可说明。各模块的实现状态与验收边界以现行项目进度和代码基线为准。
 
 ---
 
@@ -74,7 +76,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-运行前请启动 Ollama 并确保相应模型可用。更多说明、源码与完整示例见独立仓库：[hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)（Apache-2.0）。
+运行前请启动 Ollama 并确保相应模型可用。更多说明、源码与完整示例见独立仓库：[hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)。
 
 ### 方式二：启动完整千智平台（本地开发）
 
@@ -129,7 +131,7 @@ scripts/                   启动、停止、验收、CI 门禁与构建脚本
 docs/                       产品规划、技术架构、进度与验收文档
 ```
 
-> - 嵌入式 Python Agent Harness `qianzhi-harness` 已拆分为独立开源仓库（[hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)，Apache-2.0），供千智系各产品统一以依赖方式引入；
+> - 嵌入式 Python Agent Harness `qianzhi-harness` 已拆分为独立开源仓库（[hqh0421/qianzhi-harness](https://github.com/hqh0421/qianzhi-harness)），供千智系各产品统一以依赖方式引入；
 > - 远程系统或 IDE 对千智平台的调用统一通过 **CLI / MCP** 接入，原远端 HTTP 瘦客户端 `sdk/` 已移除，避免与嵌入式 `qianzhi-harness` 产生歧义。
 
 ---
@@ -156,7 +158,7 @@ docs/                       产品规划、技术架构、进度与验收文档
 
 ## 开源许可（License）
 
-- 嵌入式 SDK [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) 已采用 **Apache License 2.0** 开源。
 - 千智平台自有代码采用 **GNU Affero General Public License v3.0 only（AGPL-3.0-only）** 开源许可，完整条款见 [LICENSE](LICENSE)，其中第 13 条规定了远程网络交互的相关义务。
+- 独立嵌入式 SDK [qianzhi-harness](https://github.com/hqh0421/qianzhi-harness) 已采用 **Apache License 2.0** 开源。
 - 在遵守 AGPL 条款的前提下允许商业使用；平台代码的其他商业授权只能通过与相应权利人另行签订书面协议取得。本仓库不自动授予任何 AGPL 义务的商业豁免。
 - 第三方组件、资源与随附材料继续适用各自原有许可及声明，保留其许可证与 NOTICE 文件。独立 SDK 的 Apache-2.0 许可不自动适用于平台。
